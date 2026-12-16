@@ -159,7 +159,7 @@ def manage(project, opts):
             why = wf.note(opts.why)
             ref = project.conversation_ref
             base = known["id"] if known else append(db,work,opts.version,digest,"anchor",
-                        "原始素材" if record["operation"]=="import" else "指定的已有稿（此前创作关系未知）",
+                        "Source" if record["operation"]=="import" else "Selected draft with unknown prior history",
                         why,ref)
             key = "br_"+uuid4().hex
             db.execute("""INSERT INTO branches(id,work,name,label,base,head,epoch,reason,ref,stamp)

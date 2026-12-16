@@ -1,20 +1,14 @@
 ---
 name: media-review
-description: 检验现有图片、视频和音频编辑版本，打开本地对比预览，查询修改记录或回滚到指定版本。
+description: Inspect edited media, open local comparisons, trace changes and restore an earlier version as a new copy.
 ---
 
-比较两稿用 branch compare 或 branch view 加 --deep。确认左右修订，区分取用位置、字幕文本、声音和可见画面。换稿要重新计算。先看局部或回听关键接缝，再评价效果。 见[定位与对比](../../../docs/deep-compare.md)。
+Run `.\media.ps1 history '@'` and `show '@' --from <version>` to locate the media, checks and sidecars. Each version carries its own `manifest.json`. Verify the goal against the files.
 
-运行 `.\media.ps1 history <项目名>` 查看版本血缘。用 `show <项目名> --from <版本ID>` 定位媒体、验证结果和字幕。每个版本的 `manifest.json` 跟随媒体保存。
+For a simple comparison, keep `preview '@' --from <after> --before <before>` running and open the printed local URL. Drag a rectangle on an image or set a playback range for video and audio. Restart the preview to refresh its list. Read `resume` again before choosing a draft.
 
-已有分支时先看 [分支与历史](../../../docs/editions.md)，用 branch log <作品ID> 查创作修订，用 branch compare <作品ID> <左修订ID> <右修订ID> 核对两稿，再 branch view 同参数打开作品内只读预览。核对输入、时间、声音、画面与附件。页面只在启动时全面检查所选两稿的文件指纹，其他稿件另行核对。将实查范围和问题用 branch note <作品ID> <修订ID> review <说明> 记录。恢复副本还要传当前分支五个参数，确认原文件与附件一致。
+For [branched work](../../../docs/editions.md), check `branch log` and the left and right revision IDs. Use `branch compare` or `branch view` with `--deep` when useful. Only the initial pair gets full verification at launch. Recompute when changing pairs. Check picture, audio, captions and attachments separately. Review relevant details and joins before drawing conclusions. Record results with `branch note <work> <revision> review <text>`.
 
-运行 `preview <项目名> --from <结果版本ID> --before <对比版本ID>`，保持该命令运行并打开它打印的本地 URL。图片可拖选矩形。视频、音频可用播放位置设置起止、播放选段并复制时间参数。新版本发布后重启预览刷新版本清单。
+Use [direct checks](../../../docs/direction.md) and [source tracing](../../../docs/deep-compare.md). Separate measurement, sampled frames, continuous viewing and listening. Record frame positions, actual listening intervals and gaps. In the [library](../../../docs/library.md), use milliseconds. Quote only material you heard. Browser playback or another draft's review cannot establish coverage. Point out conflicts between tracks. Use `library history` and `library diff` for corrections. Compare similar photos manually.
 
-按用户目标检查实际内容。若要恢复旧版，运行 `rollback <项目名> <版本ID>` 并核对新版本内容与目标哈希。回复时提供交付文件和版本 ID。
-
-区分测量、试听、抽帧和连续观看。只读命令 scout --read 支持短音频或指定时间的原画面，用当前会话的音频和图片工具实查。记录取帧位置、实际音频末尾及未查范围。参照 [复核方法](../../../docs/direction.md) 检查原意、受众与专业取舍，旧稿的实查声明不能直接移到新稿。
-
-已建立作品的回滚同其他制作步骤传 --work、--rev 和唯一 --ticket。按 media-memory 复核版本用途与工作稿、确认稿。回滚副本不自动替换工作稿。确认用户要采用且结果核对无误后才标为 working。预览页的版本标签是启动时的快照，选稿前重读 resume。
-
-- 按[素材库](../../../docs/library.md)将实际检查过的图片、抽帧、连续观看和回听区间分开。用明确的毫秒位置，引用只来自听过的原声。测量、浏览器播放和旧记录都不能自动增加已审范围。声音与画面矛盾时指出各自证据。用 library history、diff 检查分析修订。相似图片仅按需用 library similar 提名，回看人物、表情和局部细节，不复用别版的审查结论。
+For an authorized restore, use `rollback '@' <version>` with the [current tracking arguments](../media-memory/SKILL.md). Verify new media and sidecar hashes against the chosen draft. A restore produces a copy. Only select it after review and authorization. Provide accessible files, version IDs, findings and remaining gaps.

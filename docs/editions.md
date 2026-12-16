@@ -1,52 +1,64 @@
-# V2.1.4　作品分支与历史
+# Branches and revision history
 
-直接在 Codex 里说“从确认稿试两种开头，原版别动”或“比较这两稿，把我当时的意见找出来”。这些指令由 Agent 执行。用户无需维护文件名、提交命令或票号。
+[Home](../README.md) · [Compare two drafts](deep-compare.md) · [Project memory](../.agents/skills/media-memory/SKILL.md)
 
-## 选择和保护
+A **project** holds related material. A **work** is one deliverable, such as an interview or trailer. A **version** identifies saved media. A **revision** records a creative step and its reason. A **branch** lets you explore a different direction without copying the starting video.
 
-- 一个成品对应一个作品。同一成品的故事开头、结果开头可以做成两个分支。独立交付的正片和预告分成两个作品。项目内可共享导入快照，派生媒体属于各自作品。
-- 看旧稿只读。试另一个方向从明确的媒体版本创建分支。创建、切换只影响本对话的焦点，分支位置对同一作品的参与者共享。新对话没有选定分支时，先核对交接和任务。用户明确说了方向就选择对应分支。存在实质歧义才问。
-- 分支当前稿、作品工作稿、确认稿和交付用途互相独立。分支保存成功只增加候选。用户选用才执行 work mark working，同一版本明确确认才 mark approved。先前的确认稿继续可查。仅当用户授权恢复时执行 rollback 发布新副本，原稿、附件与后续记录保留。不要用 state restore 撤销剪辑。
-- 工作稿或确认稿可能继续指向先前版本。对话选择的分支可能暂时领先或落后。续作前陈述本次依据，必要时通过版本 ID 和原因确认目标。所有 R 编号是展示用的项目内序号，命令使用稳定的作品、分支、创作修订和媒体 ID。
+For example, you can try an opening that introduces the speaker and another that starts with the result. Both can share the same starting version. Neither becomes the working draft until you choose one.
 
-## 首次启用
+## Before you start
 
-1. 用 project status、resume、work show 和 recover inspect 核对项目绑定、当前作品、未决发布及任务。首次创建新库默认采用结构版本 2。没有作品的旧项目仍可沿用原命令。先确认所属作品和明确起点，不从最近输出或素材输入列表推断历史。
-2. 老库保持可读并沿用原流程。只有明确要启用分支时才升级这个项目。先完成或妥善暂停核对在途任务，处理未决发布。state upgrade 仅作预查。然后用 state backup 创建当前状态快照，state verify 核对，再用 state upgrade --apply 传本次备份 ID。状态内容或已发布清单有变时先查明，不得绕过检查。一次事务内建表和升级，故障后先复核，不删数据库或日志。旧版程序会拒绝新版库。升级不会批量建立分支。
-3. 旧快照可由新版验证和在符合原有条件时恢复。state restore 仅在库缺失或确实损坏且版本清单未变时提供恢复计划，必须先获得对应授权。恢复旧快照可能丢失之后的笔记关联、分支及选稿。恢复成功后重新检查格式。健康库不会被旧快照覆盖。作品状态备份不含媒体文件、全局工作区、项目 Markdown 或聊天正文，不能用来防整盘损坏。
-4. 有进行中的旧任务时先核对其目标，不能让首次分支建立悄悄改变任务起点。首次创建分支会检查既有任务。先完成未完任务，或按用户意图取消后重新安排。后续每个制作任务都绑定开始时选定的分支。
+Run `.\media.ps1 resume`. Check the selected work, its revision number, existing branches, working and approved versions, tasks and unresolved exports. Choose a clear starting version. Discussion alone requires no branch.
 
-## Agent 常用命令
+Older projects remain readable. Upgrade only the selected project when branch support is needed. Check unfinished tasks and pending publications first. Run `state upgrade` to preview, make a current `state backup`, then check it with `state verify <backup>`. Use `state upgrade --apply <backup>` only for the approved upgrade with that verified backup. If anything changed, investigate before continuing. An upgrade does not create branches. Older programs may reject the upgraded database.
 
-以下是操作格式，尖括号都要换成真实返回值。先读再写。已创建作品的首次导入带 --work、--rev、--ticket，媒体尚未选用时不改变工作稿。
+## Create and inspect a branch
 
-```powershell
-.\media.ps1 resume
-.\media.ps1 branch list <作品ID>
-.\media.ps1 branch create <作品ID> '故事开头' --from <媒体ID> --rev <作品修订号> --why '保留人物背景'
-.\media.ps1 branch use <作品ID> <分支ID>
-.\media.ps1 branch log <作品ID> --details
-.\media.ps1 branch compare <作品ID> <左创作修订ID> <右创作修订ID>
-.\media.ps1 branch view <作品ID> <左创作修订ID> <右创作修订ID>
+Use returned IDs in place of the angle brackets. A managed import requires `--work`, `--rev` and a unique `--ticket`.
+
+```text
+.\media.ps1 branch list <work>
+.\media.ps1 branch create <work> 'Introduce the speaker' --from <version> --rev <rev> --why 'Give viewers context'
+.\media.ps1 branch use <work> <branch>
+.\media.ps1 branch log <work> --details
+.\media.ps1 branch compare <work> <left-revision> <right-revision>
+.\media.ps1 branch view <work> <left-revision> <right-revision>
 ```
 
-branch list 和 resume 会返回 current_branch。id 是 br_ 开头的分支，head 是 r_ 开头的创作修订，version 是 v 开头的媒体版本，epoch 是分支修订计数。指定一个已有稿为起点时，首次创建显式的历史起点，其早期关系未知。再次从同一版本分叉复用这个起点。分支名在作品内规范化后唯一，归档仍保留名称。创建新方向只增加数据库记录，不复制视频。
+Read `current_branch` after selecting a branch. The fields serve different purposes.
 
-```powershell
-.\media.ps1 gain '@' --from <媒体ID> --db -3 --work <作品ID> --rev <作品修订号> --ticket <唯一票号> --branch <分支ID> --head <创作修订ID> --epoch <分支计数> --title '降低声音' --why '与上一版对照响度'
-.\media.ps1 branch note <作品ID> <创作修订ID> review '实测与回听范围、结果及未核对项'
-.\media.ps1 branch rename <作品ID> <分支ID> '人物经历' --rev <作品修订号> --epoch <分支计数>
-.\media.ps1 branch archive <作品ID> <分支ID> --rev <作品修订号> --epoch <分支计数>
-.\media.ps1 branch restore <作品ID> <分支ID> --rev <作品修订号> --epoch <分支计数>
+| Field | Meaning |
+| --- | --- |
+| `id` | Branch ID beginning with `br_` |
+| `head` | Current creative revision beginning with `r_` |
+| `version` | Media ID beginning with `v`, used as the input |
+| `epoch` | Branch change counter used to catch stale requests |
+
+Starting from an existing draft with unknown earlier history creates an explicit starting point. Branch names must be unique within a work. Archiving preserves the name and history.
+
+## Make a change
+
+```text
+.\media.ps1 gain '@' --from <version> --db -3 --work <work> --rev <rev> --ticket <ticket> --branch <branch> --head <head> --epoch <epoch> --title 'Lower volume' --why 'Compare with the first cut'
+.\media.ps1 branch note <work> <revision> review 'Describe the measured and auditioned ranges and remaining gaps'
 ```
 
-- 分支建立后，该作品的每次派生和 rollback 都带齐上述分支参数。rollback 的来源用位置参数指定。普通派生从分支当前稿开始。多输入拼接按确定顺序传版本，包含当前稿或以同分支对应技术步骤为首输入。跨剪法、跨分支挑选并不会自动完成。
-- 需要多个命令完成一次创作时，先建 task。每步都传 --task 和 --step-seq。中间步骤加 --intermediate，完成实查再推进任务。技术记录默认折叠，最终创作稿才移动分支位置。当前实现允许同一对话继续用同一分支位置的中间结果。换对话接续时先核对任务、文件及来源，需要时从该步骤另开分支并重新建任务。--role preview 保存预览且不推进分支。技术步骤、预览和冲突候选不会自动改变工作稿或确认稿。分支每次推进后重新读 resume。
-- 每步都应保留版本 ID 和票号。重试同一请求必须保持所有参数不变。制作中遇到切换、归档、改名、选稿变化或任务中断时，先检查 resume、branch log --details、task show 和 recover inspect。已产生的冲突结果保留为候选。若切换了当前对话的焦点，已提交的操作仍属于原来明确指定的分支，不跟随焦点变化。
-- 记录要求、建议、决策、反馈、实际检查、未解决事项分别用 request、suggestion、decision、feedback、review、pending。只记录能核实的内容。记录不会自动批准版本。日志仅可追加，更正时说明被替代的意见。未登记、已删除或没有权限的历史不能推断。
-- branch compare 核对两份实际媒体、附件与清单摘要，返回共同创作起点和末步差异。branch view 只提供该作品的只读本机页面，保留现有拖选和播放功能。启动时全面检查所选两稿，其余记录仅核清单和文件存在性。打开页面后更换两稿要在选用前重新 compare。首对字幕附件不超过 64 KiB 时可展开文字。文件存在、指纹一致、能够按原步骤重做、创作质量通过是不同的判断。缺依赖时保留原输出，明确说明尚未重做。工作结束关闭预览服务。
-- 大型媒体按需查看，不后台扫描库或自动清理旧稿。暂未实现自动合并、通用时间轴对齐、任意选区跨稿迁移及无损重渲染。
+Use the values you just read. A published creative edit advances the branch. Re-read `resume` before the next step. Branch position, working draft, explicit approval and delivery are separate decisions.
 
-## 验证
+- For a multi-step task include `--task` and `--step-seq`. Use `--intermediate` for technical steps. Check each output before advancing the task. A preview uses `--role preview` and leaves the head in place.
+- The same conversation can continue a technical step at its current branch position. When resuming elsewhere, verify task ownership, files and inputs. If needed, start another branch and task from the checked step.
+- Keep the ticket and all arguments for an identical retry. If the selection or task changed, check `resume`, `branch log --details`, `task show` and `recover inspect`. Keep conflicting outputs as candidates.
+- Use `request`, `suggestion`, `decision`, `feedback`, `review` or `pending` for revision notes. Append corrections and say which statement changed. A note cannot approve a draft.
 
-公开源码附带[隔离测试与复现说明](../tests/README.md)。
+## Compare or restore
+
+The local comparison verifies the initial pair. Other entries may only have manifest and existence checks. Recheck a different pair with `branch compare` before choosing it. Use [detailed comparison](deep-compare.md) for source positions, images, captions and audio. Stop the local server when finished.
+
+To restore a version, publish a new copy with `rollback` and the current tracking arguments. Verify its files and attachments. Earlier drafts remain intact. Automatic merges, arbitrary transfers of selections and guaranteed lossless replay are outside this release.
+
+To rename or archive a branch, read the latest work revision and branch counter first.
+
+```text
+.\media.ps1 branch rename <work> <branch> 'Personal story' --rev <rev> --epoch <epoch>
+.\media.ps1 branch archive <work> <branch> --rev <rev> --epoch <epoch>
+```

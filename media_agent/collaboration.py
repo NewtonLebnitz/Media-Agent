@@ -6,12 +6,12 @@ from store import PROJECTS
 
 
 SECTIONS = {
-    "brief": "项目目标与当前进度",
-    "analysis": "素材观察",
-    "plan": "创作方案与待讨论项",
-    "decisions": "已确认的决定与原因",
-    "feedback": "版本反馈",
-    "review": "检查结果与局限",
+    "brief": "Project goals and progress",
+    "analysis": "Media observations",
+    "plan": "Plans and open questions",
+    "decisions": "Decisions and reasons",
+    "feedback": "Feedback by version",
+    "review": "Review results and limits",
 }
 
 
@@ -55,7 +55,7 @@ def resume(project):
                 if len(text) > 16000:
                     stream.seek(max(0, path.stat().st_size - 12000))
                     tail = stream.buffer.read(12000).decode("utf-8", errors="replace")
-                    text = text[:4000] + "\n…中段省略，详见原文件…\n" + tail
+                    text = text[:4000] + "\n… See the original file for the omitted section …\n" + tail
                 notes[section] = text
     versions = project.version_ids()
     latest = project.get(versions[-1]) if versions else None

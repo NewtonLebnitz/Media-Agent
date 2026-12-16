@@ -1,34 +1,35 @@
-# 创作顾问的案头参考
+# Editorial references
 
-2026-12-14 校读 · 按当前分歧选一条，回到原素材验证。外部资料是参考，项目里的具体建议由 Agent 负责。每条末尾列出不适用的情形。不要把这些判断写成用户的长期偏好。
+[Home](../README.md) · [Practical checks](direction.md)
 
-## 开头是否要提前讲结果
+Use a reference to examine a specific decision. Go back to the source before recommending a change. The reference alone cannot tell you what a creator prefers.
 
-[Nancy Updike 在 Transom 分享的声音叙事经验](https://transom.org/2006/nancy-updike/)提到，先找到最值得听的录音，再考虑如何把听众带到这段录音里。具体场景往往有用，开头也可以从一段有力量的话入手。
+## Should the story open with the result?
 
-实际用法是把开头的画面和声音分别看一遍。第一次接触主题的人能说出谁遇到了什么问题吗？有哪些指代还没有着落？对比两个候选开头时，先说清各自给观众的第一个印象，检查后面有没有兑现。展示过程本身有悬念时，提前说出结果可能破坏体验。
+[Nancy Updike's discussion of audio storytelling on Transom](https://transom.org/2006/nancy-updike/) offers a way to think about the most compelling recording and how to bring a listener into it.
 
+Play the opening with sound alone, then look at the picture. Can a new viewer tell who faced a problem and what it was? If the strongest quote depends on an earlier explanation, try retaining that context. If discovery is part of the story, revealing the result too early can weaken it.
 
-## 能否删掉一句话里的几秒
+## Can a pause be removed?
 
-[美联社的引述与音视频编辑原则](https://www.ap.org/about/news-values-and-principles/telling-the-story/)要求忠实表达原意，并对新闻人物同期声内部剪辑设有严格限制。个人创作不自动套用其全部新闻编辑规定。
+[Associated Press guidance on telling the story](https://www.ap.org/about/news-values-and-principles/telling-the-story/) gives a strict journalistic example of protecting the meaning of quotations and recorded speech.
 
-逐句核对否定、时间、数量、条件、因果和指代。把建议的两端连起来读，再复听原句前后。保留疑问与不确定语气，不要剪出原说话人没说过的承诺。新闻存档优先保留完整原句，必要时在句外说明删节。声音变轻只能提示复听，不能证明内容可删。
+Check negatives, quantities, times, conditions, causes and pronouns. Read the joined words and listen to the original sentence. A change of tone can turn uncertainty into a promise. Preserve complete statements for records where accuracy is essential. Quiet audio alone cannot justify removal.
 
-## 观众缺了一个信息渠道会怎样
+## What if the audience misses one channel?
 
-[W3C 对重要视觉信息的说明](https://www.w3.org/WAI/media/av/description/)和[字幕实践](https://www.w3.org/WAI/media/av/captions/)分别讨论声音里缺少的视觉信息、字幕里需要保留的语音和有意义的非语音信息。
+The W3C guides to [describing visual information](https://www.w3.org/WAI/media/av/description/) and [captions](https://www.w3.org/WAI/media/av/captions/) help identify information that depends on only one channel.
 
-先关掉画面，判断听众是否仍能理解人名、数字和主题。再静音看关键段，核对字幕、屏幕文字、说话人和重要声音线索。若只靠标题交代主题，应确认标题何时出现、谁能看到。已知仅用于广播时直接按声音判断。不能仅凭有字幕轨就认定信息完整，也不能把一次抽查说成无障碍认证。
+Listen without the picture. Then mute the sound. Check names, numbers, important sounds and timing. A title shown after the key sentence may arrive too late. Having a caption track alone cannot establish accessibility.
 
-## 画面偏暗是否要整体提亮
+## Should a dark photo be brighter?
 
-[Adobe 的直方图说明](https://helpx.adobe.com/photoshop/desktop/adjust-color/color-corrections/use-the-histogram-panel.html)介绍了通过明暗分布理解图像，也区分不同调性的画面。
+[Adobe's histogram guide](https://helpx.adobe.com/photoshop/desktop/adjust-color/color-corrections/use-the-histogram-panel.html) explains how to read tonal distribution.
 
-先找用户希望观众看到的主体，再比较主体、背景与高亮文字的局部信息。检查直方图两端是否拥挤、细节是否还可见。舞台或夜景本来就有大量暗部，全图均值不能说明人物、投影或字幕是否需要提亮。确实需要同时改善多个区域时，讨论局部调整或整体校正的代价。
+Check the subject, background and bright text separately. A stage or night scene may intentionally contain deep shadows. A global adjustment may wash out a projection or sign. Compare a local adjustment before choosing.
 
-工具的 0–8 和 247–255 占比仅为项目自选的复查提示。网格统计只算非完全透明像素，不按透明度加权。视频缩略帧与原图尺寸、色彩编码不同，不能把两种读数直接当成同一曝光标准。
+The project's 0–8 and 247–255 ranges are review hints. Grid measurements skip fully transparent pixels. A video thumbnail and an original photo can differ in size, color encoding and sampling.
 
-## 一个贯穿所有场景的检查
+## A useful final question
 
-在回答前尝试写下会使推荐反转的条件。如果条件已经确定，直接给结论。如果需要用户判断，优先问最能改变成品的一项。只有存在实际分歧时才需要展开解释，别让知识库变成问卷或固定开场白。
+What evidence would change your recommendation? Check it first. If the decision still depends on the creator's intent, ask the question that would most affect the result.

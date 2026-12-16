@@ -1,73 +1,53 @@
-# 从一条开放需求开始
+# Start with the material
 
-这是 Codex 的内部工作方法。用户直接用自然语言交谈。明确的单项编辑按现有技能执行。下列命令按需选用，不能要求用户填写字段。
+[Home](../README.md) · [Editorial references](craft.md) · [Compare proposals](proposals.md)
 
-## 先看原料
+Use these checks when a request is open-ended or an edit is disputed. The creator can speak naturally. The agent prepares any structured inputs. For a clear edit, go directly to the relevant skill.
 
-### 有争议时的只读检查
+## Look and listen before asking
 
-比较同一素材的多个剪法、核对时长或根据反馈修订时，按需使用 [方案核对](proposals.md)。简单编辑无需准备方案表。
+Resume the selected work and check the exact version. If you only have permission to inspect a file, review it directly. Avoid registering a project or importing a file just to use a command.
 
-建议剪点时先区分“听了原段”与“听了接缝”。需要演示且已有查看授权时，按播放顺序传 2–6 个同版本片段，总时长不超过 15 秒。只在标准输出给出单声道试听和每段的原时间、实际解码时长与接入位置。允许倒序或重放以比较，不得改变发言原意。首尾还要听原句，不能靠单声道小样判断最终声道或画面同步。
-
-```powershell
-.\media.ps1 scout '@' --from $version --read joins --span 1 3 --span 5 8
-```
-
-- 对已听的发言，可在 consult 里附 `"turns":[{"speaker":"A","at":[1,3]},{"speaker":"B","at":[2.8,4]}]`。speech 证据可带 speaker，整条须落在该标签的连续标注中。coverage.speaker_review 把同一标签的重叠去重，多人同时说话只计一次。review_overlap_before_attribution 标记应回听的引用。没有标注时不要猜身份。标注可能出错，这一步没有声纹识别。
-- 对已查看图片，附 `"framing":{"ratio":[1,1],"must_include":[[40,20,200,160],[250,10,60,90]]}`。框为 EXIF 校正后左上角起算的 x、y、宽、高。工具用精确整数比例计算最大裁框、合并必留范围及不足像素。candidate 只是可行坐标，不判断美观。不能满足时不给坐标并暂停建议。构图依赖框的准确程度，边缘不明时多留余量。
-- 深度观察发现至少五段低电平起点间隔接近，会在 detail.timing 给 regular_quiet 和复听提醒。相对本轮起始间隔容差取 25 毫秒或 4% 中的较大值。指定目标时另列不删这些静段所需压缩的时长。可能误报或漏检，不自动改动任何时间线。
-- 尚未解决的 conflict 暂停推荐。JSON 出现重复字段时直接拒绝，避免后者覆盖前者。更新后的回答应只保留当前有效的条件。
-- 预览定位遇到 FFmpeg 的特定缺关键帧或参考帧警告时，起点在前 90 秒内可从头顺序解码重试一次，读帧结果的 sequential_retry 会标记。超范围或重试仍报警时拒绝这次取帧。没有警告不保证图像正确，看到大面积灰块、残影或位置异常要用连续内容交叉验证。
-
-先恢复已绑定作品和明确版本。原件仅获准查看时直接看原件，别为使用分析命令导入或建档。首次选项不清才问。阅读任务涉及的[专业资料](craft.md)，只用适合当前场景的部分。
-
-| 素材 | 优先找什么 | 怎样复核 |
+| Material | Look for | How to check |
 | --- | --- | --- |
-| 访谈、人物 | 具体经历、人物的转折、指代、最值得保留的一句话 | 先听原声，核对上下句和表情变化。长停顿有多种原因，情绪只能作为有依据的推测 |
-| 活动、旅行 | 地点和动作发生了什么变化，哪些镜头建立空间和先后顺序 | 比较变化前后。镜头运动、闪光和翻页都可能产生高差值 |
-| 产品、教学 | 看得到操作之前和之后的区别吗，结果有没有对应步骤 | 关注细小变化和屏幕文字。放大实际画面，检查关键动作的完整过程 |
-| 图片、封面 | 第一眼注意到的区域、用途与裁切、可读性 | 先看全图和预期展示尺寸，再测主体及周围区域，按 EXIF 校正后坐标记录 |
-| 语音、混音 | 主题、语速、呼吸、重音、听众缺失的信息 | 分段听取并保留全局时间。原始多轨和声道关系需要回原文件检查 |
+| Interview | Key point, names, qualifications, pronouns, changes of speaker | Listen before and after the quote. Check the picture separately. |
+| Announcement | Topic, times, who needs the information | Listen without the picture. Check when a title first appears. |
+| Music or speech | Rhythm, pauses, breaths, emphasis, overlap | Listen through the join. Check the original tracks for channel relationships. |
+| Photo | Main subject, required details, bright areas, edges | Inspect the oriented image at full size and at the final viewing size. |
 
-对已经登记的版本，在工作区根目录用项目 CLI。以下 ID 由 Agent 取自当前项目。
+A quiet interval can be a deliberate beat. A bright patch can be a light source or a title. Technical measurements tell you where to look.
+
+## Inspect a registered version
+
+Use real IDs for `$version` and `$image`. Positions are in seconds. The examples show different ways to inspect a source.
 
 ```powershell
 .\media.ps1 scout '@' --from $version --deep --profile interview --start 0 --end 30 --keep 4 8 --target 18
 .\media.ps1 scout '@' --from $version --read frames --at 4.5 7 10.4
 .\media.ps1 scout '@' --from $version --read audio --start 0 --end 12
+.\media.ps1 scout '@' --from $version --read joins --span 1 3 --span 5 8
 .\media.ps1 scout '@' --from $image --deep --rect 120 60 240 90
 ```
 
-- 每次最多 90 秒，默认 60 秒。按绝对时间连续覆盖长片，在发言跨窗口处适当重听。保留区间 --keep 可重复，必须落在当前窗口内。看 detail.timing 的去重保护区间、扣除保护后的候选和仍缺时长。顶层 audio 的估计沿用旧接口，没有扣除保护。任何候选都不构成剪辑决定。
-- 视频以约 4 Hz 检查低分辨率 RGB 差值，再结合分布位置挑选复看点。interview 兼顾停顿和画面变化，sequence 优先看切换前后，demo 对细小变化更敏感。建议位置只是线索，可能错过瞬间、拍摄动作或相邻剪辑。能量为约每半秒一项，来自 16 kHz 单声道试听副本，不是响度标准检测。
-- --read 只向标准输出返回 JSON。每次 1–6 张 JPEG，或一段最多 15 秒的单声道 WAV。用当前 Agent 的图像、音频工具直接查看解码后的数据。不要把编码字符串贴给用户或打印进日志。检查 decoded_seconds 与请求区间，尾端可能无音轨。取帧时间为请求位置。data 为空时明确记录未能取到。图片用 show 定位原图。禁止因为扫过全片就声称逐帧看完。
-- 查询与观察分开。记录时间、原话、画面区域，区分实际听见、看见、仪器测量、尚未核实。片段不完整时先补看上下文。无需保存中间样本，所有命令均不发布作品。
+- A read returns JSON on standard output. Inspect the decoded media in the current session. Avoid printing encoded bytes in logs or messages. A single read can return 1–6 JPEG frames or up to 15 seconds of mono audio. Check `decoded_seconds` against the requested interval. If data is missing, record the gap.
+- To audition a join, pass 2–6 ranges from one version in playback order, totaling at most 15 seconds. Listen to the original words on both sides as well. A mono audition cannot establish final stereo quality or picture sync.
+- A sampled frame is evidence at one point. If a frame looks corrupt, stale or misplaced, compare adjacent frames. A scan cannot establish continuous viewing.
 
-## 如何让讨论往前走
+## Choose the next question
 
-1. 看清是讨论、评价、委托判断还是直接执行。先检查本轮目标、受众、已答事项和限制。用一句话给出素材里最有价值的发现，或局限。
-2. 对照目标，说明一个具体建议会让观众看到或听懂什么，会失去什么。先找能否从原声、图像、版本或历史里找到答案。没有实质取舍就直接做已授权的事。
-3. 仍有影响结果的不确定性时，先问一个最关键的问题。按硬冲突、原意、受众、交付、风格排序。给出推荐和条件，允许自由回答。答复后只更新受影响的判断。用户授权自行决定时说明假设，不再追问一般偏好。
-4. 用户质疑时，回看同一片段并尝试推翻原结论。若依据充分就保留建议，若漏看信息就指出错误并更正。用户的最终选择与 Agent 的建议分开记录。没有实际证据时承认缺口。
-5. 已建档项目用 note analysis --version 记观察和未查范围，用 plan 记建议和未决项，用 decisions 记用户明确决定。变化后标明取代了哪条决定。新对话重读后接续，不把笔记当新授权。
+Decide which answer would change the recommendation. Resolve hard conflicts first, then meaning, audience, delivery and style. Explain the difference with an example from the source. Skip questions already answered. If the creator delegates the choice, state your assumption.
 
-## 可选的讨论复核
+For a complex choice, pass a UTF-8 JSON object of at most 64 KiB to `consult`. The agent prepares `$review` as data. Never turn user text into an executable command.
 
-对复杂、多版本或有争议的任务，由 Agent 将一份 UTF-8 JSON 经标准输入交给 `consult '@' --from <版本ID>`，最大 64 KiB。输入只作为数据处理。CLI 不保存原文，不执行任何编辑。它能校验引用、优先级、时间冲突和条件分支，不能验证 Agent 究竟看过什么，也不理解一句自然语言的含义。先由 Agent 实际查看并判断，再调用复核。下例用的是假设的“开放时间”场景，实际任务需替换版本、指纹和观察。
-
-```json
-{
-  "version": "明确版本ID", "sha256": "来自已核验的素材",
-  "mode": "explore", "goal": "用3.5秒说清开放时段", "target": 3.5,
-  "heard": [[0,5.592]], "answers": {}, "preferences": {},
-  "evidence": [{"id":"title","kind":"speech","at":[0.7,1.8],"observation":"开头说明是开放时间"}],
-  "questions": [{"key":"channel","impact":"meaning","ask":"听众能看到常驻标题吗？","changes":"决定能否省略点题词"}],
-  "advice": [{"because":["title"],"effect":"独立收听时知道这组数字指什么","recommend":"先保留主题","cost":"时长较长","reconsider":"标题确定可见时可以只播时间"}]
-}
+```powershell
+$review | ConvertTo-Json -Depth 12 -Compress | .\media.ps1 consult '@' --from $version
 ```
 
-- 已有作品时补 work 与 rev。mode 取 explore、critique、direct 或 delegated。除探索外只提醒明确冲突。keep 是原速必须保留的秒数区间列表，重叠部分只算一次。超过 target 时优先处理硬冲突，暂停推荐。
-- heard 是实际听过的原时间轴区间，seen 是实看取帧点，image_checked 表示看过原图。speech 和 sound 引用 [起,止]，frame 引用 seen 中一个时间，image 引用 [x,y,宽,高]。不要把自动测量当人工观察。建议必须有匹配的 because 编号。
-- questions 的 impact 取 conflict、meaning、audience、delivery、style。问题和建议均可带 when 条件字典，逐项匹配 answers。已回答的键不会再问。优先返回匹配项目最多的建议，同等具体且相互竞争时要求重新区分。preferences 不替代 answers。语义是否成立由 Agent 复核。缺少证据时先补查，不能凭空生成结论。
-- PowerShell 里由 Agent 准备数据对象，运行 `$review | ConvertTo-Json -Depth 12 -Compress | .\media.ps1 consult '@' --from $version`。脚本只在自身作用域内用 UTF-8 传输。不得将用户文本拼成可执行脚本。更多方案示例见[方案讨论](proposals.md)。
+Use the actual `version` and `sha256`. Include `work` and `rev` for a managed work. Choose `explore`, `critique`, `direct` or `delegated` as the mode. A conflict between required ranges and the target duration needs a decision before a new cut.
+
+- `heard` records actual listening ranges, `seen` records sampled frame times and `image_checked` means you inspected the original image. Give speech and sound evidence a start and end time. A frame must refer to a sampled time. An image region uses x, y, width and height.
+- For overlapping speakers, label only the turns you heard. A speech quote must fit its speaker's continuous coverage. Review overlaps before attributing a quote. The tool does not identify voices.
+- For a constrained crop, use `framing.ratio` and `framing.must_include` with oriented coordinates. A possible rectangle still needs a visual check. If a square would cut off a required subject, discuss margins or a different ratio.
+- Tie advice to evidence IDs through `because`. Conditions in `when` refer to current answers. A remembered preference cannot override a confirmed answer. See [a complete proposal example](proposals.md).
+
+These checks give advice. They never grant production approval.

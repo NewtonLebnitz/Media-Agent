@@ -1,109 +1,107 @@
-# 下一步准备做什么
+# Where Media Agent is going
 
-[回到首页](README.md) · [已经实现的功能](CHANGELOG.md)
+[Home](README.md) · [What already works](CHANGELOG.md)
 
-**目前发布的是 v2.1.7。** 现在可以在 Codex 里讨论创作，调用本机工具修改已有素材，查看每一稿的区别。接下来想解决三个问题。
+Today, Codex handles the conversation and calls local tools to edit media. You can compare drafts, keep different versions of a story and return to a project later. We want to build on that in three directions.
 
-| 方向 | 想解决的问题 | 目前进度 |
+| Goal | What works today | What we want to add |
 | --- | --- | --- |
-| 专业创作伙伴 | 我只有一个大概的想法，谁来和我一起把它想清楚？ | 已有讨论、素材分析和审片工具。下一步加强整部作品的判断 |
-| 媒体版本控制 | 能不能只拿 A 版的开头、B 版的字幕，还能单独撤销某次修改？ | 已能分支、比较、恢复整稿。还不能自由组合修改 |
-| 自研 Agent | 如果不用 Codex，能否保留同样的工作方式，还能自己选模型？ | 计划自建运行环境，支持模型 API 和端侧模型。尚未实现 |
+| A stronger creative partner | Discuss the brief, check evidence and review samples | Reason about the entire piece and track how a new decision changes it |
+| Version control for media | Branch, compare and restore whole versions | Reuse individual changes from different drafts, spot conflicts and undo selected edits |
+| Our own agent infrastructure | Use Codex or call the CLI directly | Run an independent agent with model APIs or optional on-device models |
 
-以下是开发计划。顺序可以根据实际使用效果调整，暂时没有承诺发布日期。
+These are plans. The order can change as we test them. We have no fixed release dates.
 
-## 1. 让 Agent 更像一位专业创作伙伴
+## 1. Help creators make better decisions
 
-### 先理解你的目的
+### Understand the purpose
 
-假设你说“这段访谈太长了，帮我剪得有意思一点”。
+Imagine asking, “This interview is too long. Can we make it more interesting?”
 
-Agent 应该先了解现有内容。它可以看项目记录，找到最重要的原话，回听前后文，再问真正会改变剪法的问题。
+The agent should check existing decisions, listen to the strongest passages and see what the viewer would know at each moment. Then it can ask a question that changes the edit.
 
-> 我听到嘉宾在结尾才说清楚项目做了什么。第一次听的人可能会困惑。你希望观众先记住项目的成果，还是先认识这位讲述者？
+> The guest explains what the project achieved near the end. A new viewer might need that context earlier. Should people remember the result first, or the person who made it happen?
 
-如果你已经回答过，Agent 应该沿用答案。如果你明确说“把这张照片裁成正方形”，可以直接做，省去不必要的讨论。
+If you already answered that question, the agent should use the answer. A specific request like “crop this photo to a square” can go straight to editing when the subject and framing are clear.
 
-### 从整部作品考虑怎么剪
+### Think about the whole piece
 
-| 希望它能做什么 | 举例 |
+| What the agent should notice | A useful response |
 | --- | --- |
-| 找出一句话依赖的前文 | 把“帮他们设计包装”移到开头之前，先找清楚“他们”指谁 |
-| 对比两种叙述顺序 | 对第一次接触项目的观众，可以先讲具体成果。做会议存档时，保留原顺序更有价值 |
-| 发现素材缺口 | 原声提到包装，现有镜头只看见会场。指出还缺什么画面，给出用现有素材也能完成的方案 |
-| 解释剪辑取舍 | 删掉一段犹豫能加快节奏，也可能把不确定的回答剪成肯定的结论 |
-| 给出独立意见 | 即使你平时喜欢快节奏，遇到有意义的沉默，也应说明为什么建议保留 |
+| A sentence depends on the previous one | Find who “they” refers to before moving the quote to the opening. |
+| The audience changes | Try the result first for new viewers. Preserve the original order for a meeting archive. |
+| A shot is missing | The speaker mentions packaging, yet every reviewed shot shows the hall. Explain what an extra shot would add and offer a way to work with existing footage. |
+| A cut changes the meaning | Removing a hesitation may make an uncertain answer sound like a promise. Play both versions. |
+| A preference conflicts with the goal | Even if you usually like quick cuts, explain why this particular silence helps the viewer. |
 
-### 跟上多轮修改
+### Follow changes across several rounds
 
-你先说“整体快一点”，后来又说“这里保留停顿”。Agent 应该知道，第二句话只改变了某一段的处理方式。其他段落仍按原方向检查。
+“Make the piece faster” might be followed by “keep the pause here.” The second instruction applies to one passage. The rest of the edit still needs the earlier pacing review.
 
-我们希望它能记录每个决定影响哪段素材、适用哪一稿、为什么这么选。目标改变时，主动列出受影响的剪点、画面、字幕和验收要求。
+We want to link decisions to affected ranges, drafts and reasons. When the goal changes, the agent should point out which cuts, shots, captions and review criteria need another look.
 
-### 做完以后，再站在观众的角度看一遍
+### Watch it as a viewer
 
-成片能正常播放只是第一步。还要检查观众是否听懂了关键观点，字幕是否遮挡了表情，镜头与原声是否一致，删减有没有改变原意。发现问题时，给出具体时间点、影响和修改建议。
+Can a new viewer understand the main point? Do captions cover a face? Does the picture support the words? Has a cut removed an important qualification? Each concern should come with a time, an explanation and a practical suggestion.
 
-**怎样判断这部分做得好？** 用同一段素材，分别制作面向新观众的短片和会议存档。比较两个方案能否说清受众差异，能否保留关键事实，以及换人接手后能否继续按原来的决定工作。
+**How we will test it.** Use the same interview for a short introduction and a meeting archive. Check whether the two plans reflect the audiences, preserve the facts and leave enough context for someone else to continue the work.
 
-## 2. 让图片和视频像代码一样管理版本
+## 2. Give media some of the flexibility of Git
 
-现在可以从同一稿出发，尝试多个方向。以后希望能更细地选取修改。
+A branch already lets you try another direction without losing the first. Next, we want to handle requests like this one.
 
-> 我想保留 A 版的开头，换成 B 版的字幕，调色用 C 版。先让我看看组合后的效果。
+> Keep the opening from A, use the captions from B and borrow the color adjustment from C. Show me a preview first.
 
-具体准备分四步做。
+1. **Record what each change affects.** Cropping changes coordinates. Removing footage changes the timing of every caption after the cut.
+2. **Let the creator choose individual changes.** Start with edits whose effects are clear. Then explore selections, shots and changes across timelines.
+3. **Show conflicts early.** When captions come from a longer cut, flag lines that have lost their source audio. Ask about uncertain matches.
+4. **Save a new preview.** Preserve the source drafts and show the combined result. Check later edits before undoing an earlier one.
 
-1. **记录每次修改影响了什么。** 例如裁剪会改变画面坐标，删掉一段视频会改变后面所有字幕的时间。
-2. **允许挑选单项修改。** 先支持能清楚判断影响范围的操作，再研究跨版本的选区、镜头和时间线。
-3. **提前指出冲突。** 如果字幕来自更长的一稿，先列出哪些句子已经找不到对应原声。无法可靠匹配的部分留给创作者决定。
-4. **做成新预览。** 先展示合并效果，保留所有来源版本。选择性撤销也要重新检查后续修改。
+**How we will test it.** Replacing captions should preserve the picture. Changing color should preserve the audio. Conflicts should point to exact ranges. All earlier versions should remain readable after a failed attempt.
 
-**怎样判断这部分做得好？** 换字幕时画面保持原样，换调色时音轨不变。出现冲突时能说清影响的位置，失败后仍能打开所有旧稿。
+## 3. Build our own agent infrastructure
 
-## 3. 自己搭建 Agent 的基础设施
+Codex currently handles conversation, reasoning and tool calls. Media Agent supplies the editing tools, project records and checks.
 
-现在，Codex 负责对话、理解需求、推理和调用工具。Media Agent 负责媒体操作、项目记录和结果检查。
+We plan to keep the Codex workflow and add an independent agent that can understand a task, choose tools, check results and pause to discuss a decision. The first priority is the software that coordinates this work.
 
-未来希望自己实现一套类似 Codex 的 Agent。它能接收任务、理解上下文、选择工具、检查结果，也能随时停下来和创作者讨论。原来的 Codex 入口会继续保留。
+### Two ways to connect a model
 
-### 计划支持两种模型接入方式
-
-| 方式 | 怎么工作 | 需要解决的问题 |
+| Choice | How it would work | What you should control |
 | --- | --- | --- |
-| 模型 API | 填入服务地址、模型名称和访问凭据，由所选服务处理获准发送的内容 | 发送前说明要发送什么，控制费用、超时和重试。密钥不得写进仓库、聊天记录或项目日志 |
-| 端侧模型 | 连接用户自己选择、在本机或设备上运行的模型 | 先检查设备资源与模型能力。由用户明确启用，允许限制内存和并发。不能在本机完成时先说明原因 |
+| Model API | Connect to a service using its endpoint, model name and credentials. | What leaves the device, spending limits, timeouts and retries. Keep credentials out of Git, chats and project logs. |
+| On-device model | Connect to a model you choose to run on your own hardware. | Explicit opt-in, memory use and the number of simultaneous jobs. Check the device and model capabilities first. |
 
-例如，你给出同一段 20 分钟访谈，要求找出最适合开场的 15 秒。
+Suppose you ask for the best 15-second opening from a 20-minute interview.
 
-- **选择 API 时**，计划先用本机工具定位候选段，再说明需要发送哪些文字、画面或音频。只有在授权范围内才调用服务。
-- **选择端侧模型时**，计划在设备上完成相应判断。模型如果只能读文字，就明确告诉你它能分析字幕，却不能核实人物的语气。
-- **两种方式都应该做到**，给出有出处的候选片段，允许回听和修改。用户只要求讨论时，不能直接剪完整部作品。
+- **With an API**, local tools could narrow the search. The agent would explain which words, frames or audio it needs to send. Only approved material would leave the device.
+- **With an on-device model**, the agent would work within the device's limits. A text-only model could compare captions. It could not verify the speaker's tone.
+- **With either option**, the agent should offer passages you can trace, replay and revise. If you asked for advice, it should wait for approval before making a cut.
 
-模型不可用时，应保留当前进度。尤其在本地模式下，不能静默改用云端服务。
+If a model becomes unavailable, save the current progress. Never silently switch from an on-device model to a cloud service.
 
-### 自己要做哪些部分
+### What we need to build
 
-| 模块 | 用简单的话说 |
+| Part | Responsibility |
 | --- | --- |
-| 对话和任务 | 记住正在做哪个项目、已经同意了什么、还有哪一步没做完 |
-| 模型接入 | 把不同模型接到同一套工具上，知道每个模型能看图、听音频还是只能读文字 |
-| 任务执行 | 把大的目标拆成几步，每一步都能查看、暂停、取消或重新检查 |
-| 工具调用 | 沿用现有媒体命令。模型提出操作，程序检查路径、版本、参数和权限 |
-| 数据保护 | 约束哪些文件能读、哪些内容能发出去、哪些操作必须先确认 |
-| 检查和恢复 | 核对实际输出，保存修改记录。断线后先检查已完成的部分，避免重复导出 |
+| Conversations and tasks | Track the active project, approved actions and unfinished work. |
+| Model connections | Use the same tools across providers. Know which models can see pictures, hear sound or read only text. |
+| Execution | Break work into steps that can be inspected, paused, cancelled and checked again. |
+| Tool calls | Reuse the media commands. Validate each proposed path, version, parameter and permission. |
+| Data controls | Limit which files can be read, what can be shared and what needs confirmation. |
+| Checks and recovery | Read the actual output. After an interruption, inspect completed steps before trying another export. |
 
-### 第一个可以验证的版本
+### A first milestone
 
-先跑通一个小任务。用户选一张照片，要求提亮并查看前后对比。自研 Agent 能解释将采用的修改，调用已有工具，打开结果检查，保留原片与新版本，并在下一轮接着改。
+Start with a single photo. Ask the independent agent to brighten it and compare the result with the original. It should explain its plan, call the existing tool, check the new image, preserve both versions and continue from the right one in the next conversation.
 
-这一步跑通后，再分别接通一种 API 和一种端侧模型。用同样的任务对比两条路径，检查质量、用时、资源占用和实际发送的数据。最后再扩展到需要连续听看、反复修改的视频。
+Then connect one API and one optional on-device model. Run the same task through each. Compare the result, time, resource use and data sent. Move on to video once that small example works.
 
-## 4. 持续改进的基础工作
+## 4. Keep testing the foundations
 
-- 扩大真实素材测试，观察大项目、长视频和低内存机器上的表现。
-- 研究重复视频片段的定位，保留相似镜头之间有价值的差异。
-- 补充反问、双重否定、多人说话、字幕和画面不一致的案例。
-- 改进备份和迁移，清楚区分项目状态、分析历史和原始素材。
+- Try longer videos, larger projects and computers with limited memory.
+- Find repeated video passages while preserving useful differences between takes.
+- Test questions, double negatives, overlapping speech and captions that disagree with the picture.
+- Improve backup and migration for project state, analysis history and original media.
 
-这些方向都会沿用同一个原则。模型可以换，工具可以升级，创作者仍然能找到原件、查看每一稿、理解每个关键决定并保留最后的选择权。
+Across all of these plans, the creator should be able to find the original, inspect each draft, understand important decisions and make the final choice.

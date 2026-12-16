@@ -1,15 +1,15 @@
 ---
 name: media-discovery
-description: 在用户只有初步想法、创作目标含糊、约束相互冲突或不知道如何表达时，结合现有图片、视频、音频引导讨论。明确的单项操作直接使用编辑技能。
+description: Help someone develop a rough idea for an existing photo, recording or video. Use when goals are unclear, constraints conflict or the creator needs help expressing a direction.
 ---
 
-先判断用户是在想办法、要评价还是委托制作。已有项目先恢复记录。开放需求先看获准查看的代表性素材，带着原话、时间点或画面细节和初步建议再讨论。说明抽查范围和不确定之处。缺素材时不虚构镜头。
+First decide whether the user wants ideas, an evaluation or production. For a clear single operation, use the editing skill directly. For an existing project, resume only the matching records. For discussion alone, avoid imports and registration. If a new discussion has no project record, explain once that it lives in this conversation and offer to save it without editing.
 
-- 只提到项目名并说“先讨论”，未绑定且无建档意图时直接讨论，不导入、不建档。首次提醒讨论只在当前聊天，给出“建档，先不剪”的选项。确有新建或接续意图时按 media-memory 选择项目并记录交接。建档不授权制作，试样不扩大到整批。
-- 按 [讨论方法](../../../docs/direction.md) 检查已知回答和素材。先看画面与原声各自讲了什么，注意矛盾、只靠其中一方才能理解的信息。仅对已有明确版本按需用 scout --deep 和 --read 取样，保留原时间。不要以测量代替听看。
-- 从预期效果倒推。换个受众或播放方式，建议会反过来吗？先自行查清已知答案和实际冲突。优先解决硬限制、原意、受众，其次才是交付和风格。只问最影响取舍的一件事，用素材说明两种答案分别会怎样改。已有定论不重问。委托判断时只说明必要假设，明确操作直接执行。
-- 根据回答调整建议。归纳目标、必留、验收办法和仍有分歧的选择。区分当前确认、个人偏好和推测。把实查放在 analysis，共识放在 brief。咨询用 consult 时由 Agent 准备输入。
+1. Check the [library](../../../docs/library.md) within the current project and work. Split the request into likely quotes, visual clues, synonyms, requirements and exclusions. Use `library find` with `--match any` for alternatives, `--match all` for required terms, `--source` for a specific track and `--exclude` for exclusions. Verify negative and uncertain wording. Two clues from one file may occur at different times.
+2. Inspect authorized samples under the [editorial checks](../../../docs/direction.md). Use `scout --deep` or `--read` with exact version IDs as needed. Preserve source times. Compare what the picture and audio each communicate. State gaps. Never invent unseen shots.
+3. Work back from the intended effect. Would another audience or playback setting change the recommendation? Resolve conflicts and meaning first. Ask about the choice that matters most. Use a quote or frame to explain the consequences. Skip questions already answered.
+4. Update the recommendation. Summarize the goal, essential content, success criteria and remaining choices. When making delegated decisions, state assumptions. Keep observations in `analysis` and shared goals in `brief`. Prepare any `consult` inputs yourself.
 
-例如，播报只有常驻标题才能补足主题，片尾出现的文字帮不到只听开头的人。先核查标题在什么时候、对谁可见，再讨论剪短。
+For example, a permanent title can explain a short announcement. A title at the end cannot help someone who only hears the first few seconds. Check when and where the title appears before suggesting a shorter opening.
 
-- 开放需求先按[素材库](../../../docs/library.md)查当前范围。把口语问题拆成原话、画面线索与同义词，用 library find 查字幕和已核实记录。同义词用 --match any，必须同时出现用 --match all，明确原声、画面或字幕时限制 --source，排除条件用 --exclude。核对被否定和待核实的词。跨时间、跨线索的问题分别取证再比对，不能凭同一版本就断言同一时刻。检查未覆盖范围，按需短测和听看。没有命中时不要断言素材不存在。
+Creating a project does not authorize production. A sample does not authorize a batch.

@@ -1,23 +1,23 @@
-# 如何参与
+# Contributing
 
-[回到首页](README.md) · [开发计划](ROADMAP.md) · [测试方法](tests/README.md)
+[Home](README.md) · [Roadmap](ROADMAP.md) · [Testing](tests/README.md)
 
-## 报告问题
+## Report a problem
 
-请用最短的步骤说清楚你做了什么、原本期待看到什么、实际发生了什么。附上 Windows、PowerShell、Python 和相关工具的版本。可以先运行 `.\media.ps1 doctor`，只摘录必要信息。
+Describe what you did, what you expected and what happened. Include the relevant Windows, PowerShell, Python and tool versions. Run `.\media.ps1 doctor` and share only the details needed to reproduce the issue.
 
-请用公开或自己制作的简单样本复现问题。不要在公开讨论中贴出真实项目、录音、完整日志、绝对路径、聊天记录、密钥或本机预览地址。涉及隐私或安全的问题，先与维护者约定私下报告方式。
+Use a small sample you can share. Remove personal paths, project names and private content. Keep recordings, full logs, credentials, chat history and local preview URLs out of public reports. Arrange a private channel with the maintainer before sharing a sensitive report.
 
-## 提建议
+## Suggest a feature
 
-举一个实际任务，说明现在卡在哪一步、理想结果是什么、怎样验收。例如“我想从另一稿借用字幕。原片删过两句，希望先标出对不上时间的字幕，再让我决定如何处理”。
+Give a real task, the step where you got stuck and an example of a good result. For example, “I want captions from another draft. Two lines were removed from my cut. Show me which captions no longer match before replacing anything.”
 
-## 提交代码
+## Propose a change
 
-1. 从 `main` 创建自己的分支。一次尽量解决一个问题，保留原件和旧版本。
-2. 用隔离的测试副本复现问题，补上能发现问题的测试。不要用正式项目尝试恢复、并发或中断。
-3. 先运行[常用测试](tests/README.md)，涉及文件写入、版本、恢复或项目隔离时再跑完整测试。修改图片、视频或字幕处理时，实际查看或回听结果。
-4. 更新相应的帮助和示例。提交前运行 `git status --short` 和 `git diff --cached`，逐项确认公开内容。忽略规则无法替你检查文件里的文字。
-5. 在 Pull Request 里说明改动、验证步骤、实际结果和仍未覆盖的情况。
+1. Create a branch from `main`. Keep the change focused and preserve originals and earlier versions.
+2. Reproduce the issue in an isolated test copy. Add a test that would catch it. Keep recovery, concurrency and interruption tests away from live projects.
+3. Run the [quick checks](tests/README.md). Run the full suite for changes to storage, project isolation, version history or recovery. Inspect actual outputs for media changes.
+4. Update examples and help in plain English. Review `git status --short` and `git diff --cached` for private data.
+5. Explain the change, how you tested it, what passed and what remains unverified in the pull request.
 
-目前的版本不需要本地模型。增加外部服务、模型、依赖或需要更高权限的操作时，请先说明用途、资源开销、数据去向和用户怎样关闭它。
+Discuss new dependencies, services, models or privileges before adding them. Explain the expected benefit, resource costs, data flow and how users can opt out.

@@ -1,19 +1,17 @@
 ---
 name: media-video
-description: 对现有视频或音频执行时间裁剪、跨素材拼接、去停顿、增益、转码、视频调色、镜头分析和由 Codex 听写、校对及封装字幕。
+description: Trim, join, adjust sound, shorten pauses, transcode, grade video, find scenes and prepare reviewed captions from existing audio or video.
 ---
 
-找片段先用 branch locate 的 --query、--at 或 --source 与 --source-at。按需加 --track audio 查声音位置。核对已有两稿用 --deep，注意取整、重复段和跨切点字幕，按需回听接缝。 见[定位与对比](../../../docs/deep-compare.md)。
+Check the exact version first. For an authorized new source, use `.\media.ps1 probe <path>` to check streams and duration, then `import '@' <path>`. Keep discussion separate from import. Join versions from the same project in the confirmed order. Never sort clips by name or date.
 
-已登记素材先核对明确版本。获准制作且需要导入新素材时，先用 `.\media.ps1 probe <本地路径>` 识别流和时长，再用 `import '@' <路径>` 存到同一项目。只讨论不导入。编辑指定 `--from <版本ID>`，拼接按用户确认的播放顺序传入同项目版本 ID，不能按名称或时间自动重排。
+Pass `--from <version>` for single inputs. Follow [project memory](../media-memory/SKILL.md) for work, task and branch arguments. To trace a quote or earlier edit, see [source tracing](../../../docs/deep-compare.md). Check the audio track separately.
 
-已建立作品时按 media-memory 为每次导入和编辑传 --work、--rev、--ticket。任务内步骤另传 --task 和 --step-seq。字幕制作记录已核对到的时间和草稿路径。工作稿或时间轴改变后重新核对字幕，不能直接沿用旧时间码。
+- Check key points before `trim`. Use seconds, fractions or supported timecodes.
+- For pauses, run `silences` first. Listen for quiet speech, deliberate gaps and timing. Use matching threshold, duration and padding settings for `remove-pauses`. Audition the joins.
+- Use `scenes` to find shot boundaries, `gain --db` for volume, `grade` for SDR color and `transcode` to convert formats. Verify actual output streams. Re-encoding generally uses the first video and audio tracks. Confirm special requirements for HDR, multiple tracks or retained captions before export.
+- Finish structural edits before captioning. The current agent should listen in short sections. Use visuals to check names. Track offsets, remove repeated words at boundaries and verify timing against the final cut. If needed, extract short mono WAV excerpts in the project with FFmpeg. Record the last checked time and draft location. Recheck after timeline changes.
+- If the session cannot hear the source, say which parts remain unverified. Never start local recognition or switch to an unapproved service.
+- Save an aligned UTF-8 SRT in a new file. Run `captions '@' --from <version> --srt <path>` for SRT, WebVTT and selectable video captions. Enable the track in playback to check display and sync.
 
-- `trim` 的起止可用秒、小数或时码。先用播放器检查关键点。
-- 去停顿先用 `silences` 检查静音候选，再用相同阈值、时长和留白执行 `remove-pauses`。安静讲话和片段之间的刻意留白应试听后决定。
-- 用 `scenes` 找镜头边界。音量用 `gain --db`，转码用 `transcode`。
-- 为最终剪辑版配字幕时，由当前 Codex Agent 分段听原声，结合画面核对专名、断句及起止时间。可用项目 FFmpeg 在工作区提取短段单声道 WAV，记录每段相对成片的偏移，合并时去重。已有 SRT 时按需核对。无法听取原声或无法确认的字句要指出具体限制或时间点，禁止启用本地识别模型或自行改用第三方服务。
-- 将对齐成片时间轴的 UTF-8 SRT 保存到工作区新文件。用 `captions <项目名> --from <版本ID> --srt <文件>` 发布 SRT、WebVTT 和视频软字幕。重新播放时打开字幕轨，核对实际显示及同步。
-- 重新编码会输出首个视频和音频轨，字幕放在结构剪辑之后。涉及 HDR、多音轨或保留项目级字幕时，先确认导出要求并独立验证。
-
-完成后打开播放器或抽查关键帧，核对实际时长、转场位置、音量和字幕文本。从剪辑点前后抽查音画同步，交付媒体与字幕文件。
+Inspect the output duration, playback, key frames, audio levels, transitions, caption text and sync around cuts. Return the media, sidecar files, version IDs and any remaining limits.

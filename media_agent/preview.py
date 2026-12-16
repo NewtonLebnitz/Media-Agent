@@ -27,10 +27,10 @@ def version_labels(project):
     """Only current pointers get the working and approved badges."""
     from workflow import connect, rows
     labels = {}
-    titles = {"source": "原始素材", "trial": "实验稿", "preview": "预览稿", "delivery": "交付稿"}
+    titles = {"source": "Source", "trial": "Trial", "preview": "Preview", "delivery": "Delivery"}
     with connect(project) as db:
         for item in rows(db, "SELECT title,working,approved FROM works"):
-            for role, label in (("working", "工作稿"), ("approved", "确认稿")):
+            for role, label in (("working", "Working"), ("approved", "Approved")):
                 if item[role]:
                     labels.setdefault(item[role], []).append(f"{item['title']} · {label}")
         for item in rows(db, "SELECT DISTINCT w.title,m.version,m.role FROM marks m "
@@ -50,7 +50,7 @@ def serve(project, after, before, port, *, editions=None, allowed=None, library=
         from edition_report import describe
         labels = {}
         item = editions["work"]
-        for role,title in (("working","工作稿"),("approved","确认稿")):
+        for role,title in (("working","Working"),("approved","Approved")):
             if item[role]:
                 labels.setdefault(item[role],[]).append(title)
         editions["summary"] = {r["id"]:describe(r) for r in records}

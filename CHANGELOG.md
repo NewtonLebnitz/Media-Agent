@@ -1,39 +1,27 @@
-# 已经实现了什么
+# Release notes
 
-[回到首页](README.md) · [接下来的计划](ROADMAP.md)
+[Home](README.md) · [Roadmap](ROADMAP.md)
 
-**v2.1.7 是第一次公开发布的源码。** 它包含下面各个阶段积累的功能。下表中的旧版本说明开发过程，仓库从本次公开版本开始保留提交历史。
+**v2.1.7 is the first public source release.** The milestones below describe earlier development. Public Git history begins with this release.
 
-| 开发阶段 | 新增能力 | 现在可以怎么用 |
+| Milestone | What changed | Example |
 | --- | --- | --- |
-| 基础编辑 | 图片处理、视频剪辑、音频调整、字幕和本机预览 | “把这张图裁成 4:5，给我看前后对比。” |
-| v2.0 系列 | 项目、作品、对话接续、任务队列、中断检查与状态备份 | “接着做上次的访谈，先确认用的是哪一稿。” |
-| v2.1 至 v2.1.3 | 创作讨论、素材取样、不同方案的比较和核对 | “这两个开头哪个更适合第一次看的观众？” |
-| v2.1.4 | 作品分支、选稿、版本记录与回退 | “从同一稿分别试两个方向，先不换工作稿。” |
-| v2.1.5 和 v2.1.5.1 | 查原片、对比改动、定位字幕与剪接位置、记录故障 | “这句话原来在第几秒？新版删了前面的限定词吗？” |
-| v2.1.6 | 素材库、内容观察、标签、重复导入提示和使用记录 | “哪些镜头拍到了观众席？还有哪些没看过？” |
-| v2.1.7 | 按条件和来源检索、分析历史、备份和修复、相似图试验 | “只查画面。不要把字幕里提到的东西算进去。” |
+| Basic editing | Image, video, audio and caption tools with local preview | Crop a photo and compare both versions. |
+| v2.0 series | Projects, works, handoffs, job queue, interrupted jobs and state backups | Return to last week's interview and check which draft was chosen. |
+| v2.1 to v2.1.3 | Creative discussion, sampling, evidence and proposal review | Compare two openings for first-time viewers. |
+| v2.1.4 | Branches, revision history, selection and recovery | Explore two directions from the same draft. |
+| v2.1.5 | Source tracing and detailed comparisons | Find a quote in the original and compare caption timing across cuts. |
+| v2.1.5.1 | Read, probe and export diagnostics | Check whether an interrupted export produced a usable file. |
+| v2.1.6 | A project library with observations and suggestions | See which sections someone actually watched or heard. |
+| v2.1.7 | Search filters, photo similarity and analysis recovery | Check a source, compare similar photos or restore notes for one version. |
 
-## v2.1.7 重点改动
+## What changed in v2.1.7
 
-### 查找时能说清楚依据
+- Search can combine terms, exclude words and separate visual records, audio records and captions. Rules flag some negative or uncertain wording. Always check the source.
+- Compare 2–8 photos. Exact copies, similar pictures and direct edits are distinct relationships. The tool never deletes or merges files by itself.
+- Inspect the history of observations. Compare new, retained and retired entries. A separate record helps detect a missing last revision.
+- New state backups can include analysis records. Preview a repair for one version before applying it. Older backups may lack these records.
 
-- 可以要求所有条件同时成立，也可以选任意一个，或排除某些词。
-- 可以只查原声、画面或字幕。完全相同的时间段可以合并显示，保留各自的证据。
-- 对“没有提到”“可能是”这样的表述分别作出提示。复杂语句仍须回到原文和原声核查。
+## What is in the repository
 
-### 分析记录也能恢复
-
-- 可以查看每次修订，对比新增、撤回和保留的内容。
-- 读取时核验完整历史，并单独记录最后一次提交，帮助发现末版丢失。
-- 新建的状态备份包含分析记录。可以只修复指定版本，先预查，保留后续有效修改。旧备份不会凭空多出分析数据。
-
-### 找构图相近的图片
-
-每次选择 2 至 8 张图片。字节完全相同、画面相似、直接修改而来的关系分开显示。相似只表示值得并排查看，程序不会替用户合并或删除。
-
-## 本次公开包的范围
-
-发布媒体工具源码、7 个 Skills、使用文档和可独立运行的测试。个人项目、录音、图片、历史验收包、模型、运行环境、密钥和对话索引均不随仓库发布。
-
-公开测试的样本与开发期间不同，具体见[测试说明](tests/README.md)。
+The media tools, seven skills, guides and [22 test groups](tests/README.md) are public. The interface and documentation are in English. Multilingual test data and search patterns exercise support for non-English media. Personal projects, media, internal review packages, credentials, conversation indexes, model weights and installed environments are excluded.

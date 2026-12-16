@@ -315,12 +315,12 @@ def evaluate(project, record, payload):
     questions.sort(key=lambda q:PRIORITY.index(q["impact"]))
     if framing and framing["conflict"]:
         questions.insert(0,dict(key="protected_frame",impact="conflict",
-            ask="直接按指定比例裁切会损失必留区域。允许调整版式留边，还是放宽比例？",
-            changes="先确认哪些构图条件可以放宽，保留原图。"))
+            ask="The requested crop cuts into a required area. Can we add margins or change the aspect ratio?",
+            changes="Keep the original. Ask which framing constraint can change."))
     if impossible:
         questions.insert(0,dict(key="protected_duration",impact="conflict",
-            ask=f"按原速保留的内容至少有 {minimum:.3f} 秒，目标为 {target:g} 秒。优先保留原段，还是重新选定必须保留的部分？",
-            changes="先解决时长冲突，避免误删原意。"))
+            ask=f"The required material takes at least {minimum:.3f} seconds at normal speed. The target is {target:g} seconds. Keep the full passages or revise the selection?",
+            changes="Resolve the duration conflict before cutting to protect the original meaning."))
     matches=[]
     for suggestion in items(data.get("advice",[])):
         obj(suggestion,"when because effect recommend cost reconsider plan")

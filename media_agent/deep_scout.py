@@ -69,7 +69,7 @@ def time_budget(report, opts):
     rhythm = periodic_quiet(quiet)
     if rhythm:
         result.update(regular_quiet=rhythm, review_required=True,
-                      caution="低电平反复出现，先回听核对节拍、计时和同步。候选节省量不能当作可删时长。")
+                      caution="Repeated quiet sections may carry rhythm, timing or sync. Listen before treating any estimated saving as removable.")
     if opts.target is not None:
         result.update(target=opts.target, protected_exceeds_target=protected_time > opts.target+1e-6,
                       still_to_find=round(max(0, high-low-saving-opts.target), 6))

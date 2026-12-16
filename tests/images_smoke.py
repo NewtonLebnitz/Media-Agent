@@ -48,7 +48,7 @@ def preview(project, version, expected_kind, sidecar=None):
             url = server.stdout.readline().strip()
             assert url.startswith("http://127.0.0.1:"), server.stderr.read()
             with urllib.request.urlopen(url, timeout=5) as response:
-                assert "媒体预览" in response.read().decode()
+                assert "Media preview" in response.read().decode()
             for resource in ("preview.js", "preview.css"):
                 with urllib.request.urlopen(url + resource, timeout=5) as response:
                     assert response.status == 200 and len(response.read()) > 100

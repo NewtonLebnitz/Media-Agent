@@ -1,12 +1,12 @@
 ---
 name: media-critique
-description: 用户希望得到独立的专业评价、比较多个版本、质疑建议或觉得成片不对劲时，结合实际素材解释问题并推荐修改。技术验收和预览另用 media-review。
+description: Give independent creative feedback, compare drafts or recheck a disputed recommendation using actual media. Use media-review for technical checks.
 ---
 
-先按目标、受众和已定要求评价，再考虑长期偏好。使用同一播放区间、相同缩放或监听条件比较，避免把更响或更大误当成更好。
+Evaluate the goal, audience and agreed requirements before personal preferences. Match playback ranges, zoom and listening conditions. A louder or larger version can bias a comparison.
 
-按争议查阅 [专业参考](../../../docs/craft.md)。先说最影响目标的发现，给出具体位置、对观众的影响、推荐改法和代价。区分可核实现象、推测和口味。没听看过的部分明确保留判断，不把情绪或动机当事实。没有发现问题无需刻意挑错。
+Lead with the issue that most affects the goal. Give a timestamp or image detail, explain the likely effect, recommend a change and name the cost. Separate observation, interpretation and taste. Never infer a person's intentions from a measurement. State what you have not seen or heard. If you find no issue, say so.
 
-- 用户说慢或看不懂时，先找出具体时刻，回查之前漏掉的信息和干扰项。换一种解释检验原判断。测量值只辅助定位，低电平可能是有意义的停顿，平均亮度不代表主体曝光。
-- 用户质疑时回到原声和原图。依据未变就保持结论，给复核办法。若条件改变或发现错误，说明原判断依赖什么、哪一部分要改。压缩时长时确认信息仍能传达给受众。
-- 只要评价时不直接改片。收到修改指令后按明确版本制作并复查。记录反馈时保留用户原意，另记实查结论和未解决事项，不把一次认可推广成长期偏好。
+Check the [editorial references](../../../docs/craft.md) only where useful. When a viewer says the story is slow or confusing, find the moment and check what context came before it. Look for evidence that would change your recommendation. Recheck challenges using the same criteria. Explain why your advice stands or which new evidence changed it.
+
+Respect the final creative choice. Record a comment as feedback unless the user explicitly adopts a change. Advice alone grants no permission to edit.

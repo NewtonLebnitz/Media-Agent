@@ -14,7 +14,7 @@ function copyButton(text, value, status) {
   button.onclick = async () => {
     try {
       await navigator.clipboard.writeText(value());
-      status.textContent = "已复制";
+      status.textContent = "Copied";
     } catch {
       status.textContent = value();
     }
@@ -26,16 +26,16 @@ function imagePreview(container, version) {
   const photo = node("div", null, "photo");
   const img = node("img");
   img.src = mediaUrl(version, version.artifact);
-  img.alt = "所选版本的图片";
+  img.alt = "Selected image";
   img.draggable = false;
   const selection = node("div", null, "selection");
   selection.hidden = true;
   photo.append(img, selection);
-  const status = node("p", "拖动选择区域", "status");
+  const status = node("p", "Drag to select", "status");
   const commands = node("div", null, "controls");
   let rect = "";
   let anchor = null;
-  const copy = copyButton("复制选区参数", () => rect, status);
+  const copy = copyButton("Copy selection", () => rect, status);
   copy.disabled = true;
   commands.append(copy);
   container.append(photo, status, commands);
@@ -75,7 +75,7 @@ function imagePreview(container, version) {
     anchor = null;
   };
   photo.onpointercancel = () => { anchor = null; };
-  img.onerror = () => { status.textContent = "浏览器无法显示此图片格式。可下载查看。"; };
+  img.onerror = () => { status.textContent = "Image format unavailable. Download to view."; };
 }
 
 function avPreview(container, version, initialTime) {
@@ -89,7 +89,7 @@ function avPreview(container, version, initialTime) {
       // The native paused overlay covers hard subtitles in a side-by-side comparison.
       player.controls = false;
       player.preload = "auto";
-      const resume = node("button", "从 " + initialTime + " 秒播放");
+      const resume = node("button", "Play from " + initialTime + " s");
       resume.onclick = () => player.play().catch(() => { player.controls = true; });
       player.addEventListener("play", () => {
         player.controls = true;
@@ -104,23 +104,23 @@ function avPreview(container, version, initialTime) {
   if (version.kind === "video" && version.sidecars.includes("captions.vtt")) {
     const track = node("track");
     track.kind = "captions";
-    track.label = "字幕";
+    track.label = "Captions";
     track.src = mediaUrl(version, "captions.vtt");
     track.default = true;
     player.append(track);
   }
   const status = node("p", null, "status");
-  const inputs = ["开始", "结束"].map((label, index) => {
+  const inputs = ["Start", "End"].map((label, index) => {
     const field = node("input");
     field.type = "number";
     field.step = "0.001";
     field.min = "0";
     field.max = version.seconds;
-    field.setAttribute("aria-label", label + "秒数");
+    field.setAttribute("aria-label", label + " in seconds");
     field.value = index ? version.seconds.toFixed(3) : "0";
     const wrapper = node("label", label + " ");
     wrapper.append(field);
-    const set = node("button", "用播放位置设" + label);
+    const set = node("button", "Set from playback · " + label);
     set.onclick = () => { field.value = player.currentTime.toFixed(3); };
     controls.append(wrapper, set);
     return field;
@@ -128,12 +128,12 @@ function avPreview(container, version, initialTime) {
   function range() {
     const [start, end] = inputs.map((field) => field.valueAsNumber);
     if (!(start >= 0 && end > start && end <= version.seconds + 0.001)) {
-      status.textContent = "请输入有效的开始与结束秒数。";
+      status.textContent = "Enter a valid start and end in seconds.";
       return null;
     }
     return [start, end];
   }
-  const play = node("button", "播放选段");
+  const play = node("button", "Play range");
   let stopAt = null;
   let stopTimer;
   function checkEnd() {
@@ -153,7 +153,7 @@ function avPreview(container, version, initialTime) {
     if (!selected) return;
     player.currentTime = selected[0];
     stopAt = selected[1];
-    player.play().then(checkEnd).catch(() => { status.textContent = "此文件无法在浏览器中播放。"; });
+    player.play().then(checkEnd).catch(() => { status.textContent = "Playback unavailable in this browser."; });
   };
   player.playExcerpt = (start,end) => {
     if (!player.isConnected) return;
@@ -165,8 +165,8 @@ function avPreview(container, version, initialTime) {
   player.onplaying = checkEnd;
   player.onratechange = checkEnd;
   player.onended = () => { stopAt = null; };
-  player.onerror = () => { status.textContent = "浏览器不支持此格式。可下载文件或先转码。"; };
-  const copy = node("button", "复制时间参数");
+  player.onerror = () => { status.textContent = "Unsupported format. Download the file or transcode it."; };
+  const copy = node("button", "Copy time range");
   copy.onclick = async () => {
     const selected = range();
     if (!selected) return;
@@ -189,7 +189,7 @@ async function init() {
   for (const name of ["before", "after"]) {
     const select = document.getElementById(name);
     const container = document.getElementById(name + "-media");
-    select.append(new Option("选择版本", ""));
+    select.append(new Option("Choose a version", ""));
     for (const version of [...data.versions].reverse()) {
       const brief=titles.get(version.id);
       const label = [...(version.labels || []), brief || version.operation, brief ? null : version.id].filter(Boolean).join(" · ");
@@ -205,7 +205,7 @@ async function init() {
       else avPreview(container, version,
         version.id === data[name] ? Number(params.get(name + "Time")) : 0);
       const links = node("div", null, "controls");
-      const primary = node("a", "下载媒体");
+      const primary = node("a", "Download media");
       primary.href = mediaUrl(version, version.artifact);
       primary.download = version.artifact;
       links.append(primary);
@@ -223,5 +223,5 @@ async function init() {
 }
 
 init().catch(() => {
-  document.getElementById("page-error").textContent = "无法读取项目版本。";
+  document.getElementById("page-error").textContent = "Could not read project versions.";
 });
