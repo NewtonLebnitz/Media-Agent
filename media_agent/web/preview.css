@@ -1,0 +1,32 @@
+:root {
+  color-scheme: dark;
+  font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+  color: #eef2f6;
+  background: #10151c;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { max-width: 1360px; margin: auto; padding: clamp(18px, 4vw, 64px); }
+header { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
+h1 { margin: 0 0 1.2rem; font-size: clamp(1.6rem, 4vw, 2.3rem); }
+h2 { margin: 0; font-size: 1rem; }
+#project { color: #aab9c8; overflow-wrap: anywhere; }
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+section { background: #19212c; border: 1px solid #303e4e; border-radius: 12px; padding: 18px; }
+select, button, input {
+  font: inherit; color: inherit; background: #111923; border: 1px solid #53627a;
+  border-radius: 6px; min-height: 36px; padding: 5px 9px;
+}
+select { width: 100%; margin: 12px 0; }
+button { cursor: pointer; }
+input { width: 10ch; }
+a { color: #a4d2fc; }
+video, audio { width: 100%; }
+video { display: block; max-height: 55vh; background: #080b10; }
+.photo { position: relative; width: fit-content; max-width: 100%; cursor: crosshair; touch-action: none;
+  background: repeating-conic-gradient(#334251 0% 25%, #26323e 0% 50%) 0 / 18px 18px; }
+.photo img { display: block; max-width: 100%; max-height: 58vh; user-select: none; }
+.selection { position: absolute; outline: 2px solid #add9ff; background: #83c5ff25; pointer-events: none; }
+.controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 12px 0; }
+.status { color: #c4d1e0; min-height: 1.4em; overflow-wrap: anywhere; }
+@media (max-width: 800px) { .grid { grid-template-columns: 1fr; } }

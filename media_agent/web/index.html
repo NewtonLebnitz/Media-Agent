@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Media Agent · 本地预览</title>
+  <link rel="stylesheet" href="preview.css">
+  <link rel="stylesheet" href="editions.css">
+  <link rel="stylesheet" href="deep.css">
+  <script src="deep.js" defer></script>
+  <script src="editions.js" defer></script>
+  <script src="preview.js" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>媒体预览</h1>
+      <p id="project"></p>
+    </header>
+    <div id="overview" hidden></div>
+    <div class="grid">
+      <section aria-labelledby="before-title">
+        <h2 id="before-title">对比版本</h2>
+        <select id="before" aria-label="对比版本"></select>
+        <div id="before-media"></div>
+      </section>
+      <section aria-labelledby="after-title">
+        <h2 id="after-title">当前版本</h2>
+        <select id="after" aria-label="当前版本"></select>
+        <div id="after-media"></div>
+      </section>
+    </div>
+    <section id="deep" hidden aria-label="深度对比"></section>
+    <div id="editions" hidden></div>
+    <p id="page-error" role="alert"></p>
+  </main>
+</body>
+</html>

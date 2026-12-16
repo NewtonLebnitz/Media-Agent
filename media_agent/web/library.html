@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>素材浏览 · Media Agent</title>
+<link rel="stylesheet" href="library.css">
+<script src="library.js" defer></script>
+</head>
+<body>
+<header><a id="brand" href="#catalog">MC<span> / </span>素材库</a><div id="project"></div><span class="eyebrow" id="snapshot">本机预览 · 只读</span></header>
+<main>
+<div id="summary"></div>
+<div id="layout">
+<aside id="catalog">
+<h1>浏览素材</h1>
+<input id="search" type="search" aria-label="在本页搜索" placeholder="搜内容或标签，多个词用空格分开">
+<div class="row search-tools">
+<select id="match" aria-label="组合方式"><option value="all">同时满足</option><option value="any">任一命中</option></select>
+<select id="track" aria-label="证据来源"><option value="">全部来源</option><option value="visual">只看画面</option><option value="heard">只听原声</option><option value="srt">只查字幕</option></select>
+</div>
+<div class="row search-tools">
+<select id="stance" aria-label="表述类型"><option value="present">肯定记录</option><option value="absent">否定记录</option><option value="uncertain">待核实</option><option value="all">全部表述</option></select>
+<input type="search" id="skip" aria-label="排除词" placeholder="排除词">
+</div>
+<p class="note">同一条记录内匹配。表述类型按检索词判断，选用前请核对原声与画面。</p>
+<div id="filters" aria-label="素材范围"></div>
+<div class="row"><select aria-label="素材类型" id="medium"><option value="">全部类型</option><option value="video">视频</option><option value="image">图片</option><option value="audio">音频</option></select><select aria-label="筛选标签" id="tags"><option value="">全部标签</option></select></div>
+<p id="count" role="status"></p>
+<div id="items"></div>
+</aside>
+<section id="detail" aria-label="素材详情"></section>
+</div>
+<footer>范围限本页已核验的版本。静帧、听过的区间和连续观看分别记录。推荐均为待讨论的建议。切换项目或素材变化后，请回到 Codex 重新核对。</footer>
+<p id="error" role="alert"></p>
+</main>
+</body></html>
