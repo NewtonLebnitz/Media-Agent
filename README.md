@@ -2,7 +2,7 @@
 
 **Edit existing videos, photos and recordings in Codex.** Talk through an idea, try a short edit, then compare it with the original. Each change gets its own version.
 
-[Features](#what-you-can-do-today) · [Install](#install-on-windows) · [Try it](#try-it-in-codex) · [Roadmap](ROADMAP.md) · [Release notes](CHANGELOG.md) · [Tests](tests/README.md) · [MIT](LICENSE)
+[Features](#what-you-can-do-today) · [Install](#install-on-windows) · [Try it](#try-it-in-codex) · [Roadmap](ROADMAP.md) · [Contribute](#contributing) · [Release notes](CHANGELOG.md) · [Tests](tests/README.md) · [MIT](LICENSE)
 
 **v2.1.7** runs on Windows. Codex handles the conversation. Local tools edit your files. You can also run the media commands directly from PowerShell.
 
@@ -119,10 +119,18 @@ Git ignores these folders. Keep your own backups. Avoid editing managed records 
 
 Read the [roadmap](ROADMAP.md) for examples and how we plan to test each step.
 
+## Contributing
+
+**Have an idea? [Open a pull request](https://github.com/NewtonLebnitz/Media-Agent/compare).**
+
+We welcome changes to the code, documentation, skills and benchmarks. You can also suggest a new direction with a short proposal in a Markdown file. No code required.
+
+See the [contribution guide](CONTRIBUTING.md) for an example.
+
 ## Guides
 
 [Creative decisions](docs/direction.md) · [Editorial references](docs/craft.md) · [Comparing proposals](docs/proposals.md) · [Branches](docs/editions.md) · [Detailed comparisons](docs/deep-compare.md) · [Library and recovery](docs/library.md) · [Diagnostics](docs/diagnostics.md)
 
-[Contributing](CONTRIBUTING.md) · [Third-party tools](THIRD_PARTY.md) · [Release notes](CHANGELOG.md)
+[Third-party tools](THIRD_PARTY.md) · [Release notes](CHANGELOG.md)
 
 Media Agent is an independent community project. Its original code and documentation use the [MIT license](LICENSE). Codex, third-party software and media have their own terms.
