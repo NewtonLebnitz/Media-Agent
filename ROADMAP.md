@@ -2,13 +2,14 @@
 
 [Home](README.md) · [What already works](CHANGELOG.md)
 
-Today, Codex handles the conversation and calls local tools to edit media. You can compare drafts, keep different versions of a story and return to a project later. We want to build on that in three directions.
+Today, Codex handles the conversation and calls local tools to edit media. You can compare drafts, keep different versions of a story and return to a project later. We want to build on that in four directions.
 
 | Goal | What works today | What we want to add |
 | --- | --- | --- |
 | A stronger creative partner | Discuss the brief, check evidence and review samples | Reason about the entire piece and track how a new decision changes it |
 | Version control for media | Branch, compare and restore whole versions | Reuse individual changes from different drafts, spot conflicts and undo selected edits |
 | Our own agent infrastructure | Use Codex or call the CLI directly | Run an independent agent with model APIs or optional on-device models |
+| A benchmark for video editing agents | Run [software tests](tests/README.md) for individual tools and workflows | Measure how well an agent works with a creator across several rounds of editing |
 
 These are plans. The order can change as we test them. We have no fixed release dates.
 
@@ -97,7 +98,19 @@ Start with a single photo. Ask the independent agent to brighten it and compare 
 
 Then connect one API and one optional on-device model. Run the same task through each. Compare the result, time, resource use and data sent. Move on to video once that small example works.
 
-## 4. Keep testing the foundations
+## 4. Build a benchmark for video editing agents
+
+Can an agent make a good cut, explain its choices and revise one detail without undoing earlier decisions?
+
+We plan to study how existing video editing benchmarks test clip selection, timing, tool use and finished videos. We will use those lessons to design our own tasks for agents that edit existing footage.
+
+For example, ask for two possible interview openings, approve a short preview, then ask the agent to restore one pause. Check whether it kept the speaker’s meaning, adjusted the captions and left the other edits alone.
+
+**First milestone.** Try a small set of repeatable tasks with the same footage, instructions and follow-up requests. Compare the files, the agent’s actions and the viewing experience separately. Publish the scoring rules and record what each test misses.
+
+See the [benchmark proposal](docs/video-editing-benchmark.md) for the studies we will build on, a sample task and the proposed checks. The benchmark is still in planning.
+
+## Ongoing work on reliability
 
 - Try longer videos, larger projects and computers with limited memory.
 - Find repeated video passages while preserving useful differences between takes.
