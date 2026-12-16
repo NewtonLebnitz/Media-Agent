@@ -116,6 +116,7 @@ Git ignores these folders. Keep your own backups. Avoid editing managed records 
 2. **Finer version control.** Take the opening from one cut and captions from another. Flag timing conflicts before combining them.
 3. **Our own agent infrastructure.** Keep the Codex workflow and build an independent way to manage conversations, call tools and check results. Support model APIs and optional on-device models.
 4. **[A benchmark for video editing agents](docs/video-editing-benchmark.md).** Build on existing video editing benchmarks to test how well an agent understands a brief, edits real footage, handles feedback and checks the finished cut.
+5. **[Skydive](ROADMAP.md#5-skydive).** Make computer use much faster. The goal is to let the agent react to changes on screen with very little delay while you stay in control.
 
 Read the [roadmap](ROADMAP.md) for examples and how we plan to test each step.
 

@@ -2,7 +2,7 @@
 
 [Home](README.md) · [What already works](CHANGELOG.md)
 
-Today, Codex handles the conversation and calls local tools to edit media. You can compare drafts, keep different versions of a story and return to a project later. We want to build on that in four directions.
+Today, Codex handles the conversation and calls local tools to edit media. You can compare drafts, keep different versions of a story and return to a project later. We want to build on that in five directions.
 
 | Goal | What works today | What we want to add |
 | --- | --- | --- |
@@ -10,6 +10,7 @@ Today, Codex handles the conversation and calls local tools to edit media. You c
 | Version control for media | Branch, compare and restore whole versions | Reuse individual changes from different drafts, spot conflicts and undo selected edits |
 | Our own agent infrastructure | Use Codex or call the CLI directly | Run an independent agent with model APIs or optional on-device models |
 | A benchmark for video editing agents | Run [software tests](tests/README.md) for individual tools and workflows | Measure how well an agent works with a creator across several rounds of editing |
+| [Skydive](#5-skydive) | Preview media in a local browser | Let the agent operate desktop apps with very little delay between seeing a change and taking the next action |
 
 These are plans. The order can change as we test them. We have no fixed release dates.
 
@@ -109,6 +110,16 @@ For example, ask for two possible interview openings, approve a short preview, t
 **First milestone.** Try a small set of repeatable tasks with the same footage, instructions and follow-up requests. Compare the files, the agent’s actions and the viewing experience separately. Publish the scoring rules and record what each test misses.
 
 See the [benchmark proposal](docs/video-editing-benchmark.md) for the studies we will build on, a sample task and the proposed checks. The benchmark is still in planning.
+
+## 5. Skydive
+
+**Skydive is our plan for very fast computer use.** We want to reduce the time an agent spends waiting between seeing what changed on screen, choosing an action and checking the result.
+
+Imagine asking the agent to compare two cuts at the same moment. It should open both previews, find the right frame in each and switch between them quickly. If a video is still loading or the wrong window has focus, it should pause and check before acting. You should be able to stop it at any point.
+
+**First experiment.** Run the same preview task with and without Skydive on the same computer. Measure the time to the first useful action, the delay between steps and the total time to a verified result. Count wrong actions and retries, and check how quickly the agent stops when interrupted.
+
+Skydive is a future goal. We have no measured speedup to report yet.
 
 ## Ongoing work on reliability
 
