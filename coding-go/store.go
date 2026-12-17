@@ -32,6 +32,7 @@ type store struct {
 	beforeCommit func(string)
 }
 type event struct {
+	Repair   *repairEvent        `json:",omitempty"`
 	Research *investigationEvent `json:",omitempty"`
 	Kind     string
 	Epoch    int
@@ -40,6 +41,7 @@ type event struct {
 	Step     *step     `json:",omitempty"`
 }
 type state struct {
+	Repair            *repairTask    `json:",omitempty"`
 	Research          *investigation `json:",omitempty"`
 	ID, Head, Phase   string
 	Seq, Epoch        int
@@ -51,12 +53,22 @@ type state struct {
 }
 
 func (s *state) transition(e event, project string) error {
-	if s.Cancelled || s.Phase == "complete" || s.Phase == "reported" || s.Seq >= maxEvents {
+	if s.Cancelled || s.Phase == "complete" || s.Phase == "reported" || s.Phase == "stopped" || s.Seq >= maxEvents {
 		return invalid
 	}
 	// Bound repeated control loops without spending the final receipt or cancel slots.
 	if (e.Kind == "continue" || e.Kind == "pause") && s.Seq >= maxEvents-5 {
 		return errors.New("control limit reached; inspect the task or cancel")
+	}
+	if e.Repair != nil {
+		if err := s.repairTransition(e, project); err != nil {
+			return err
+		}
+		s.Seq++
+		return nil
+	}
+	if s.Repair != nil && (e.Step != nil || e.Research != nil || e.Kind == "grant" || (s.Plan.Run == "" && e.Kind != "pause" && e.Kind != "cancel")) {
+		return invalid
 	}
 	if e.Research != nil {
 		if err := s.investigate(e); err != nil {
@@ -79,7 +91,7 @@ func (s *state) transition(e event, project string) error {
 		return invalid
 	}
 	if e.Kind == "plan" {
-		if s.Seq != 0 || e.Epoch != 0 || !e.Plan.valid(project, s.ID) {
+		if s.Seq != 0 || e.Epoch != 0 || isRepair(e.Plan.Check) || !e.Plan.valid(project, s.ID) {
 			return invalid
 		}
 		s.Plan = *e.Plan
@@ -292,7 +304,7 @@ func (s *store) replay(tx *sql.Tx, id string) (state, error) {
 		if err = rows.Scan(&n, &b, &h); err != nil {
 			return v, err
 		}
-		if n != v.Seq+1 || len(b) > 64<<10 || chain(s.project, id, v.Head, n, b) != h || strict(b, &e) != nil || (s.version == 1 && (e.Step != nil || e.Research != nil)) || v.transition(e, s.project) != nil {
+		if n != v.Seq+1 || len(b) > 64<<10 || chain(s.project, id, v.Head, n, b) != h || strict(b, &e) != nil || (s.version == 1 && (e.Step != nil || e.Research != nil || e.Repair != nil)) || v.transition(e, s.project) != nil {
 			return v, invalid
 		}
 		v.Head = h
@@ -336,8 +348,8 @@ func (s *store) append(id, head string, e event) (state, error) {
 	if !hexID(id, 32) {
 		return v, invalid
 	}
-	first := e.Kind == "plan" || e.Kind == "start" || e.Kind == "investigate"
-	if e.Research != nil && s.version != schema {
+	first := e.Kind == "plan" || e.Kind == "start" || e.Kind == "investigate" || e.Kind == "repair"
+	if (e.Research != nil || e.Repair != nil) && s.version != schema {
 		return v, invalid
 	}
 	if (e.Kind == "start" && (s.version != schema || e.Step == nil)) || (e.Kind == "plan" && e.Step != nil) {

@@ -1,10 +1,12 @@
-# Coding Agent 0.2.0-alpha.2
+# Coding Agent 0.2.0-alpha.3
 
 This is an early Go runtime for reviewing one code change at a time. It runs on Linux, including WSL. It is separate from the Windows media tools.
 
 You choose an existing Go file and give the exact text to replace. The program checks the input and shows a proposal. You decide whether to create a separate candidate. You can inspect the evidence later, including after an interruption.
 
-**New in alpha.2** - [Investigate a small Go problem](INVESTIGATE.md). Use local tools offline, or opt into a DeepSeek trial on two built-in public files. The model cannot read your workspace, run shell commands or write code. Local investigations use manual tool choices. The earlier scripted exercises and literal edits remain offline.
+**New in alpha.3** - [Repair a single timing expression](REPAIR.md). Reproduce the bug, check a suggested change against independent expectations and review the exact expression before creating a copy. The offline solver uses a few built-in rules. An optional DeepSeek experiment can propose an expression only for the built-in public example.
+
+[Investigate a small Go problem](INVESTIGATE.md) for read-only analysis. Local investigations use manual tool choices. The earlier scripted exercises and literal edits remain offline.
 
 ## Build
 
@@ -124,7 +126,7 @@ At 40 ms the original gives 0 and the proposed expression gives 1. Review the pr
 - `inspect` reads one file and requires no history. Inputs must be relative, non-hidden, single-link, regular UTF-8 `.go` files up to 128 KiB. Each side of a replacement is limited to 4 KiB. The old text must occur exactly once.
 - `plan` records the proposal and hashes. It cannot create the candidate. Keep secrets out of command arguments and proposals. Shell history and the local database may retain the text.
 - `apply` checks the source again, exclusively creates one new file, syncs the file and directory, checks the candidate in a child process and rereads both files. An existing file at that path blocks creation.
-- **On ordinary files, success means Go syntax only.** Type errors, overflow, incorrect behavior and other bugs are still possible. Review the result and test it in a trusted environment before using it.
+- **For literal edits and scripted edits to local files, success means Go syntax only.** The separate [repair command](REPAIR.md) checks behavior for four narrow exercises. Always review the result before using it.
 
 ## Interruptions and recovery
 

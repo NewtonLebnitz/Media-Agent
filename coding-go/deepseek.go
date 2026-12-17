@@ -155,6 +155,9 @@ func failed(stage string, status int) (decision, error) {
 	return decision{}, &providerFailure{Stage: stage, Status: status}
 }
 func (p deepSeek) exchange(ctx context.Context, body []byte) (decision, error) {
+	return p.exchangeWith(ctx, body, parseResponse)
+}
+func (p deepSeek) exchangeWith(ctx context.Context, body []byte, decode func([]byte, bool) (decision, error)) (decision, error) {
 	var empty decision
 	if len(body) == 0 || len(body) > maxBody || !keyOK(p.key) || ctx.Err() != nil {
 		return empty, errProvider
@@ -204,7 +207,7 @@ func (p deepSeek) exchange(ctx context.Context, body []byte) (decision, error) {
 	if e != nil || len(b) > maxReply || ctx.Err() != nil || bytes.Contains(b, []byte(p.key)) {
 		return failed("body", res.StatusCode)
 	}
-	d, e := parseResponse(b, reportOnly)
+	d, e := decode(b, reportOnly)
 	if e != nil {
 		return empty, e
 	}
@@ -250,6 +253,9 @@ type completion struct {
 }
 
 func parseResponse(b []byte, reportOnly bool) (decision, error) {
+	return decodeCompletion(b, reportOnly, func(text string) (readAction, error) { return decodeTool("finish", text) })
+}
+func decodeCompletion(b []byte, reportOnly bool, decode func(string) (readAction, error)) (decision, error) {
 	var c completion
 	if len(b) > maxReply || !uniqueObject(b) || json.Unmarshal(b, &c) != nil {
 		return failed("json", 200)
@@ -272,7 +278,7 @@ func parseResponse(b []byte, reportOnly bool) (decision, error) {
 		if x.Index == nil || *x.Index != 0 || x.Reason != "stop" || x.Message.Role != "assistant" || len(x.Message.Calls) != 0 || len(x.Message.Server) != 0 {
 			return reject("report-envelope")
 		}
-		a, e := decodeTool("finish", x.Message.Content)
+		a, e := decode(x.Message.Content)
 		if e != nil {
 			return reject("report-format")
 		}

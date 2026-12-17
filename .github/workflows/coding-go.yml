@@ -43,6 +43,10 @@ jobs:
           gofmt -l . | tee "$RUNNER_TEMP/format"
           test ! -s "$RUNNER_TEMP/format"
           go vet ./...
+      - name: Check one repair, one wrong answer and cancellation first
+        run: go test -count=1 -v -timeout=30s -run '^TestRepairGate$' .
+      - name: Check proposal, review, approval and file readback
+        run: go test -count=1 -v -timeout=30s -run '^TestRepairWorkflow$' .
       - name: Check a small read-only example before running the suite
         run: go test -count=1 -v -timeout=30s -run '^TestReadOnlySurface$' .
       - name: Test the isolated public sample without credentials
@@ -60,7 +64,7 @@ jobs:
           go test -count=1 -parallel=1 -v -timeout=3m ./... | tee "$RUNNER_TEMP/tests"
           if grep -q -- '--- SKIP:' "$RUNNER_TEMP/tests"; then exit 1; fi
       - name: Check concurrent controls with the race detector
-        run: go test -count=1 -race -parallel=1 -v -timeout=2m -run '^Test(ControlWhileVerifying|ControllerDuringFirstRequest|ResearchControls)$' .
+        run: go test -count=1 -race -parallel=1 -v -timeout=2m -run '^Test(ControlWhileVerifying|ControllerDuringFirstRequest|ResearchControls|RepairControls|RepairTrial)$' .
       - name: Build and check the public CLI
         run: |
           go build -tags netgo,osusergo,sqlite_omit_load_extension -trimpath -ldflags="-s -w -linkmode external -extldflags -static" -o "$RUNNER_TEMP/media-code" .

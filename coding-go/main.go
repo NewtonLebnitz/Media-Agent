@@ -15,7 +15,16 @@ import (
 	"time"
 )
 
-const usage = `media-code 0.2.0-alpha.2 | Linux / WSL
+const usage = `media-code 0.2.0-alpha.3 | Linux / WSL
+  repair GOAL FILE.go                reproduce a failure offline before editing
+  solve ID HEAD                      try bounded offline timing rules
+  submit ID HEAD                     evaluate one expression on stdin offline
+  approve ID HEAD                    confirm reviewed expression on stdin
+  unpause-repair ID HEAD             resume planning without making a request
+  Repair goals: deadline, frame-index, clip-boundary, overlap
+  repair-trial                       register the built-in public deadline task
+  repair-preview ID HEAD             inspect one optional public repair request
+  repair-send ID HEAD SHA256         approve one public request via private pipe
   investigate FILE.go [MORE.go ...]  offline investigation, question on stdin
   act ID HEAD TOOL                   rehearse one tool with JSON on stdin
   trial                              prepare the built-in public example offline
@@ -84,6 +93,12 @@ func cli(ctx context.Context, args []string) error {
 	}
 	count, known := map[string]int{"init": 0, "inspect": 1, "plan": 3, "demo": 1, "status": 1, "audit": 0, "list": 0, "apply": 2, "resume": 1, "cancel": 1, "pause": 1}[action]
 	switch action {
+	case "repair-trial":
+		count, known = 0, true
+	case "repair", "solve", "submit", "approve", "unpause-repair", "repair-preview":
+		count, known = 2, true
+	case "repair-send":
+		count, known = 3, true
 	case "investigate":
 		count, known = len(args), len(args) >= 1 && len(args) <= maxSources
 	case "trial":
@@ -136,12 +151,14 @@ func cli(ctx context.Context, args []string) error {
 		}
 		action = "audit"
 	}
-	s, err := openStore(root, action != "preview" && action != "status" && action != "review" && action != "audit" && action != "list")
+	s, err := openStore(root, action != "preview" && action != "repair-preview" && action != "status" && action != "review" && action != "audit" && action != "list")
 	if err != nil {
 		return err
 	}
 	defer s.close()
 	switch action {
+	case "repair", "solve", "submit", "approve", "unpause-repair", "repair-trial", "repair-preview", "repair-send":
+		return repairCLI(ctx, s, action, args)
 	case "investigate", "trial", "preview", "act", "send", "reply", "discard":
 		return researchCLI(ctx, s, action, args)
 	case "start":

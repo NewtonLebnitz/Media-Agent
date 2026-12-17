@@ -144,9 +144,91 @@ def investigation(exe, cwd):
     print("Read-only CLI checks passed. No model calls.")
 
 
+def repairs(exe, cwd):
+    calls = []
+
+    def run(cmd, *args, data="", refused=False):
+        p = subprocess.run([exe, cmd, *args], input=data, cwd=cwd, text=True,
+                           capture_output=True, timeout=15)
+        assert p.returncode == (2 if refused else 0), (cmd, p.returncode, p.stderr)
+        calls.append(p.returncode)
+        return json.loads(p.stdout or "{}")
+
+    run("init")
+    path = cwd / "source.go"
+    original = b"package subtitles\r\nfunc deadline(ms int) int {return ms / 1000 * 1000}\r\n"
+    path.write_bytes(original)
+    initial = run("repair", "deadline", path.name)
+    assert initial["Task"]["Repair"]["Baseline"]["Got"] == 1000
+    run("repair-preview", *key(initial), refused=True)
+    bad = run("submit", *key(initial), data="(ms + 999) / 1000 * 1000")
+    assert bad["Task"]["Repair"]["Attempts"][0]["Feedback"]["Got"] == 2000
+    assert "Draft" not in bad and bad["Candidate"] == "absent"
+    run("solve", *key(initial), refused=True)
+    ok = run("submit", *key(bad), data="ms + (1234567 - 1234567)")
+    assert ok["Task"]["Phase"] == "awaiting-review" and not ok["BehaviorVerified"]
+    expr = ok["Draft"]["Expression"]
+    assert len(ok["Task"]["Repair"]["Attempts"]) == 2
+    candidate = cwd / ok["Location"]
+    assert not candidate.exists()
+    assert expr.encode() not in (cwd / ".runtime/media-code-v1/history.sqlite").read_bytes()
+    run("apply", *key(ok), refused=True)
+    run("approve", *key(ok), data="ms", refused=True)
+    run("approve", *key(bad), data=expr, refused=True)
+    assert not candidate.exists()
+    done = run("approve", *key(ok), data=expr)
+    assert done["Outcome"] == "contract-verified" and done["BehaviorVerified"]
+    assert candidate.read_bytes() == original.replace(b"ms / 1000 * 1000", expr.encode())
+    assert hashlib.sha256(candidate.read_bytes()).hexdigest() == ok["Draft"]["After"]
+    run("approve", *key(ok), data=expr, refused=True)
+    assert run("resume", key(done)[0])["BehaviorVerified"]
+    assert expr not in json.dumps(run("status", key(done)[0]))
+    assert run("review", key(done)[0])["Task"]["Plan"]["New"] == expr
+    assert path.read_bytes() == original
+    candidate.write_bytes(b"independent edit")
+    assert not run("status", key(done)[0], refused=True)["BehaviorVerified"]
+    run("resume", key(done)[0], refused=True)
+    assert candidate.read_bytes() == b"independent edit"
+
+    over = cwd / "range.go"
+    over.write_text("package c\nfunc Overlaps(a,b,c,d int)bool{return a <= d && c <= b}")
+    task = run("repair", "overlap", over.name)
+    paused = run("pause", key(task)[0])
+    run("solve", *key(paused), refused=True)
+    resumed = run("unpause-repair", *key(paused))
+    fixed = run("solve", *key(resumed))
+    assert [a["Status"] for a in fixed["Task"]["Repair"]["Attempts"]] == [
+        "public-failure", "accepted"]
+    assert fixed["Task"]["Repair"]["Checked"] == 327
+    print("Overlap: rejected the first fix on an empty interval, then passed 327 checks.")
+    run("cancel", key(fixed)[0])
+    run("approve", *key(fixed), data=fixed["Draft"]["Expression"], refused=True)
+    assert not (cwd / fixed["Location"]).exists()
+
+    over.write_text("package c\nfunc Frame(ms int)int{return ms / 40}")
+    run("repair", "frame-index", over.name, refused=True)
+    run("repair", "deadline", "../source.go", refused=True)
+    trial = run("repair-trial")
+    run("solve", *key(trial), refused=True)
+    run("submit", *key(trial), data="ms", refused=True)
+    run("send", *key(trial), "bad", refused=True)
+    preview = run("repair-preview", *key(trial))
+    body = preview["Body"].encode()
+    assert hashlib.sha256(body).hexdigest() == preview["SHA256"]
+    assert b"source.go" not in body and expr.encode() not in body
+    assert b"range.go" not in body and "tools" not in json.loads(body)
+    run("repair-send", *key(trial), "bad", data="synthetic-not-a-secret", refused=True)
+    assert run("status", key(trial)[0]) == trial
+    assert run("audit")["Tasks"] == len(run("list")) == 3
+    assert path.read_bytes() == original
+    print(f"Repair CLI checks passed. {len(calls)} calls, {calls.count(2)} expected refusals.")
+
+
 if __name__ == "__main__":
     if not __debug__ or len(sys.argv) != 2:
         raise SystemExit("Run with assertions enabled and a path to media-code.")
     with tempfile.TemporaryDirectory(prefix="offline coding ") as directory:
         check(Path(sys.argv[1]).resolve(strict=True), Path(directory).resolve())
         investigation(Path(sys.argv[1]).resolve(strict=True), Path(directory).resolve())
+    with tempfile.TemporaryDirectory(prefix="verified repair ") as directory:
+        repairs(Path(sys.argv[1]).resolve(strict=True), Path(directory).resolve())
