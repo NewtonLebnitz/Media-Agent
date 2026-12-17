@@ -22,7 +22,7 @@ const usage = `media-code 0.2.0-alpha.4 | Linux / WSL
   explore run ID HEAD               follow an offline literal trace
   explore status|review ID           inspect metadata or verify excerpts
   explore pause|resume|cancel ID HEAD
-  explore ask|answer|finish ID HEAD  read local text on stdin
+  explore ask|answer|revise|finish ID HEAD  read local text on stdin
   rehearse mock|replay               check one embedded action offline
   batch-open CALLS BYTES OUTPUT      open a shared public request budget
   batch ID                           inspect usage and unknown reservations

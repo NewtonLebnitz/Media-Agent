@@ -73,7 +73,7 @@ func exploreCLI(ctx context.Context, args []string) error {
 	}
 	op := args[0]
 	args = args[1:]
-	count, ok := map[string]int{"init": 0, "start": 2, "step": 3, "run": 2, "status": 1, "review": 1, "pause": 2, "cancel": 2, "resume": 2, "ask": 2, "answer": 2, "finish": 2}[op]
+	count, ok := map[string]int{"init": 0, "start": 2, "step": 3, "run": 2, "status": 1, "review": 1, "pause": 2, "cancel": 2, "resume": 2, "ask": 2, "answer": 2, "revise": 2, "finish": 2}[op]
 	if !ok || count != len(args) {
 		return errExplore
 	}
@@ -140,10 +140,15 @@ func exploreCLI(ctx context.Context, args []string) error {
 		v, e = s.trace(ctx, v)
 	} else {
 		var value string
-		if op == "ask" || op == "answer" || op == "finish" {
+		if op == "revise" || op == "ask" || op == "answer" || op == "finish" {
 			value, e = readPrompt(ctx, 1026)
 			if e != nil {
 				return e
+			}
+		}
+		if op == "finish" || op == "resume" {
+			if _, err := s.inspectSurvey(ctx, v); err != nil {
+				return err
 			}
 		}
 		v, e = s.surveyControl(v, op, value)

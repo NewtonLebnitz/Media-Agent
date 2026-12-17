@@ -69,6 +69,8 @@ jobs:
           set -euo pipefail
           go test -count=1 -parallel=1 -v -timeout=3m ./... | tee "$RUNNER_TEMP/tests"
           if grep -q -- '--- SKIP:' "$RUNNER_TEMP/tests"; then exit 1; fi
+      - name: Mutate the offline action decoder briefly
+        run: go test -run '^$' -fuzz '^FuzzInquiryInput$' -fuzztime=2s -parallel=1 -timeout=30s .
       - name: Check concurrent controls with the race detector
         run: go test -count=1 -race -parallel=1 -v -timeout=2m -run '^Test(ControlWhileVerifying|ControllerDuringFirstRequest|ResearchControls|RepairControls|RepairTrial|GatewayRace|GatewayAccounting|ReplyDoesNotBlockWorkspace|SurveyControls|SurveyRecovery|TraceAcrossFiles)$' .
       - name: Build and check the public CLI

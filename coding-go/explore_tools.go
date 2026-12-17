@@ -161,10 +161,15 @@ func nearbyCalls(b []byte, first, last, focus int) []string {
 	return out
 }
 func (s scanCost) fits(other scanCost) bool {
-	return s.Files <= other.Files && s.Bytes <= other.Bytes && s.Entries <= other.Entries
+	return s.Files >= 0 && s.Bytes >= 0 && s.Entries >= 0 && s.Files <= other.Files && s.Bytes <= other.Bytes && s.Entries <= other.Entries
 }
 func scanSource(ctx context.Context, scope *repository.Scope, a inquiryAction, pos position, limit scanCost, check func() error) (sourcePage, error) {
 	var p sourcePage
+	if a.Name == "list" || a.Name == "glob" {
+		if e := check(); e != nil {
+			return p, e
+		}
+	}
 	if !a.valid() || pos.Index < 0 || pos.Index > len(scope.Items) || pos.Line < 0 {
 		return p, errExplore
 	}

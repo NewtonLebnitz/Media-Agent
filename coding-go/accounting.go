@@ -31,6 +31,7 @@ func matchRequests(tx *sql.Tx, v, b state) ([]requestState, error) {
 		return nil, err
 	}
 	defer rows.Close()
+	seen := map[string]bool{}
 	var result []requestState
 	for rows.Next() {
 		var raw []byte
@@ -70,9 +71,10 @@ func matchRequests(tx *sql.Tx, v, b state) ([]requestState, error) {
 			continue
 		}
 		c, ok := byID[id]
-		if !ok || c.BodyHash != hash || c.Kind != kind {
+		if !ok || seen[id] || c.BodyHash != hash || c.Kind != kind {
 			return nil, errAssociation
 		}
+		seen[id] = true
 		p := requestState{Request: id, Metering: "unknown-hold-retained", Action: "not-adopted"}
 		if c.Usage.valid() {
 			p.Metering = "known"

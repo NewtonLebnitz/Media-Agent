@@ -118,7 +118,7 @@ func (s *store) loadSurvey(id string) (survey, error) {
 			return survey{}, invalid
 		}
 		var next survey
-		if strict(raw, &next) != nil || next.ID != id || next.Head != "" || next.Seq != n || !next.Spent.fits(taskCapacity) || next.Millis > maxExploreMS || next.Steps > maxExploreSteps || len(next.Receipts) > next.Steps {
+		if strict(raw, &next) != nil || next.ID != id || next.Head != "" || next.Seq != n || !next.Spent.fits(taskCapacity) || next.Millis < 0 || next.Steps < 0 || next.Millis > maxExploreMS || next.Steps > maxExploreSteps || len(next.Receipts) > next.Steps {
 			return survey{}, invalid
 		}
 		if n > 1 && (v.Root != next.Root || v.Mode != next.Mode || v.Scope != next.Scope || v.Phase == "cancelled" || v.Phase == "reported") {
@@ -244,9 +244,28 @@ func (s *store) surveyControl(v survey, op, value string) (survey, error) {
 		v.Answer = value
 		v.Idle = 0
 		v.Phase = "ready"
+	case "revise":
+		if v.Mode != "manual" || v.Pending != nil || (v.Phase != "ready" && v.Phase != "waiting") || !plain(value, 1024) || v.Steps >= maxExploreSteps {
+			return survey{}, stale
+		}
+		v.Goal = value
+		v.Idle = 0
+		v.Question = ""
+		v.Answer = ""
+		v.Phase = "ready"
+		v.Reason = "revised local goal; recheck earlier evidence"
 	case "finish":
 		if v.Pending != nil || v.Phase != "ready" || !plain(value, 1024) {
 			return survey{}, stale
+		}
+		read := false
+		for _, r := range v.Receipts {
+			if r.Page.Evidence != nil {
+				read = true
+			}
+		}
+		if !read {
+			return survey{}, errExplore
 		}
 		v.Notes = []string{value}
 		v.Phase = "reported"
