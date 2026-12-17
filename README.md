@@ -6,6 +6,8 @@
 
 **v2.1.7** runs on Windows. Codex handles the conversation. Local tools edit your files. You can also run the media commands directly from PowerShell.
 
+**For developers** · [Coding Agent 0.1.0](coding-go/README.md) is a separate Go experiment for Linux and WSL. Review one proposed code change, save a candidate and inspect the checks. It works offline without a model. You can use all media features without installing Go.
+
 ## What a conversation looks like
 
 Suppose you have a 20-minute interview. You want a clear opening for people who have never heard of the project.
@@ -114,7 +116,7 @@ Git ignores these folders. Keep your own backups. Avoid editing managed records 
 
 1. **A creative partner.** Review a whole piece, notice missing context and explain when a familiar editing choice could work against your goal.
 2. **Finer version control.** Take the opening from one cut and captions from another. Flag timing conflicts before combining them.
-3. **Our own agent infrastructure.** Keep the Codex workflow and build an independent way to manage conversations, call tools and check results. Support model APIs and optional on-device models.
+3. **Our own agent infrastructure.** Build on the [Go runtime](coding-go/README.md) to let a model propose changes and use tools under your control. Model APIs come first. Optional on-device support is a longer-term goal.
 4. **[A benchmark for video editing agents](docs/video-editing-benchmark.md).** Build on existing video editing benchmarks to test how well an agent understands a brief, edits real footage, handles feedback and checks the finished cut.
 5. **[Skydive](ROADMAP.md#5-skydive).** Make computer use much faster. The goal is to let the agent react to changes on screen with very little delay while you stay in control.
 

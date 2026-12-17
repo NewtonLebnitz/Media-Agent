@@ -17,3 +17,7 @@ This repository contains the Media Agent source and setup scripts. It does not b
 Setup needs network access. It checks the portable GIMP archive against the SHA-256 value in the script. If the check fails, stop and verify the download and version.
 
 Run `.\media.ps1 doctor` to inspect your installed tools. Before redistributing binaries, check the terms for the actual builds you use, including [FFmpeg's license information](https://ffmpeg.org/legal.html).
+
+## Optional coding runtime
+
+The [Go experiment](coding-go/README.md) builds separately with [Go](https://go.dev/), cgo and a C compiler. Its only Go module dependency is [go-sqlite3](https://github.com/mattn/go-sqlite3) ([MIT license](https://github.com/mattn/go-sqlite3/blob/v1.14.55/LICENSE)). The driver includes [SQLite](https://sqlite.org/copyright.html). The [module file](coding-go/go.mod) pins the version. Media Agent setup does not install these tools.

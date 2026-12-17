@@ -1,0 +1,393 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"syscall"
+	"time"
+	"unicode/utf8"
+)
+
+func safePath(root *os.Root, path string, dir bool) error {
+	parts := strings.Split(path, "/")
+	for i := range parts {
+		info, err := root.Lstat(strings.Join(parts[:i+1], "/"))
+		if err != nil {
+			return err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return errors.New("symlinks not allowed")
+		}
+		if i < len(parts)-1 || dir {
+			if !info.IsDir() {
+				return errors.New("expected a directory")
+			}
+		} else if !regular(info) {
+			return errors.New("expected single-link regular file")
+		}
+	}
+	return nil
+}
+func regular(info os.FileInfo) bool {
+	st, ok := info.Sys().(*syscall.Stat_t)
+	return info.Mode().IsRegular() && ok && st.Nlink == 1
+}
+func readFile(root *os.Root, path string) ([]byte, error) {
+	if err := safePath(root, path, false); err != nil {
+		return nil, err
+	}
+	f, err := root.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	stat, err := f.Stat()
+	if err != nil || !regular(stat) || stat.Size() > maxBytes {
+		return nil, errors.New("unexpected file type or size")
+	}
+	b, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
+	if err != nil || len(b) > maxBytes || !utf8.Valid(b) || bytes.IndexByte(b, 0) >= 0 {
+		return nil, errors.New("expected a small UTF-8 file")
+	}
+	return b, nil
+}
+func source(root *os.Root, p Plan) ([]byte, error) {
+	if f, ok := example(p.Check); ok && p.File == "" {
+		return []byte(f.source), nil
+	}
+	if p.Check != syntax || !validPath(p.File) {
+		return nil, errors.New("use a relative, non-hidden .go file inside this workspace")
+	}
+	return readFile(root, p.File)
+}
+func candidate(root *os.Root, p Plan) ([]byte, error) {
+	src, err := source(root, p)
+	if err != nil || digest(src) != p.Before {
+		return nil, errors.New("source changed or unavailable")
+	}
+	dst, err := edit(src, p.Old, p.New)
+	if err != nil || digest(dst) != p.After {
+		return nil, invalid
+	}
+	return dst, nil
+}
+
+type observation struct {
+	Task                                    state
+	Original, Candidate, Verification, Next string
+	Location                                string
+}
+
+func observe(root *os.Root, v state) (observation, error) {
+	o := observation{Task: v, Original: "unchanged", Candidate: "absent", Verification: "not verified", Location: output(v.ID), Next: "review the proposed replacement"}
+	_, err := candidate(root, v.Plan)
+	if err != nil {
+		o.Original = "changed or unavailable"
+	}
+	b, e := readFile(root, o.Location)
+	switch {
+	case e == nil && digest(b) == v.Plan.After:
+		o.Candidate = "matches"
+	case e == nil:
+		o.Candidate = "different"
+	case !errors.Is(e, os.ErrNotExist):
+		o.Candidate = "unreadable"
+	}
+	if safePath(root, stateDir+"/candidates", true) != nil {
+		return o, errors.New("candidate directory missing or unsafe")
+	}
+	if err != nil || o.Candidate == "different" || o.Candidate == "unreadable" ||
+		(v.Phase == "synced" || v.Phase == "complete") && o.Candidate != "matches" ||
+		(v.Phase == "ready" || v.Phase == "approved") && o.Candidate != "absent" {
+		o.Next = "inspect conflict; no automatic write"
+		return o, errors.New("workspace does not match recorded evidence")
+	}
+	if v.Cancelled {
+		o.Next = "cancelled; inspect any existing candidate"
+		return o, nil
+	}
+	switch v.Phase {
+	case "ready", "approved":
+		o.Next = "new authorization required: apply " + v.ID + " " + v.Head
+		if v.Epoch >= maxGrants {
+			o.Next = "authorization limit reached; cancel and make a fresh plan"
+		}
+	case "pending", "synced":
+		if o.Candidate == "absent" {
+			o.Next = "unknown write outcome; inspect and make a fresh plan"
+			if v.Paused {
+				return o, nil
+			}
+			return o, errors.New("no candidate; refusing to recreate")
+		}
+		if v.Phase == "pending" {
+			o.Verification = "bytes match; sync unconfirmed"
+		}
+		o.Next = "reconcile existing bytes only: resume " + v.ID
+	case "complete":
+		o.Next = "review independent candidate"
+		o.Verification = "example checks passed"
+		if v.Plan.Check == syntax {
+			o.Verification = "syntax only; behavior untested"
+		}
+	}
+	return o, nil
+}
+
+type runner struct {
+	s        *store
+	check    func(context.Context, string, []byte) (Evidence, error)
+	syncFile func(*os.File) error
+	hook     func(string)
+}
+
+func newRunner(s *store) runner {
+	return runner{s, verify, func(f *os.File) error { return f.Sync() }, func(string) {}}
+}
+func (r runner) guard(ctx context.Context, v state) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	current, err := r.s.get(v.ID)
+	if err != nil {
+		return err
+	}
+	if current.Head != v.Head || current.Cancelled || current.Paused {
+		return stale
+	}
+	return ctx.Err()
+}
+
+// Irreversible boundary: create an empty, exclusive candidate under a short lock.
+// All slow I/O and child processes run after releasing the SQLite write lock.
+func (r runner) create(ctx context.Context, v state) (*os.File, error) {
+	tx, err := r.s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	fresh, err := r.s.replay(tx, v.ID)
+	if err != nil {
+		return nil, err
+	}
+	if fresh.Head != v.Head || fresh.Phase != "pending" || fresh.Cancelled || fresh.Paused {
+		return nil, stale
+	}
+	if err = safePath(r.s.root, stateDir+"/candidates", true); err != nil {
+		return nil, err
+	}
+	if _, err = candidate(r.s.root, v.Plan); err != nil {
+		return nil, err
+	}
+	if err = ctx.Err(); err != nil {
+		return nil, err
+	}
+	return r.s.root.OpenFile(output(v.ID), os.O_CREATE|os.O_EXCL|os.O_WRONLY|syscall.O_NOFOLLOW, 0600)
+}
+
+func (r runner) checkFiles(v state) error {
+	if _, err := candidate(r.s.root, v.Plan); err != nil {
+		return err
+	}
+	b, err := readFile(r.s.root, output(v.ID))
+	if err != nil || digest(b) != v.Plan.After {
+		return errors.New("candidate missing or changed; no automatic retry")
+	}
+	return nil
+}
+
+// Keep the first failed sync in history. If the ledger is also unavailable
+// or the user revoked the action, return both errors and leave the intent open.
+func (r runner) syncFailure(v state, cause error) error {
+	if !v.HadSyncFailure {
+		_, err := r.s.append(v.ID, v.Head, event{Kind: "sync-failed", Epoch: v.Epoch})
+		if err != nil {
+			return errors.Join(cause, fmt.Errorf("cannot record sync failure: %w", err))
+		}
+	}
+	return cause
+}
+func (r runner) reconcile(ctx context.Context, v state) error {
+	if err := r.guard(ctx, v); err != nil {
+		return err
+	}
+	if err := r.checkFiles(v); err != nil {
+		return err
+	}
+	if v.Phase == "pending" {
+		// Read-only descriptor. A failed sync is retried even if the bytes look right.
+		f, err := r.s.root.OpenFile(output(v.ID), os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+		if err != nil {
+			return err
+		}
+		err = r.syncFile(f)
+		cerr := f.Close()
+		if err != nil {
+			return r.syncFailure(v, fmt.Errorf("file sync unconfirmed: %w", err))
+		}
+		if cerr != nil {
+			return cerr
+		}
+		dir, err := r.s.root.Open(stateDir + "/candidates")
+		if err != nil {
+			return err
+		}
+		err = r.syncFile(dir)
+		cerr = dir.Close()
+		if err != nil {
+			return r.syncFailure(v, fmt.Errorf("directory sync unconfirmed: %w", err))
+		}
+		if cerr != nil {
+			return cerr
+		}
+		r.hook("after-sync")
+		if err = r.checkFiles(v); err != nil {
+			return err
+		}
+		v, err = r.s.append(v.ID, v.Head, event{Kind: "synced", Epoch: v.Epoch})
+		if err != nil {
+			return err
+		}
+	}
+	if v.Phase != "synced" {
+		return stale
+	}
+	r.hook("before-check")
+	if err := r.guard(ctx, v); err != nil {
+		return err
+	}
+	b, err := readFile(r.s.root, output(v.ID))
+	if err != nil || digest(b) != v.Plan.After {
+		return invalid
+	}
+	proof, err := r.interruptibleCheck(ctx, v, b)
+	if err != nil {
+		return err
+	}
+	if !proof.valid(v.Plan.Check, v.Plan.After, false) {
+		return errors.New("check results do not match candidate")
+	}
+	r.hook("after-check")
+	if err = r.checkFiles(v); err != nil {
+		return err
+	}
+	if err = r.guard(ctx, v); err != nil {
+		return err
+	}
+	_, err = r.s.append(v.ID, v.Head, event{Kind: "verified", Epoch: v.Epoch, Proof: &proof})
+	if err == nil {
+		r.hook("complete")
+	}
+	return err
+}
+
+// No transaction spans a tool call. A separate CLI can revoke it while it waits.
+func (r runner) interruptibleCheck(ctx context.Context, v state, b []byte) (Evidence, error) {
+	work, stop := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		tick := time.NewTicker(70 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			select {
+			case <-work.Done():
+				return
+			case <-tick.C:
+				if r.guard(work, v) != nil {
+					stop()
+					return
+				}
+			}
+		}
+	}()
+	defer func() { stop(); <-done }()
+	return r.check(work, v.Plan.Check, b)
+}
+
+func (r runner) run(ctx context.Context, id, head string, resume bool) error {
+	release, err := r.s.acquire()
+	if err != nil {
+		return err
+	}
+	defer release()
+	v, err := r.s.get(id)
+	if err != nil {
+		return err
+	}
+	if v.Cancelled {
+		return errors.New("cancelled; no further actions")
+	}
+	if resume {
+		if v.Phase == "complete" {
+			return r.checkFiles(v)
+		}
+		if v.Phase != "pending" && v.Phase != "synced" {
+			return errors.New("resume never creates files; review and authorize a new apply")
+		}
+		if v.Paused {
+			v, err = r.s.append(id, v.Head, event{Kind: "continue", Epoch: v.Epoch})
+			if err != nil {
+				return err
+			}
+		}
+		return r.reconcile(ctx, v)
+	}
+	if v.Head != head || (v.Phase != "ready" && v.Phase != "approved") || v.Epoch >= maxGrants {
+		return stale
+	}
+	if _, err = observe(r.s.root, v); err != nil {
+		return err
+	}
+	dst, err := candidate(r.s.root, v.Plan)
+	if err != nil {
+		return err
+	}
+	if err = ctx.Err(); err != nil {
+		return err
+	}
+	v, err = r.s.append(id, head, event{Kind: "grant", Epoch: v.Epoch + 1})
+	if err != nil {
+		return err
+	}
+	r.hook("after-grant")
+	if err = r.guard(ctx, v); err != nil {
+		return err
+	}
+	v, err = r.s.append(id, v.Head, event{Kind: "intent", Epoch: v.Epoch})
+	if err != nil {
+		return err
+	}
+	r.hook("before-create")
+	f, err := r.create(ctx, v)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	r.hook("after-create")
+	if err = r.guard(ctx, v); err != nil {
+		return err
+	}
+	half := len(dst) / 2
+	if _, err = f.Write(dst[:half]); err != nil {
+		return err
+	}
+	r.hook("partial")
+	if _, err = f.Write(dst[half:]); err != nil {
+		return err
+	}
+	r.hook("after-write")
+	if err = r.syncFile(f); err != nil {
+		return r.syncFailure(v, fmt.Errorf("sync failed; inspect before resume: %w", err))
+	}
+	if err = f.Close(); err != nil {
+		return err
+	}
+	r.hook("after-close")
+	return r.reconcile(ctx, v)
+}

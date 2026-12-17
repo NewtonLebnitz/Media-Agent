@@ -1,0 +1,109 @@
+# Coding Agent 0.1.0
+
+This is an early Go runtime for reviewing one code change at a time. It runs on Linux, including WSL. It is separate from the Windows media tools.
+
+You choose an existing Go file and give the exact text to replace. The program checks the input and shows a proposal. You decide whether to create a separate candidate. You can inspect the evidence later, including after an interruption.
+
+**There is no model in this version.** The two demos know their answers. For an ordinary file, you supply the edit. The program cannot discover a bug on its own, run your repository's tests, apply changes to the original or send anything to a model.
+
+## Build
+
+Use a trusted checkout, Go 1.25 or later, a C compiler and cgo. Go downloads the [SQLite driver](../THIRD_PARTY.md) on the first build. The runtime itself works offline.
+
+On a regular Linux filesystem, run these commands from the repository root.
+
+```sh
+cd coding-go
+mkdir -p .runtime
+export CGO_ENABLED=1
+go mod verify
+go test -count=1 -tags sqlite_omit_load_extension ./...
+go build -tags sqlite_omit_load_extension -o .runtime/media-code .
+cli="$PWD/.runtime/media-code"
+```
+
+On an x86-64 WSL mount that rejects linker timestamps, use the following alternative from the repository root. It builds SQLite from the pinned driver's source, runs the tests and uses a private shared library. Keep `lib/` next to the executable. The script needs GCC, a path without spaces and a fresh output directory. It refuses to replace an existing build.
+
+```sh
+cd coding-go
+sh build-mounted.sh
+cli="$PWD/.runtime/build/media-code"
+```
+
+## Try a timing fix
+
+In the same shell, create a fresh workspace. This keeps the demo separate from your checkout's media records.
+
+```sh
+mkdir .runtime/example
+cd .runtime/example
+"$cli" init
+"$cli" demo clip-boundary
+```
+
+Read `Task.Plan`. It proposes this change for adjacent clips covering [0, 5) and [5, 9).
+
+```diff
+- return start <= t && t <= end
++ return start <= t && t < end
+```
+
+The original selects both clips at 5 and keeps the second active at 9. After reviewing the proposal, replace the two placeholders with the printed `Task.ID` and `Task.Head`. The head identifies the exact state you reviewed.
+
+```sh
+"$cli" apply TASK_ID HEAD
+"$cli" status TASK_ID
+"$cli" list
+"$cli" audit
+```
+
+Compare `Task.Plan.Baseline.Checks` with `Task.Proof.Checks`. Values 0, 1, 2 and 3 mean neither clip, first only, second only and both.
+
+| Time | -1 | 0 | 4 | 5 | 8 | 9 | 10 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Before | 0 | 1 | 1 | 3 | 2 | 2 | 0 |
+| Candidate | 0 | 1 | 1 | 2 | 2 | 0 | 0 |
+
+Try `"$cli" demo overlap` for a second example. Six interval pairs check whether touching endpoints count as overlap. A separate process parses the two fixed examples and evaluates the known expressions. It never runs code from the workspace.
+
+## Try your own change
+
+In a trusted workspace where you have run `init` once, suppose `frame.go` already contains an expression that rounds the time down to whole seconds before multiplying by 25.
+
+```sh
+"$cli" inspect frame.go
+"$cli" plan frame.go 'ms / 1000 * 25' 'ms * 25 / 1000'
+```
+
+At 40 ms the original gives 0 and the proposed expression gives 1. Review the proposal and use `apply` with its own ID and head. Check the candidate at `Location` in the JSON result.
+
+- `inspect` reads one file and requires no history. Inputs must be relative, non-hidden, single-link, regular UTF-8 `.go` files up to 128 KiB. Each side of a replacement is limited to 4 KiB. The old text must occur exactly once.
+- `plan` records the proposal and hashes. It cannot create the candidate. Keep secrets out of command arguments and proposals. Shell history and the local database may retain the text.
+- `apply` checks the source again, exclusively creates one new file, syncs the file and directory, checks the candidate in a child process and rereads both files. An existing file at that path blocks creation.
+- **On ordinary files, success means Go syntax only.** Type errors, overflow, incorrect behavior and other bugs are still possible. Review the result and test it in a trusted environment before using it.
+
+## Interruptions and recovery
+
+Each task has one plan and at most one candidate. Run `status TASK_ID` for current file checks. `list` and `audit` validate recorded history, which can remain valid even if the candidate has since moved. Check the exit code and the current `Verification` field before relying on a historical proof. A refusal or conflict exits with code 2.
+
+| Situation | What to do |
+| --- | --- |
+| Stop work temporarily | Use `pause TASK_ID`. A previous head becomes stale. Before creation, read the new proposal state and authorize again if you still want it. |
+| End a task | Use `cancel TASK_ID`. It stops future steps and keeps any bytes already created. It cannot undo an in-flight filesystem operation. |
+| Interrupted before creation | `resume` never writes a new candidate. Follow `Next`. A recorded intent with no file requires inspection and a fresh plan. |
+| Candidate exists and matches | `resume TASK_ID` can repeat unconfirmed syncs and checks. `HadSyncFailure` retains an earlier recorded failure. A finished task only rechecks the file hashes. |
+| Partial, moved or changed file | Preserve it for inspection. Start a fresh plan if needed. There is no automatic overwrite or cleanup. |
+| Missing, unreadable or restored database | Preserve the workspace. Treat backups as read-only. Create a fresh workspace and review new plans before allowing writes. |
+
+A successful observation describes the files at check time. It cannot establish who created matching bytes. The hash chain detects missing or inconsistent steps within a recorded task. It cannot detect removal of an entire task and its head together, or a consistent rollback of the whole database. Never reuse saved approval commands after a restore.
+
+## Design and tests
+
+- [Proposal and checks](plans.go) bind the provider's one reply to the project, task and source hash. The provider supplies text. The host controls paths and actions.
+- [Execution](runtime.go) uses one executor lock per workspace. No write transaction spans a verifier call. A controller can pause or cancel while checks are running.
+- [History](store.go) uses SQLite, short transactions, a per-task hash chain and explicit state transitions. Each task allows up to eight grants and 64 events. [CLI](main.go) requests cancellation after 30 seconds. A check has a five-second timeout.
+- [Process tests](runtime_test.go) stop child processes at 15 points, including mid-write and before database commits. [Safety tests](safety_test.go) cover stale proposals, corrupt history, altered files, denied operations and failed checks.
+
+Use one Linux environment per workspace. Keep `.runtime/` private. Do not open the database from both Windows and WSL, move a live workspace or use an untrusted directory. The program has no OS sandbox. File checks cannot defend against a hostile process replacing paths or rewriting history. The tests cover process exits and injected errors. They do not simulate physical power loss.
+
+The next step is a controlled model API trial on unfamiliar code. It needs explicit data boundaries, request limits and independent tests. On-device model support remains a future option.
