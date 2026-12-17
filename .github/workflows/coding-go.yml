@@ -43,6 +43,8 @@ jobs:
           gofmt -l . | tee "$RUNNER_TEMP/format"
           test ! -s "$RUNNER_TEMP/format"
           go vet ./...
+      - name: Check a small read-only example before running the suite
+        run: go test -count=1 -v -timeout=30s -run '^TestReadOnlySurface$' .
       - name: Run uncached tests and reject skipped cases
         shell: bash
         run: |
