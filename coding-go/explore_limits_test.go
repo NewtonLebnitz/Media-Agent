@@ -158,3 +158,11 @@ func TestRevisedGoal(t *testing.T) {
 	expect(t, e != nil)
 	expect(t, next.Question == "" && next.Steps == v.Steps && next.Spent == v.Spent && next.Head != v.Head)
 }
+func TestTraceControlDependency(t *testing.T) {
+	src := []byte("package app\nfunc run(){\nif ledger.allowed(count) {\n unrelated()\n} else {\n logFailure(\"blocked\")\n}\ncleanup()\n}\n")
+	names := nearbyCalls(src, 1, 9, 6)
+	expect(t, len(names) == 1 && names[0] == "allowed")
+	second := []byte("package app\nfunc allowed()bool{ return ok() && balance.left >= minReserve }\n")
+	names = nearbyCalls(second, 1, 2, 2)
+	expect(t, len(names) == 1 && names[0] == "minReserve")
+}

@@ -60,7 +60,7 @@ func proposeTrace(v *survey, a inquiryAction, p sourcePage, cursor string) *inqu
 			if strings.HasSuffix(hit.Path, "_test.go") {
 				continue
 			}
-			push(inquiryAction{Name: "read", File: hit.File, Start: max(1, hit.Line-5), Count: 24})
+			push(inquiryAction{Name: "read", File: hit.File, Start: max(1, hit.Line-5), Count: 24, Focus: hit.Line})
 		}
 		if len(p.Items) == 0 && cursor != "" {
 			a.Cursor = cursor

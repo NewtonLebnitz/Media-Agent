@@ -83,6 +83,9 @@ def main(cli, old_cli, fixture, scratch):
         text = "\n".join(line for lines in found.values() for line in lines)
         assert query in text and "left.OutputTokens >= " in text, sorted(found)
         assert ("left.OutputTokens >= 777" in text) == (case in ("changed", "again"))
+        assert done["Steps"] < 12 and done["Spent"]["Files"] < 177
+        if case in ("original", "renamed"):
+            assert "maxOutput = 512" in " ".join(text.split()), sorted(found)
         assert tree(root) == original
         elapsed = time.monotonic() - begin
         print("TRACE", case, "sources", sorted(found), "steps", done["Steps"],

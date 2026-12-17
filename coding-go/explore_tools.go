@@ -30,6 +30,7 @@ type inquiryAction struct {
 	File   string `json:"file,omitempty"`
 	Start  int    `json:"start,omitempty"`
 	Count  int    `json:"count,omitempty"`
+	Focus  int    `json:"focus,omitempty"`
 	Cursor string `json:"cursor,omitempty"`
 }
 
@@ -63,6 +64,10 @@ func (a inquiryAction) valid() bool {
 		b.File = a.File
 		b.Start = a.Start
 		b.Count = a.Count
+		if a.Focus != 0 && (a.Focus < a.Start || a.Focus >= a.Start+a.Count) {
+			return false
+		}
+		b.Focus = a.Focus
 	default:
 		return false
 	}
@@ -120,8 +125,39 @@ func nearbyCalls(b []byte, first, last, focus int) []string {
 		distance int
 		name     string
 	}
-	var choices []candidate
+	// Prefer the branch that produced the message over adjacent logging,
+	// serialization and successful-return paths. Locations use physical lines.
+	lineOf := func(pos token.Pos) int { return fs.PositionFor(pos, false).Line }
+	var target ast.Node = f
 	ast.Inspect(f, func(n ast.Node) bool {
+		if n == nil || focus < lineOf(n.Pos()) || focus > lineOf(n.End()) {
+			return false
+		}
+		switch q := n.(type) {
+		case *ast.FuncDecl:
+			target = q
+		case *ast.ValueSpec:
+			target = q
+		case *ast.IfStmt:
+			target = q.Cond
+		}
+		return true
+	})
+	var choices []candidate
+	var limits []string
+	ast.Inspect(target, func(n ast.Node) bool {
+		// A field compared with a named threshold can point directly at
+		// a declaration, even when the line has no function calls.
+		if expr, ok := n.(*ast.BinaryExpr); ok && lineOf(expr.Pos()) >= first && lineOf(expr.End()) <= last {
+			switch expr.Op {
+			case token.GEQ, token.GTR, token.LSS, token.LEQ:
+				_, field := expr.X.(*ast.SelectorExpr)
+				id, simple := expr.Y.(*ast.Ident)
+				if field && simple && len(id.Name) > 1 && len(id.Name) <= 64 && len(limits) < 4 {
+					limits = append(limits, id.Name)
+				}
+			}
+		}
 		call, ok := n.(*ast.CallExpr)
 		if !ok {
 			return true
@@ -150,6 +186,9 @@ func nearbyCalls(b []byte, first, last, focus int) []string {
 		}
 		return true
 	})
+	if len(limits) > 0 {
+		return limits
+	}
 	sort.SliceStable(choices, func(i, j int) bool { return choices[i].distance < choices[j].distance })
 	var out []string
 	for _, c := range choices {
@@ -252,7 +291,11 @@ func scanSource(ctx context.Context, scope *repository.Scope, a inquiryAction, p
 			if last < len(lines) {
 				p.Next = &position{Index: i, Line: last + 1}
 			}
-			p.Calls = nearbyCalls(b, start, last, start+min(5, a.Count/2))
+			focus := a.Focus
+			if focus < start || focus > last {
+				focus = min(start+min(5, a.Count/2), last)
+			}
+			p.Calls = nearbyCalls(b, start, last, focus)
 			break
 		}
 		decl := map[int]bool{}
