@@ -234,6 +234,9 @@ func (s *state) repairTransition(e event, project string) error {
 	return nil
 }
 func beginRepair(ctx context.Context, s *store, goal, file string, public bool) (state, error) {
+	return beginRepairInBatch(ctx, s, goal, file, public, "")
+}
+func beginRepairInBatch(ctx context.Context, s *store, goal, file string, public bool, batch string) (state, error) {
 	unlock, e := s.acquire()
 	if e != nil {
 		return state{}, e
@@ -260,7 +263,7 @@ func beginRepair(ctx context.Context, s *store, goal, file string, public bool) 
 		return state{}, e
 	}
 	start.Before = digest(src)
-	return s.append(nonce(), "", event{Kind: "repair", Repair: &repairEvent{Start: &start}})
+	return s.append(nonce(), "", event{Kind: "repair", BatchID: batch, Repair: &repairEvent{Start: &start}})
 }
 func (r *repairTask) inspect(root *os.Root, v state) (observation, error) {
 	o := observation{Task: v, Original: "unchanged", Candidate: "absent", Verification: "public failure reproduced", Location: output(v.ID)}

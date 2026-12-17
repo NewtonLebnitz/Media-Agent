@@ -128,44 +128,32 @@ func repairTurn(ctx context.Context, s *store, v state, mode repairMode) (state,
 	if e != nil || m != r.Baseline {
 		return v, nil, stale
 	}
-	body := []byte("offline")
-	if r.Public {
-		body, e = repairPacket(v)
-		if e != nil || mode.approval != digest(body) || !keyOK(mode.remote.key) {
-			return v, nil, errors.New("approve this exact public request first")
-		}
-	}
 	if e = ctx.Err(); e != nil {
-		return v, nil, e
-	}
-	a := attempt{Request: nonce(), BodyHash: digest(body)}
-	v, e = s.append(v.ID, v.Head, event{Kind: "reserve-repair", Repair: &repairEvent{Request: a.Request, Hash: a.BodyHash}})
-	if e != nil {
-		return v, nil, e
-	}
-	run := newRunner(s)
-	if e = run.guard(ctx, v); e != nil {
 		return v, nil, e
 	}
 	start := time.Now()
 	expr := mode.expression
-	if mode.automatic {
-		expr = localExpression(r)
-	}
+	var a attempt
 	if r.Public {
-		e = run.watch(ctx, v, func(work context.Context) error {
-			d, err := mode.remote.exchangeWith(work, body, repairResponse)
-			if err != nil {
-				return errProvider
-			}
-			a.Usage = d.Usage
-			expr = d.Action.Text
-			return work.Err()
-		})
+		var d decision
+		v, d, e = modelTurn(ctx, s, v, *mode.remote, mode.approval)
 		if e != nil {
 			return v, nil, e
 		}
+		a.Usage = d.Usage
+		expr = d.Action.Text
+	} else {
+		v, e = s.append(v.ID, v.Head, event{Kind: "reserve-repair", Repair: &repairEvent{Request: nonce(), Hash: digest([]byte("offline"))}})
+		if e != nil {
+			return v, nil, e
+		}
+		if mode.automatic {
+			expr = localExpression(r)
+		}
 	}
+	a.Request = v.Repair.Pending
+	a.BodyHash = v.Repair.PayloadHash
+	run := newRunner(s)
 	if e = run.guard(ctx, v); e != nil {
 		return v, nil, e
 	}
@@ -227,10 +215,14 @@ func repairCLI(ctx context.Context, s *store, cmd string, args []string) error {
 	switch cmd {
 	case "repair", "repair-trial":
 		public := cmd == "repair-trial"
+		batch := ""
 		if public {
+			if len(args) == 1 {
+				batch = args[0]
+			}
 			args = []string{"deadline", ""}
 		}
-		v, e := beginRepair(ctx, s, args[0], args[1], public)
+		v, e := beginRepairInBatch(ctx, s, args[0], args[1], public, batch)
 		if e != nil {
 			return e
 		}
@@ -254,7 +246,7 @@ func repairCLI(ctx context.Context, s *store, cmd string, args []string) error {
 		if e != nil {
 			return e
 		}
-		return emit(map[string]any{"Body": string(body), "SHA256": digest(body), "Bytes": len(body), "Model": flash, "Endpoint": endpoint, "CallsRemaining": 2 - len(v.Repair.Attempts), "MaxOutputTokens": maxOutput})
+		return previewCall(s, v, body, 2-len(v.Repair.Attempts))
 	case "repair-send":
 		stat, err := os.Stdin.Stat()
 		if err != nil || stat.Mode()&os.ModeNamedPipe == 0 {

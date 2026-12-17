@@ -48,7 +48,7 @@ func preview(s *store, id, head string) error {
 	if e != nil {
 		return e
 	}
-	return emit(map[string]any{"Endpoint": endpoint, "Model": flash, "Bytes": len(body), "SHA256": digest(body), "Body": string(body), "CallsRemaining": trialCalls - v.Research.Calls, "MaxOutputTokens": maxOutput, "Scope": "one public sample request; no automatic retries"})
+	return previewCall(s, v, body, trialCalls-v.Research.Calls)
 }
 
 // Both local rehearsals and network decisions pass the same transition and tool checks.
@@ -71,51 +71,32 @@ func researchTurn(ctx context.Context, s *store, id, head string, local *readAct
 	if e != nil {
 		return e
 	}
-	var body []byte
 	var result decision
+	started := time.Now()
 	if i.PublicTrial {
-		body, e = packet(s, v, p)
+		adapter, ok := p.(deepSeek)
+		if !ok {
+			return errProvider
+		}
+		v, result, e = modelTurn(ctx, s, v, adapter, approval)
 		if e != nil {
 			return e
-		}
-		if approval != digest(body) || len(body) > maxBody {
-			return errors.New("review this exact request first")
 		}
 	} else {
 		result.Action = *local
 		if !local.valid() || approval != "" {
 			return errAction
 		}
-		body = []byte("offline")
-	}
-	if e = ctx.Err(); e != nil {
-		return e
-	}
-	req := nonce()
-	v, e = s.append(id, head, event{Kind: "reserve", Research: &investigationEvent{Request: req, Hash: digest(body)}})
-	if e != nil {
-		return e
-	}
-	r := newRunner(s)
-	if e = r.guard(ctx, v); e != nil {
-		return e
-	}
-	started := time.Now()
-	if i.PublicTrial {
-		work, stop := context.WithTimeout(ctx, 20*time.Second)
-		defer stop()
-		e = r.watch(work, v, func(call context.Context) error {
-			var fail error
-			result, fail = p.exchange(call, body)
-			if fail != nil {
-				return errProvider
-			}
-			return call.Err()
-		})
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		v, e = s.append(id, head, event{Kind: "reserve", Research: &investigationEvent{Request: nonce(), Hash: digest([]byte("offline"))}})
 		if e != nil {
 			return e
 		}
 	}
+	req := v.Research.Pending
+	r := newRunner(s)
 	if e = r.guard(ctx, v); e != nil {
 		return e
 	}
@@ -159,7 +140,12 @@ func researchCLI(ctx context.Context, s *store, cmd string, args []string) error
 				return e
 			}
 		}
-		v, e := startInvestigation(s, goal, args, cmd == "trial")
+		batch := ""
+		if cmd == "trial" && len(args) == 1 {
+			batch = args[0]
+			args = nil
+		}
+		v, e := startStudy(s, goal, args, cmd == "trial", batch)
 		if e != nil {
 			return e
 		}

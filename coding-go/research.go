@@ -99,6 +99,9 @@ func (s *state) investigate(e event) error {
 }
 
 func startInvestigation(s *store, goal string, paths []string, trial bool) (state, error) {
+	return startStudy(s, goal, paths, trial, "")
+}
+func startStudy(s *store, goal string, paths []string, trial bool, batch string) (state, error) {
 	unlock, e := s.acquire()
 	if e != nil {
 		return state{}, e
@@ -122,7 +125,7 @@ func startInvestigation(s *store, goal string, paths []string, trial bool) (stat
 			i.Inputs = append(i.Inputs, input{name, digest(b)})
 		}
 	}
-	return s.append(nonce(), "", event{Kind: "investigate", Research: &investigationEvent{Start: i}})
+	return s.append(nonce(), "", event{Kind: "investigate", BatchID: batch, Research: &investigationEvent{Start: i}})
 }
 
 func (i *investigation) inspect(root *os.Root, v state) (observation, error) {
@@ -144,6 +147,8 @@ func (i *investigation) inspect(root *os.Root, v state) (observation, error) {
 		o.Next = "limit reached; review or cancel"
 	case v.Phase == "clarifying":
 		o.Next = "review the question, then reply " + key + " via stdin"
+	case i.PublicTrial && v.BatchID == "":
+		o.Next = "preview-only; no batch attached"
 	case i.PublicTrial:
 		o.Next = "preview " + key + " before approving one public DeepSeek request"
 	default:
