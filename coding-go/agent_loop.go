@@ -50,6 +50,8 @@ func (s *sessionState) observe(v investigationView, c modelChoice, n, size int) 
 	a, e := parseProposal(c.Name, c.Arguments)
 	var result actionResult
 	switch {
+	case c.Name == "multiple-refused":
+		result = correction("Host rejected multiple calls. Nothing was executed. Choose exactly one function per turn.")
 	case e != nil:
 		result = correction("Invalid function or arguments. Choose one declared tool and follow its schema.")
 	case n == agentTurns && a.Name != "finish" && a.Name != "report_insufficient":

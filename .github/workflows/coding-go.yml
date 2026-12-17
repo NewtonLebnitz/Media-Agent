@@ -43,6 +43,8 @@ jobs:
           gofmt -l . | tee "$RUNNER_TEMP/format"
           test ! -s "$RUNNER_TEMP/format"
           go vet ./...
+      - name: Gate one model decision, evidence and loop limits first
+        run: go test -count=1 -v -timeout=30s -run '^TestAgent(FirstGate|ArgumentGate|LoopSmall|Limits|Context)$' .
       - name: Check local refusals, pipe ownership and repository scope first
         run: go test -count=1 -v -timeout=30s -run '^Test(RejectedLocalAction|ReplyDoesNotBlockWorkspace|FiveFileReadOnly|ScopeLimits|TraceAcrossFiles)$' .
       - name: Check a shared allowance and the original public request first
@@ -60,6 +62,9 @@ jobs:
           files="sample_probe.go research_core.go research_tools.go deepseek.go budget.go"
           go test -modfile=probe.mod -mod=readonly -count=1 -v $files sample_probe_test.go
           CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -modfile=probe.mod -mod=readonly -trimpath -ldflags="-s -w" -o "$RUNNER_TEMP/public-probe.exe" $files
+          loop="agent_probe.go agent_cli.go agent_loop.go agent_provider.go agent_tools.go research_core.go research_tools.go deepseek.go budget.go"
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -modfile=probe.mod -mod=readonly -trimpath -ldflags="-s -w" -o "$RUNNER_TEMP/agent-public.exe" $loop
+          sha256sum "$RUNNER_TEMP/agent-public.exe"
           go mod verify -modfile=probe.mod
           git diff --exit-code -- probe.mod probe.sum
           sha256sum "$RUNNER_TEMP/public-probe.exe"
@@ -76,6 +81,7 @@ jobs:
       - name: Build and check the public CLI
         run: |
           go build -tags netgo,osusergo,sqlite_omit_load_extension -trimpath -ldflags="-s -w -linkmode external -extldflags -static" -o "$RUNNER_TEMP/media-code" .
+          "$RUNNER_TEMP/media-code" agent mock
           python3 -IBS check_cli.py "$RUNNER_TEMP/media-code"
           sha256sum "$RUNNER_TEMP/media-code"
       - name: Check out only the pinned public alpha.3.1 source for comparison
@@ -97,5 +103,6 @@ jobs:
           path: |
             ${{ runner.temp }}/media-code
             ${{ runner.temp }}/public-probe.exe
+            ${{ runner.temp }}/agent-public.exe
           if-no-files-found: error
           retention-days: 1

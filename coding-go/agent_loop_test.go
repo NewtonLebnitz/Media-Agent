@@ -68,7 +68,7 @@ func TestAgentLimits(t *testing.T) {
 					c = choice(count, "report_insufficient", `{"text":"Need a sample."}`)
 				case "last":
 					if count == agentTurns {
-						expect(t, !strings.Contains(string(b), `"name":"grep"`) || strings.Contains(string(b), "Remaining decisions including this one: 1."))
+						expect(t, !strings.Contains(string(b), `"name":"grep"`) && strings.Contains(string(b), "Remaining decisions including this one: 1."))
 						c = choice(count, "ask_user", `{"text":"Who?"}`)
 					} else {
 						c = choice(count, "read_file", encodeAgent(proposal{File: 1 + (count-1)%5, Start: 1 + (count-1)/5, Count: 1}))

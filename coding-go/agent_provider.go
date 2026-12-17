@@ -50,12 +50,19 @@ func (p flashDecisions) Decide(ctx context.Context, body []byte) (modelChoice, e
 	if e != nil {
 		var cause *providerFailure
 		if errors.As(e, &cause) {
+			if cause.Stage == "multiple-tool-calls" && cause.Tokens.valid() {
+				return modelChoice{Name: "multiple-refused", Usage: cause.Tokens}, nil
+			}
 			return modelChoice{Usage: cause.Tokens}, e
 		}
 		return modelChoice{}, e
 	}
 	call.Usage = d.Usage
 	// Also reject escaped echoes decoded from the response.
+	var fields any
+	if json.Unmarshal([]byte(call.Arguments), &fields) == nil && strings.Contains(encodeAgent(fields), p.client.key) {
+		return modelChoice{Usage: d.Usage}, errProvider
+	}
 	if strings.Contains(encodeAgent(call), p.client.key) || strings.Contains(call.Arguments, p.client.key) || strings.Contains(call.ID, p.client.key) {
 		return modelChoice{Usage: d.Usage}, errProvider
 	}
@@ -104,6 +111,10 @@ func agentPacket(goal, plan string, h []exchangePair, remaining int) ([]byte, er
 				continue
 			}
 			c := pair.Call
+			if c.Name == "multiple-refused" {
+				messages = append(messages, map[string]string{"role": "user", "content": pair.Result.Observation})
+				continue
+			}
 			tool := map[string]any{"id": c.ID, "type": "function", "function": map[string]string{"name": c.Name, "arguments": c.Arguments}}
 			messages = append(messages, map[string]any{"role": "assistant", "content": nil, "tool_calls": []any{tool}}, map[string]string{"role": "tool", "tool_call_id": c.ID, "content": pair.Result.Observation})
 		}
