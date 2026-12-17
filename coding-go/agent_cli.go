@@ -19,12 +19,13 @@ type demoConfig struct {
 	MaxCalls, MaxBodyBytes, MaxOutputTokens int
 	PublicData                              investigationView
 	FirstRequest                            json.RawMessage
+	FinalReportInstruction                  string
 }
 
 func previewInvestigation() (demoConfig, error) {
 	v := publicInvestigation()
 	b, e := agentPacket(v.Goal, "", nil, agentTurns)
-	return demoConfig{agentProtocol, flash, endpoint, agentGrant(v), agentTurns, maxBody, maxOutput, v, b}, e
+	return demoConfig{agentProtocol, flash, endpoint, agentGrant(v), agentTurns, maxBody, maxOutput, v, b, closingInstruction}, e
 }
 func appendAgentReceipt(f *os.File, ev agentEvent) error {
 	data, e := json.Marshal(ev)
@@ -135,6 +136,9 @@ func agentCLI(ctx context.Context, args []string, connect getAgentClient, out, p
 	}
 	if writeErr := emit(report); writeErr != nil {
 		return errSession
+	}
+	if e == nil && report.Status != "finish" && report.Status != "report_insufficient" && report.Status != "ask_user" {
+		return errors.New("investigation stopped without a report; inspect the receipt")
 	}
 	return e
 }

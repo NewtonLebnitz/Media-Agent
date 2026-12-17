@@ -71,7 +71,7 @@ func TestAgentLimits(t *testing.T) {
 					c = choice(count, "report_insufficient", `{"text":"Need a sample."}`)
 				case "last":
 					if count == agentTurns {
-						expect(t, !strings.Contains(string(b), `"name":"grep"`) && strings.Contains(string(b), "Remaining decisions including this one: 1."))
+						expect(t, !strings.Contains(string(b), `"name":"grep"`) && strings.Contains(string(b), "json_object"))
 						c = choice(count, "ask_user", `{"text":"Who?"}`)
 					} else {
 						c = choice(count, "read_file", encodeAgent(proposal{File: 1 + (count-1)%5, Start: 1 + (count-1)/5, Count: 1}))
@@ -126,7 +126,7 @@ func TestAgentContext(t *testing.T) {
 	h[0].Result.Read = &inspectionLine{}
 	h[0].Result.Observation = "protected evidence"
 	h[6].Result.Observation = "latest result"
-	b, e := agentPacket("original question", "new plan", h, 1)
+	b, e := agentPacket("original question", "new plan", h, 2)
 	must(t, e)
 	expect(t, len(b) <= maxBody && strings.Contains(string(b), "protected evidence") && strings.Contains(string(b), "latest result") && strings.Contains(string(b), "new plan"))
 	var data struct {
@@ -138,7 +138,7 @@ func TestAgentContext(t *testing.T) {
 		Tools []any
 	}
 	must(t, json.Unmarshal(b, &data))
-	expect(t, len(data.Tools) == 2)
+	expect(t, len(data.Tools) == len(decisionTools))
 	for i, m := range data.Messages {
 		if m.Role == "tool" {
 			expect(t, i > 0 && len(data.Messages[i-1].Calls) == 1 && data.Messages[i-1].Calls[0].ID == m.ID)

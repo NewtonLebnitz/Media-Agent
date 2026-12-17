@@ -22,7 +22,7 @@ On Windows, the standalone demo accepts the same commands without the word `agen
 .\agent-public.exe mock
 ```
 
-- **Preview** prints the endpoint, model, limits, source files, exact first request as JSON and a digest called `Grant`. It does not read credentials. The first request excludes the source text. Later requests can include any of the five samples, function calls and observations from this exercise.
+- **Preview** prints the endpoint, model, limits, source files, exact first request as JSON and a digest called `Grant`. It does not read credentials. The preview also shows the closing instruction. The first request excludes the source text. Later requests can include any of the five samples, function calls and observations from this exercise.
 - **Mock** runs six scripted decisions and checks an in-memory replay. Expect `Demo.Mode` to be `synthetic`, `Replayed` to be `finish` and `NetworkRequests` to be zero. Its token counts are synthetic too.
 
 ## Optional paid session
@@ -54,7 +54,9 @@ A local receipt contains the model's function arguments, decisions, usage, hashe
 
 Run `"$cli" agent replay` or `.\agent-public.exe replay` in the same directory. Use the same build. Replay reconstructs the request bytes, tool results, accounting and final report without a credential. A truncated or inconsistent history fails. This is a consistency check. It cannot authenticate a completely rewritten history.
 
-Read the JSON status even when the command exits successfully.
+Read the JSON status even when the command exits successfully. Replaying a recorded failure can succeed. A live run that exhausts its turns without an answer exits with an error.
+
+The first public exercise reached both relevant files, repeated a read and exhausted its eight requests without a report. The updated protocol lists covered ranges and isolates the closing request from previous tool calls. [Offline regression tests](agent_closing_test.go) exercise this pattern with synthetic answers. A live result for the revised closing step remains unverified. The old grant works only for offline replay. Both protocols use the same receipt filename to avoid accidental retries.
 
 | Result | Meaning |
 | --- | --- |
@@ -69,7 +71,7 @@ For this example, look for the visibility test in `render.go` and conversion in 
 
 - The [provider](agent_provider.go) uses [DeepSeek function calls](https://api-docs.deepseek.com/guides/tool_calls/). A short plan is optional on any action. This avoids an extra paid planning turn. The host keeps the original question and the latest accepted plan. It may discard older navigation calls together with their results. If source reads and corrections cannot fit, it stops.
 - The [host](agent_loop.go) reserves capacity and syncs a receipt before dispatch. After metering a reply, it checks one action. Multiple calls in one reply execute nothing. A repeated successful action cannot count as a new step just by changing the plan. Three turns without progress stop the loop.
-- The [tools](agent_tools.go) use numeric file IDs. Listing, matching, literal search and symbol lookup help navigate. Only a physical line read can support a citation. An early answer can pass later after the model reads the missing lines. The last turn offers only a conclusion or an explanation of missing evidence.
+- The [tools](agent_tools.go) use numeric file IDs. Listing, matching, literal search and symbol lookup help navigate. Only a physical line read can support a citation. An early answer can pass later after the model reads the missing lines. The last turn uses a separate [JSON response](https://api-docs.deepseek.com/guides/json_mode/) with the original question and only the actual source reads. It accepts a conclusion with checked references or an explanation of missing evidence. The host never fills in a missing answer.
 - [Offline tests](agent_loop_test.go) cover cancellation, lost usage, journal failures and context limits. [Simulated HTTP tests](agent_transport_test.go) exercise the real request parser and file writer with fake responses, including a changed source view, invalid replies and rejections. These checks establish host behavior. One live exercise cannot establish general coding ability.
 
 The Windows build uses the named files and pinned terminal module in the [workflow](../.github/workflows/coding-go.yml). It contains no workspace loader or SQLite runtime. No local model is required.

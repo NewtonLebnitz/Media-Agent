@@ -113,6 +113,9 @@ func (s *sessionState) observe(v investigationView, c modelChoice, n, size int) 
 }
 
 func runDecisions(ctx context.Context, v investigationView, provider decisionProvider, mode string, save agentSink) (investigationReport, error) {
+	return runMetered(ctx, v, provider, mode, save, agentGrant(v))
+}
+func runMetered(ctx context.Context, v investigationView, provider decisionProvider, mode string, save agentSink, grant string) (investigationReport, error) {
 	if !v.valid() || provider == nil || save == nil {
 		return investigationReport{}, errSession
 	}
@@ -121,7 +124,7 @@ func runDecisions(ctx context.Context, v investigationView, provider decisionPro
 	report := &s.reports
 	report.Mode = mode
 	report.Status = "running"
-	report.Grant = agentGrant(v)
+	report.Grant = grant
 	report.Budget = s.account.Limit
 	end := func(reason string, e error) (investigationReport, error) {
 		if reason != "" {
@@ -215,10 +218,11 @@ func runPublicAgent(ctx context.Context, approval string, client deepSeek, save 
 type scriptedDecisions struct {
 	Choices []modelChoice
 	Offset  int
+	legacy  bool
 }
 
-func (*scriptedDecisions) Prepare(goal, plan string, h []exchangePair, remaining int) ([]byte, error) {
-	return agentPacket(goal, plan, h, remaining)
+func (p *scriptedDecisions) Prepare(goal, plan string, h []exchangePair, remaining int) ([]byte, error) {
+	return buildAgentPacket(goal, plan, h, remaining, p.legacy)
 }
 func (p *scriptedDecisions) Decide(ctx context.Context, _ []byte) (modelChoice, error) {
 	if p.Offset >= len(p.Choices) || ctx.Err() != nil {
@@ -256,16 +260,23 @@ func replayDecisions(ctx context.Context, events []agentEvent) (investigationRep
 	if len(events) < 4 || len(events) > 3*agentTurns+1 {
 		return investigationReport{}, errSession
 	}
+	// The first public exercise is reproducible offline only. Its grant
+	// cannot authorize a new network run.
+	grant := agentGrant(publicInvestigation())
+	if events[0].Grant == legacyGrant(publicInvestigation()) {
+		grant = events[0].Grant
+		p.legacy = true
+	}
 	for _, mode := range []string{"public-deepseek", "synthetic"} {
 		pos := 0
 		p.Offset = 0
-		result, err := runDecisions(ctx, publicInvestigation(), p, mode, func(e agentEvent) error {
+		result, err := runMetered(ctx, publicInvestigation(), p, mode, func(e agentEvent) error {
 			if pos >= len(events) || encodeAgent(e) != encodeAgent(events[pos]) {
 				return errSession
 			}
 			pos++
 			return nil
-		})
+		}, grant)
 		if err == nil && pos == len(events) {
 			result.Mode = "offline-replay"
 			return result, nil
