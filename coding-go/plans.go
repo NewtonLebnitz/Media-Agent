@@ -70,6 +70,9 @@ type Evidence struct {
 }
 
 func (v Evidence) valid(kind, hash string, original bool) bool {
+	if isRepair(kind) {
+		return v.validRepair(kind, hash, original)
+	}
 	if v.Tool != toolVersion+"/"+kind || v.Digest != hash || v.Checks == nil {
 		return false
 	}
@@ -104,6 +107,9 @@ func (p Plan) valid(project, id string) bool {
 	if p.Run != id || p.Project != project || !hexID(p.Before, 64) || !hexID(p.After, 64) || p.Before == p.After ||
 		len(p.Old) == 0 || len(p.Old) > maxEdit || len(p.New) > maxEdit || !p.Baseline.valid(p.Check, p.Before, true) {
 		return false
+	}
+	if isRepair(p.Check) {
+		return (validPath(p.File) || p.File == "") && len(p.New) > 0 && len(p.New) <= 256 && len(p.Old) <= 256
 	}
 	if p.Check == syntax {
 		return validPath(p.File)
@@ -190,6 +196,9 @@ func prepareFor(ctx context.Context, root *os.Root, project, id, file, kind stri
 
 // The child parses data. It never compiles, imports or executes the user's code.
 func evaluate(kind string, src []byte) (Evidence, error) {
+	if isRepair(kind) {
+		return checkRepair(context.Background(), kind, src)
+	}
 	v := Evidence{toolVersion + "/" + kind, digest(src), []int{}}
 	file, err := parser.ParseFile(token.NewFileSet(), "sample.go", src, parser.SkipObjectResolution)
 	if err != nil {

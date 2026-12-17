@@ -57,6 +57,15 @@ func readFile(root *os.Root, path string) ([]byte, error) {
 	return b, nil
 }
 func source(root *os.Root, p Plan) ([]byte, error) {
+	if goal, _, ok := repairKey(p.Check); ok {
+		if p.File == "" && goal == "deadline" {
+			return publicSample()[1], nil
+		}
+		if validPath(p.File) && !strings.HasSuffix(strings.ToLower(p.File), "_test.go") {
+			return readFile(root, p.File)
+		}
+		return nil, errScope
+	}
 	if f, ok := example(p.Check); ok && p.File == "" {
 		return []byte(f.source), nil
 	}
@@ -69,6 +78,17 @@ func candidate(root *os.Root, p Plan) ([]byte, error) {
 	src, err := source(root, p)
 	if err != nil || digest(src) != p.Before {
 		return nil, errors.New("source changed or unavailable")
+	}
+	if goal, _, ok := repairKey(p.Check); ok {
+		t, e := parseTarget(goal, src)
+		if e != nil || string(src[t.start:t.end]) != p.Old {
+			return nil, invalid
+		}
+		dst, _, e := replacement(goal, src, t, p.New)
+		if e != nil || digest(dst) != p.After {
+			return nil, invalid
+		}
+		return dst, nil
 	}
 	dst, err := edit(src, p.Old, p.New)
 	if err != nil || digest(dst) != p.After {
@@ -113,11 +133,21 @@ func observe(root *os.Root, v state) (observation, error) {
 		o.Outcome = "syntax-only"
 	case v.Phase == "complete" && v.Proof != nil && v.Proof.valid(v.Plan.Check, v.Plan.After, false):
 		o.Outcome = "example-verified"
+		if v.Repair != nil {
+			o.Outcome = "contract-verified"
+			o.Verification = "verified candidate on recorded cases only"
+		}
 		o.BehaviorVerified = true
 	}
 	if v.Phase == "reported" && err == nil {
 		o.Outcome = "inspection-only"
 		o.Control = "finished"
+	}
+	if v.Phase == "stopped" {
+		o.Control = "finished"
+		if err == nil {
+			o.Outcome = "rejected"
+		}
 	}
 	if v.Phase == "complete" {
 		o.Control = "finished"
@@ -126,6 +156,9 @@ func observe(root *os.Root, v state) (observation, error) {
 }
 
 func inspectFiles(root *os.Root, v state) (observation, error) {
+	if v.Repair != nil && v.Plan.Run == "" {
+		return v.Repair.inspect(root, v)
+	}
 	if v.Research != nil {
 		return v.Research.inspect(root, v)
 	}
@@ -165,6 +198,9 @@ func inspectFiles(root *os.Root, v state) (observation, error) {
 	switch v.Phase {
 	case "ready", "approved":
 		o.Next = "new authorization required: apply " + v.ID + " " + v.Head
+		if v.Repair != nil {
+			o.Next = "fresh approval with expression on stdin: approve " + v.ID + " " + v.Head
+		}
 		if v.Epoch >= maxGrants || !hasRoom(v.Seq, maxEvents, "grant") {
 			o.Next = "authorization limit reached; cancel and make a fresh plan"
 		}
@@ -377,6 +413,9 @@ func (r runner) watch(ctx context.Context, v state, call func(context.Context) e
 }
 
 func (r runner) run(ctx context.Context, id, head string, resume bool) error {
+	return r.runWith(ctx, id, head, resume, "")
+}
+func (r runner) runWith(ctx context.Context, id, head string, resume bool, expr string) error {
 	release, err := r.s.acquire()
 	if err != nil {
 		return err
@@ -404,11 +443,21 @@ func (r runner) run(ctx context.Context, id, head string, resume bool) error {
 		}
 		return r.reconcile(ctx, v)
 	}
-	if v.Head != head || (v.Phase != "ready" && v.Phase != "approved") || v.Epoch >= maxGrants {
+	if v.Head != head || (v.Phase != "ready" && v.Phase != "approved" && v.Phase != "awaiting-review") || v.Epoch >= maxGrants || (v.Repair != nil) != (expr != "") {
 		return stale
 	}
 	if _, err = observe(r.s.root, v); err != nil {
 		return err
+	}
+	grant := event{Kind: "grant", Epoch: v.Epoch + 1}
+	if v.Repair != nil {
+		p, e := v.Repair.approvedPlan(ctx, r.s, v, expr)
+		if e != nil {
+			return e
+		}
+		v.Plan = p
+		grant.Plan = &p
+		grant.Repair = &repairEvent{}
 	}
 	dst, err := candidate(r.s.root, v.Plan)
 	if err != nil {
@@ -417,7 +466,7 @@ func (r runner) run(ctx context.Context, id, head string, resume bool) error {
 	if err = ctx.Err(); err != nil {
 		return err
 	}
-	v, err = r.s.append(id, head, event{Kind: "grant", Epoch: v.Epoch + 1})
+	v, err = r.s.append(id, head, grant)
 	if err != nil {
 		return err
 	}
