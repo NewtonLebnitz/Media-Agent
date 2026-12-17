@@ -56,7 +56,7 @@ Run `"$cli" agent replay` or `.\agent-public.exe replay` in the same directory. 
 
 Read the JSON status even when the command exits successfully. Replaying a recorded failure can succeed. A live run that exhausts its turns without an answer exits with an error.
 
-The first public exercise reached both relevant files, repeated a read and exhausted its eight requests without a report. The updated protocol lists covered ranges and isolates the closing request from previous tool calls. [Offline regression tests](agent_closing_test.go) exercise this pattern with synthetic answers. A live result for the revised closing step remains unverified. The old grant works only for offline replay. Both protocols use the same receipt filename to avoid accidental retries.
+The first public exercise reached both relevant files, repeated a read and exhausted its eight requests without a report. The updated protocol lists covered ranges and isolates the closing request from previous tool calls. [Offline regression tests](agent_closing_test.go) exercise this pattern with synthetic answers. In one repeat of the same live exercise, the revised version returned a report on the eighth request. It identified both relevant lines and the 750 ms difference. It also read all five files. One successful repeat gives no estimate of reliability on unfamiliar tasks. The old grant works only for offline replay. Both protocols use the same receipt filename to avoid accidental retries.
 
 | Result | Meaning |
 | --- | --- |

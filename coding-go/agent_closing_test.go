@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -18,7 +19,7 @@ func TestAgentClosing(t *testing.T) {
 	for _, how := range []string{"supported", "insufficient", "unread", "repeated-call", "bad-json", "extra-plan", "empty-evidence", "escaped-key"} {
 		t.Run(how, func(t *testing.T) {
 			count := 0
-			var events []agentEvent
+			t.Chdir(t.TempDir())
 			client := deepSeek{testKey, fakeTransport(func(req *http.Request) (*http.Response, error) {
 				count++
 				raw, e := io.ReadAll(req.Body)
@@ -83,7 +84,12 @@ func TestAgentClosing(t *testing.T) {
 				}
 				return fakeResponse(200, wire), nil
 			})}
-			r, e := runPublicAgent(bg, agentGrant(publicInvestigation()), client, func(event agentEvent) error { events = append(events, event); return nil })
+			var out bytes.Buffer
+			e := agentCLI(bg, []string{"public-run", agentGrant(publicInvestigation())}, func() (deepSeek, error) { return client, nil }, &out, io.Discard)
+			events, err := loadAgentEvents(agentReceiptName)
+			must(t, err)
+			var r investigationReport
+			must(t, json.Unmarshal(out.Bytes(), &r))
 			expect(t, count == 8 && r.Attempts == 8 && r.Unknown == 0 && r.KnownOutput == 8*43 && !r.BehaviorVerified && len(r.Evidence) == 3)
 			expect(t, r.Steps[1].Status == "rejected" && r.Steps[6].Status == "rejected" && !strings.Contains(encodeAgent(events), testKey))
 			switch how {
@@ -92,11 +98,11 @@ func TestAgentClosing(t *testing.T) {
 			case "insufficient":
 				expect(t, e == nil && r.Status == "report_insufficient" && len(r.References) == 0)
 			case "unread":
-				expect(t, e == nil && r.Status == "turn-limit" && r.Summary == "")
+				expect(t, e != nil && r.Status == "turn-limit" && r.Summary == "")
 			default:
 				expect(t, e != nil && r.Status == "known-not-adopted" && r.Summary == "")
 			}
-			if e == nil {
+			if e == nil || r.Status == "turn-limit" {
 				replay, err := replayDecisions(bg, events)
 				must(t, err)
 				expect(t, replay.Status == r.Status && replay.Summary == r.Summary)
