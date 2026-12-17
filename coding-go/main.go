@@ -15,7 +15,9 @@ import (
 	"time"
 )
 
-const usage = `media-code 0.2.0-alpha.4 | Linux / WSL
+const usage = `media-code 0.2.0-alpha.5 | Linux / WSL
+  agent preview|mock|replay          inspect the fixed trial or run without a network
+  agent public-run GRANT             one public question, private credential pipe
   explore init                      create separate offline investigation state
   explore start ROOT manual|trace   read a goal or literal on stdin
   explore step ID HEAD TOKEN         read one JSON tool request on stdin
@@ -124,6 +126,9 @@ func cli(ctx context.Context, args []string) error {
 	}
 	action := args[0]
 	args = args[1:]
+	if action == "agent" {
+		return agentCLI(ctx, args, func() (deepSeek, error) { return privateProvider(ctx) }, os.Stdout, os.Stderr)
+	}
 	if action == "explore" {
 		return exploreCLI(ctx, args)
 	}
@@ -311,6 +316,9 @@ func main() {
 	limit := 30 * time.Second
 	if len(os.Args) > 2 && os.Args[1] == "explore" && os.Args[2] == "run" {
 		limit = 60 * time.Second
+	}
+	if len(os.Args) > 2 && os.Args[1] == "agent" && os.Args[2] == "public-run" {
+		limit = 200 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
