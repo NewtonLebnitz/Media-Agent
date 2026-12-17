@@ -24,6 +24,7 @@ type allowance struct {
 	Closed                                      bool
 }
 
+var errMeter = errors.New("invalid reservation or usage receipt")
 var errBudget = errors.New("batch missing, closed or insufficient; no request sent")
 
 func (b allowance) Left() limits {
@@ -38,11 +39,11 @@ func (b *allowance) hold(c charge) error {
 		return errBudget
 	}
 	if !hexID(c.Task, 32) || !hexID(c.Request, 32) || !hexID(c.BodyHash, 64) || c.Usage != (receipt{}) || c.Kind != "investigate" && c.Kind != "repair" {
-		return invalid
+		return errMeter
 	}
 	for _, q := range b.Requests {
 		if q.Request == c.Request {
-			return invalid
+			return errMeter
 		}
 	}
 	b.Requests = append(b.Requests, c)
@@ -55,19 +56,19 @@ func (b *allowance) hold(c charge) error {
 // duplicate receipts leave the full hold in place, even after cancellation.
 func (b *allowance) record(request string, u receipt) error {
 	if !u.valid() {
-		return invalid
+		return errMeter
 	}
 	pos := -1
 	for n, q := range b.Requests {
 		if q.Usage.ResponseHash == u.ResponseHash {
-			return invalid
+			return errMeter
 		}
 		if q.Request == request && q.Usage == (receipt{}) {
 			pos = n
 		}
 	}
 	if pos < 0 {
-		return invalid
+		return errMeter
 	}
 	b.Requests[pos].Usage = u
 	b.Unknown--

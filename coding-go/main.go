@@ -16,6 +16,7 @@ import (
 )
 
 const usage = `media-code 0.2.0-alpha.3.1 | Linux / WSL
+  rehearse mock|replay               check one embedded action offline
   batch-open CALLS BYTES OUTPUT      open a shared public request budget
   batch ID                           inspect usage and unknown reservations
   batch-close ID HEAD                block new requests from this batch
@@ -27,12 +28,12 @@ const usage = `media-code 0.2.0-alpha.3.1 | Linux / WSL
   Repair goals: deadline, frame-index, clip-boundary, overlap
   repair-trial [BATCH]               public repair, preview only without batch
   repair-preview ID HEAD             inspect one optional public repair request
-  repair-send ID HEAD APPROVAL         approve one public request via private pipe
+  repair-send ID HEAD APPROVAL       approve one public request via private pipe
   investigate FILE.go [MORE.go ...]  offline investigation, question on stdin
   act ID HEAD TOOL                   rehearse one tool with JSON on stdin
   trial [BATCH]                      public investigation, preview only without batch
   preview ID HEAD                    show the exact next public request
-  send ID HEAD APPROVAL                approve one DeepSeek API call for that trial
+  send ID HEAD APPROVAL              approve one DeepSeek API call for that trial
   reply ID HEAD                      answer a question via stdin
   discard ID HEAD                    clear pause or abandon a pending request
   inspect FILE.go                    check syntax without creating history
@@ -94,6 +95,13 @@ func cli(ctx context.Context, args []string) error {
 	}
 	action := args[0]
 	args = args[1:]
+	if action == "rehearse" && len(args) == 1 {
+		result, err := rehearse(ctx, args[0], historicalStep(), []byte(mockResponse))
+		if err != nil {
+			return err
+		}
+		return emit(result)
+	}
 	if action == "__check" && len(args) == 1 {
 		return worker(args[0])
 	}

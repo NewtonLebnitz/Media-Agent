@@ -4,7 +4,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"io"
 	"os"
 	"strings"
@@ -23,7 +22,7 @@ func (s *store) currentStudy(id, head string) (state, error) {
 	return v, nil
 }
 
-func packet(s *store, v state, p analyst) ([]byte, error) {
+func packet(s *store, v state, p liveProvider) ([]byte, error) {
 	i := v.Research
 	if i == nil || !i.allowedTrial() || v.Paused || v.Cancelled || v.Phase != "investigating" || i.Pending != "" || i.Calls >= i.limit() || v.Seq >= maxEvents-8 {
 		return nil, stale
@@ -53,7 +52,7 @@ func preview(s *store, id, head string) error {
 
 // Both local rehearsals and network decisions pass the same transition and tool checks.
 // Local actions cannot be injected into a public trial, even with the current head.
-func researchTurn(ctx context.Context, s *store, id, head string, local *readAction, p analyst, approval string) error {
+func researchTurn(ctx context.Context, s *store, id, head string, local *readAction, p liveProvider, approval string) error {
 	unlock, e := s.acquire()
 	if e != nil {
 		return e
@@ -74,11 +73,7 @@ func researchTurn(ctx context.Context, s *store, id, head string, local *readAct
 	var result decision
 	started := time.Now()
 	if i.PublicTrial {
-		adapter, ok := p.(deepSeek)
-		if !ok {
-			return errProvider
-		}
-		v, result, e = modelTurn(ctx, s, v, adapter, approval)
+		v, result, e = modelTurn(ctx, s, v, p, approval)
 		if e != nil {
 			return e
 		}
@@ -101,14 +96,7 @@ func researchTurn(ctx context.Context, s *store, id, head string, local *readAct
 		return e
 	}
 	f := finding{Action: result.Action, Usage: result.Usage, Millis: int(time.Since(started).Milliseconds())}
-	a := f.Action
-	if a.valid() && a.Name == "read_file" && a.File <= len(files) {
-		f.LastLine = min(len(linesOf(files[a.File-1])), a.Start+a.Count-1)
-	}
-	if !v.Research.accept(f) {
-		return errAction
-	}
-	if _, e = perform(files, a); e != nil {
+	if _, e = v.Research.evaluate(files, &f); e != nil {
 		return e
 	}
 	if _, e = v.Research.snapshot(s.root); e != nil {
@@ -189,15 +177,11 @@ func researchCLI(ctx context.Context, s *store, cmd string, args []string) error
 		}
 		e = researchTurn(ctx, s, id, head, &a, nil, "")
 	case "send":
-		stat, err := os.Stdin.Stat()
-		if err != nil || stat.Mode()&os.ModeNamedPipe == 0 {
-			return errors.New("send requires a private credential pipe")
+		p, err := privateProvider()
+		if err != nil {
+			return err
 		}
-		key, err := readPrompt(258)
-		if err != nil || !keyOK(key) {
-			return errors.New("missing or invalid process credential")
-		}
-		e = researchTurn(ctx, s, id, head, nil, deepSeek{key: key}, args[2])
+		e = researchTurn(ctx, s, id, head, nil, p, args[2])
 	default:
 		return invalid
 	}

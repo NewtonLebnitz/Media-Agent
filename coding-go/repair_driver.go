@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
 	"time"
 )
 
@@ -110,7 +109,7 @@ func activeRepair(s *store, id, head string) (state, error) {
 type repairMode struct {
 	automatic            bool
 	expression, approval string
-	remote               *deepSeek
+	remote               liveProvider
 }
 
 // Reserve before dispatch. A dropped or malformed response leaves an
@@ -136,7 +135,7 @@ func repairTurn(ctx context.Context, s *store, v state, mode repairMode) (state,
 	var a attempt
 	if r.Public {
 		var d decision
-		v, d, e = modelTurn(ctx, s, v, *mode.remote, mode.approval)
+		v, d, e = modelTurn(ctx, s, v, mode.remote, mode.approval)
 		if e != nil {
 			return v, nil, e
 		}
@@ -248,15 +247,11 @@ func repairCLI(ctx context.Context, s *store, cmd string, args []string) error {
 		}
 		return previewCall(s, v, body, 2-len(v.Repair.Attempts))
 	case "repair-send":
-		stat, err := os.Stdin.Stat()
-		if err != nil || stat.Mode()&os.ModeNamedPipe == 0 {
-			return errors.New("use a private credential pipe")
+		p, err := privateProvider()
+		if err != nil {
+			return err
 		}
-		key, e := readPrompt(258)
-		if e != nil || !keyOK(key) {
-			return errProvider
-		}
-		mode.remote = &deepSeek{key: key}
+		mode.remote = p
 		mode.approval = args[2]
 	case "approve", "submit":
 		expr, e := readPrompt(258)

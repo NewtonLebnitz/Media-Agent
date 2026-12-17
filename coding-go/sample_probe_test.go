@@ -15,6 +15,28 @@ import (
 
 type probeTransport func(*http.Request) (*http.Response, error)
 
+func TestStandaloneScope(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for _, args := range [][]string{nil, {"--approve-public-sample"}, {"--continue-public-sample"}, {"--finish-public-sample", digest(nil)}, {"--standalone-batch", "--preview"}, {"--standalone-batch", "--finish-public-sample", "bad"}} {
+		if _, e := probeArgs(args); e == nil {
+			t.Fatal("unexpected standalone authorization")
+		}
+	}
+	a := []string{"--standalone-batch", "--approve-public-sample"}
+	if _, e := probeArgs(a); e != nil {
+		t.Fatal(e)
+	}
+	if e := os.MkdirAll(".runtime/media-code-v1", 0700); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := probeArgs(a); e == nil {
+		t.Fatal("accepted managed workspace")
+	}
+	if _, e := probeArgs([]string{"--preview"}); e != nil {
+		t.Fatal(e)
+	}
+}
+
 func (fn probeTransport) RoundTrip(r *http.Request) (*http.Response, error) { return fn(r) }
 
 func TestPublicProbe(t *testing.T) {

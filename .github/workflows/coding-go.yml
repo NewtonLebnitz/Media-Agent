@@ -44,7 +44,7 @@ jobs:
           test ! -s "$RUNNER_TEMP/format"
           go vet ./...
       - name: Check a shared allowance and the original public request first
-        run: go test -count=1 -v -timeout=30s -run '^TestGateway(Gate|HistoricalRequest)$' .
+        run: go test -count=1 -v -timeout=30s -run '^TestGateway(Gate|HistoricalRequest|Offline)$' .
       - name: Check two task types sharing the last slot
         run: go test -count=1 -v -timeout=30s -run '^TestGateway(SharedLimit|Race|Atomicity)$' .
       - name: Check one repair, one wrong answer and cancellation first
@@ -55,7 +55,7 @@ jobs:
         run: go test -count=1 -v -timeout=30s -run '^TestReadOnlySurface$' .
       - name: Test the isolated public sample without credentials
         run: |
-          files="sample_probe.go research_core.go research_tools.go deepseek.go"
+          files="sample_probe.go research_core.go research_tools.go deepseek.go budget.go"
           go test -modfile=probe.mod -mod=readonly -count=1 -v $files sample_probe_test.go
           CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -modfile=probe.mod -mod=readonly -trimpath -ldflags="-s -w" -o "$RUNNER_TEMP/public-probe.exe" $files
           go mod verify -modfile=probe.mod

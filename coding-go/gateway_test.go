@@ -195,3 +195,29 @@ func TestGatewayAccounting(t *testing.T) {
 		})
 	}
 }
+
+func TestGatewayLateReceipt(t *testing.T) {
+	s := env(t)
+	id := testBudget(t, s)
+	i, r := pair(t, s, id)
+	body, e := packet(s, i, deepSeek{})
+	must(t, e)
+	_, c, e := s.reserveModel(i, body)
+	must(t, e)
+	b := current(t, s, id)
+	_, e = s.append(id, b.Head, event{Kind: "batch-close", Budget: &budgetEvent{}})
+	must(t, e)
+	peer, e := openStore(s.root, true)
+	must(t, e)
+	defer peer.close()
+	onDisk := current(t, peer, id).Budget
+	expect(t, onDisk.Closed && onDisk.Unknown == 1 && onDisk.Left().OutputTokens == 3*maxOutput)
+	u := receipt{digest([]byte("late")), 112, 34}
+	must(t, peer.settle(id, c.Request, u))
+	expect(t, s.settle(id, c.Request, u) != nil)
+	other, e := repairPacket(r)
+	must(t, e)
+	_, _, e = s.reserveModel(r, other)
+	after := current(t, s, id).Budget
+	expect(t, e != nil && after.Closed && after.Unknown == 0 && after.KnownOutput == 34 && len(after.Requests) == 1)
+}

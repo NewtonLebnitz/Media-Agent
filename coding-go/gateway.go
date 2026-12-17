@@ -5,8 +5,30 @@ package main
 import (
 	"context"
 	"errors"
+	"os"
 	"time"
 )
+
+// Business rules and parser selection belong to the host. The provider
+// only formats a request and exchanges one bounded response.
+type liveProvider interface {
+	prepare(inquiry) ([]byte, error)
+	ready() bool
+	exchangeWith(context.Context, []byte, func([]byte, bool) (decision, error)) (decision, error)
+}
+
+func (p deepSeek) ready() bool { return keyOK(p.key) }
+func privateProvider() (liveProvider, error) {
+	stat, e := os.Stdin.Stat()
+	if e != nil || stat.Mode()&os.ModeNamedPipe == 0 {
+		return nil, errors.New("send requires a private credential pipe")
+	}
+	key, e := readPrompt(258)
+	if e != nil || !keyOK(key) {
+		return nil, errors.New("missing or invalid process credential")
+	}
+	return deepSeek{key: key}, nil
+}
 
 // A digest for the whole grant, separate from the portable request-body hash.
 // Identical prompts in another task or batch require their own approval.
@@ -38,8 +60,8 @@ func previewCall(s *store, v state, body []byte, taskLeft int) error {
 
 // The adapter does not receive a file handle, ledger, approval or task ID.
 // Only this host path may spend a workspace request.
-func modelTurn(ctx context.Context, s *store, v state, p deepSeek, approval string) (state, decision, error) {
-	if !keyOK(p.key) || v.BatchID == "" {
+func modelTurn(ctx context.Context, s *store, v state, p liveProvider, approval string) (state, decision, error) {
+	if p == nil || !p.ready() || v.BatchID == "" {
 		return v, decision{}, errBudget
 	}
 	var body []byte
