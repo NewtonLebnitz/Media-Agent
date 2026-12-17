@@ -1,5 +1,9 @@
 # Private workspaces, settings and local tools
 /.runtime/
+/coding-go/.runtime/
+/coding-go/coding
+/coding-go/media-code
+/coding-go/*.test
 /projects/
 /workspace/
 /memory/

@@ -8,7 +8,7 @@ Today, Codex handles the conversation and calls local tools to edit media. You c
 | --- | --- | --- |
 | A stronger creative partner | Discuss the brief, check evidence and review samples | Reason about the entire piece and track how a new decision changes it |
 | Version control for media | Branch, compare and restore whole versions | Reuse individual changes from different drafts, spot conflicts and undo selected edits |
-| Our own agent infrastructure | Use Codex or call the CLI directly | Run an independent agent with model APIs or optional on-device models |
+| Our own agent infrastructure | Review a literal code change in the [offline Go runtime](coding-go/README.md) | Run an independent agent with model APIs or optional on-device models |
 | A benchmark for video editing agents | Run [software tests](tests/README.md) for individual tools and workflows | Measure how well an agent works with a creator across several rounds of editing |
 | [Skydive](#5-skydive) | Preview media in a local browser | Let the agent operate desktop apps with very little delay between seeing a change and taking the next action |
 
@@ -64,6 +64,10 @@ A branch already lets you try another direction without losing the first. Next, 
 ## 3. Build our own agent infrastructure
 
 Codex currently handles conversation, reasoning and tool calls. Media Agent supplies the editing tools, project records and checks.
+
+The [Go runtime](coding-go/README.md) can inspect a Go file, propose an exact replacement you specify, wait for approval and check a separate candidate. Two scripted timing examples include behavior checks. For other files it checks syntax only. You can pause, cancel and inspect the history after an interruption.
+
+Next we want to try a model API on unfamiliar code in a controlled workspace. First we need a clear way to review what leaves the machine, limit calls and costs, and run independent tests safely. Later we want to apply these controls to creative work, including edits where the right response is to ask the creator a question.
 
 We plan to keep the Codex workflow and add an independent agent that can understand a task, choose tools, check results and pause to discuss a decision. The first priority is the software that coordinates this work.
 
