@@ -147,9 +147,12 @@ func (p exact) Propose(ctx context.Context, r Request) (Proposal, error) {
 	return Proposal{r.Project, r.Run, r.Hash, p.old, p.new}, ctx.Err()
 }
 func prepare(ctx context.Context, root *os.Root, project, file, kind string, provider Provider) (Plan, error) {
+	return prepareFor(ctx, root, project, nonce(), file, kind, provider)
+}
+func prepareFor(ctx context.Context, root *os.Root, project, id, file, kind string, provider Provider) (Plan, error) {
 	var p Plan
 	p.Project = project
-	p.Run = nonce()
+	p.Run = id
 	p.File = file
 	p.Check = kind
 	src, err := source(root, p)

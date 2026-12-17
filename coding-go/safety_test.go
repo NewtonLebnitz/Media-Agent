@@ -128,7 +128,18 @@ func TestUserSource(t *testing.T) {
 				alias := strings.TrimSuffix(dest, ".go") + ".GO"
 				must(t, s.root.WriteFile(alias, []byte("human"), 0600))
 				if _, e = s.root.Stat(dest); errors.Is(e, os.ErrNotExist) {
-					t.Skip("case-sensitive volume")
+					// On a case-sensitive filesystem both names must survive.
+					must(t, run.run(bg, v.ID, v.Head, false))
+					for path, want := range map[string]string{
+						name:  original,
+						alias: "human",
+						dest:  strings.Replace(original, "11", "12", 1),
+					} {
+						got, err := s.root.ReadFile(path)
+						must(t, err)
+						expect(t, string(got) == want)
+					}
+					return
 				}
 			case "after-test":
 				run.hook = func(p string) {

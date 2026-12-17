@@ -1,10 +1,10 @@
-# Coding Agent 0.1.0
+# Coding Agent 0.2.0-alpha.1
 
 This is an early Go runtime for reviewing one code change at a time. It runs on Linux, including WSL. It is separate from the Windows media tools.
 
 You choose an existing Go file and give the exact text to replace. The program checks the input and shows a proposal. You decide whether to create a separate candidate. You can inspect the evidence later, including after an interruption.
 
-**There is no model in this version.** The two demos know their answers. For an ordinary file, you supply the edit. The program cannot discover a bug on its own, run your repository's tests, apply changes to the original or send anything to a model.
+**There is no model in this version.** A scripted provider can walk through three known timing problems. You can also supply your own literal edit. This alpha cannot infer an arbitrary fix, run repository commands, change the original or contact a model.
 
 ## Build
 
@@ -30,9 +30,53 @@ sh build-mounted.sh
 cli="$PWD/.runtime/build/media-code"
 ```
 
+## Try the offline task loop
+
+Start from the `coding-go` directory after building the CLI. Use a fresh, trusted directory. The example has one file. You can explicitly select up to eight files.
+
+```sh
+mkdir .runtime/lesson
+cd .runtime/lesson
+printf '%s\n' 'package sample' 'func Frame(ms int) int { return ms / 1000 * 25 }' > frame.go
+"$cli" init
+"$cli" start frame-index frame.go
+```
+
+`start` registers a task and input hashes before any provider call. Copy the ID once. **Use the newest head from the same task after each transition.** Replace each uppercase placeholder with the actual value. If you lose track, use `list` and `status TASK_ID`.
+
+```sh
+"$cli" run TASK_ID START_HEAD
+"$cli" answer TASK_ID QUESTION_HEAD 1
+"$cli" run TASK_ID ANSWER_HEAD
+"$cli" review TASK_ID
+"$cli" apply TASK_ID REVIEWED_HEAD
+"$cli" status TASK_ID
+```
+
+1. The first run lists the approved inputs and locates a known expression in each Go syntax tree. `Task.Loop.Lines` follows the input order. A positive line is selectable. Zero means no matching expression. Minus one means the literal replacement is ambiguous. If there is no selectable input the loop stops.
+2. Pick a one-based input number or use `explain` to end with analysis only. A choice allows the host to prepare a suggestion. It gives no permission to create a file.
+3. Run again to recheck the selected expression and propose a replacement. `review` reveals the old and new text locally. `apply` is the only command that can create a candidate.
+
+The provider sees task identifiers, the goal, phase, matching line numbers and selected input number. It has no file handles, filenames, raw code or shell access. Replies must contain exactly one valid action for the recorded request. Only the host accesses files. A changed input invalidates the task even if a different file was selected.
+
+| Goal | Exact expression | Suggested replacement |
+| --- | --- | --- |
+| `frame-index` | `ms / 1000 * 25` | `ms * 25 / 1000` |
+| `clip-boundary` | `t <= end` | `t < end` |
+| `overlap` | `a <= d && c <= b` | `a < d && c < b` |
+
+Matching an expression cannot establish that the change is right for your code. Check units, bounds, overflow and interval conventions. The loop only checks Go syntax on your candidate.
+
+### Control and recovery
+
+- `pause TASK_ID` and `cancel TASK_ID` acknowledge the control even if a separate file conflict exists. Read `Control`, `Conflict`, `Outcome` and `BehaviorVerified` together. A committed stop request cannot undo an in-flight filesystem call.
+- If a run stops with a pending request, inspect the input and stop the active executor. `resolve TASK_ID HEAD` discards that outstanding turn or clears a loop pause. A separate `run` or `answer` is still required. There is no automatic retry or budget refund. After a plan exists, use the candidate recovery commands below.
+- Each task can reserve 12 provider calls and 30 tool units. Searching costs one unit per input. Other actions cost one unit each. The state machine advances after every successful response. On a failed response it stops immediately. Each turn has a cooperative 20-second timeout. The CLI has a 30-second timeout per invocation.
+- A new `init` creates a version 2 ledger. The new CLI still reads version 1 tasks and supports their original operations. Create a separate workspace for new loops. No automatic migration occurs. Use a single CLI version per workspace.
+
 ## Try a timing fix
 
-In the same shell, create a fresh workspace. This keeps the demo separate from your checkout's media records.
+Return to the `coding-go` directory in the same shell and create a fresh workspace.
 
 ```sh
 mkdir .runtime/example
@@ -101,7 +145,8 @@ A successful observation describes the files at check time. It cannot establish 
 
 - [Proposal and checks](plans.go) bind the provider's one reply to the project, task and source hash. The provider supplies text. The host controls paths and actions.
 - [Execution](runtime.go) uses one executor lock per workspace. No write transaction spans a verifier call. A controller can pause or cancel while checks are running.
-- [History](store.go) uses SQLite, short transactions, a per-task hash chain and explicit state transitions. Each task allows up to eight grants and 64 events. [CLI](main.go) requests cancellation after 30 seconds. A check has a five-second timeout.
+- [History](store.go) uses SQLite, short transactions, a per-task hash chain and explicit state transitions. Version 2 allows up to eight grants and 192 events per task. New grants reserve space for receipts. [CLI](main.go) requests cancellation after 30 seconds. A check has a five-second timeout.
+- [Loop](loop.go) owns input selection, transitions and the bounded search. [Driver](driver.go) reserves requests, checks replies and dispatches tools. [Loop tests](loop_test.go), [fault tests](failure_test.go) and [limit tests](limits_test.go) cover late replies, interruptions, read-only tasks and resource limits.
 - [Process tests](runtime_test.go) stop child processes at 15 points, including mid-write and before database commits. [Safety tests](safety_test.go) cover stale proposals, corrupt history, altered files, denied operations and failed checks.
 
 Use one Linux environment per workspace. Keep `.runtime/` private. Do not open the database from both Windows and WSL, move a live workspace or use an untrusted directory. The program has no OS sandbox. File checks cannot defend against a hostile process replacing paths or rewriting history. The tests cover process exits and injected errors. They do not simulate physical power loss.

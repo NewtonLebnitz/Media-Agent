@@ -6,7 +6,7 @@
 
 **v2.1.7** runs on Windows. Codex handles the conversation. Local tools edit your files. You can also run the media commands directly from PowerShell.
 
-**For developers** · [Coding Agent 0.1.0](coding-go/README.md) is a separate Go experiment for Linux and WSL. Review one proposed code change, save a candidate and inspect the checks. It works offline without a model. You can use all media features without installing Go.
+**For developers** · [Coding Agent 0.2.0-alpha.1](coding-go/README.md) is a separate Go experiment for Linux and WSL. Try a scripted task that finds a timing expression, asks you to choose a target and waits for approval before creating a candidate. It runs offline without a model. Go is optional for media editing.
 
 ## What a conversation looks like
 
