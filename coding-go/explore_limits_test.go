@@ -165,4 +165,6 @@ func TestTraceControlDependency(t *testing.T) {
 	second := []byte("package app\nfunc allowed()bool{ return ok() && balance.left >= minReserve }\n")
 	names = nearbyCalls(second, 1, 2, 2)
 	expect(t, len(names) == 1 && names[0] == "minReserve")
+	direct := []byte("package app\nfunc allowed()bool{ return ok() && balance.left >= 42 }\n")
+	expect(t, len(nearbyCalls(direct, 1, 2, 2)) == 0)
 }

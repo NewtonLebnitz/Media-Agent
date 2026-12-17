@@ -42,6 +42,10 @@ In this example, the two tasks have **two calls in total**. Each reservation spe
 
 A preview shows the exact body, endpoint, model and remaining limits. `CallsRemaining` is a ceiling. The next request must still fit all three limits. Recheck the batch before sending if other tasks are active.
 
+An attached preview now includes `Admission`. Check all reasons, the required amounts, available amounts and shortfalls. For example, one remaining call with 469 output tokens still falls 43 short of the required 512. Sending checks the current batch again in the reservation transaction.
+
+Task status can show both `Metering` and `Action` for the same request. A known token count can accompany an unusable or discarded answer. An unconfirmed request retains its reservation. Legacy task counters describe the task's own history. Use the matching batch to inspect consumption. An inconsistent link blocks further sends for that task.
+
 ## Approve a request only when you intend to pay for it
 
 The preview includes `SHA256` for checking the body. An eligible preview also has `Approval`, which binds that body to its endpoint, model, task, current task head and batch. This value protects against selecting the wrong request. Anyone with access to the workspace can compute it. It is neither a secret nor proof of a person's identity.

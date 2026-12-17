@@ -145,6 +145,7 @@ func nearbyCalls(b []byte, first, last, focus int) []string {
 	})
 	var choices []candidate
 	var limits []string
+	literalBound := false
 	ast.Inspect(target, func(n ast.Node) bool {
 		// A field compared with a named threshold can point directly at
 		// a declaration, even when the line has no function calls.
@@ -152,6 +153,9 @@ func nearbyCalls(b []byte, first, last, focus int) []string {
 			switch expr.Op {
 			case token.GEQ, token.GTR, token.LSS, token.LEQ:
 				_, field := expr.X.(*ast.SelectorExpr)
+				if value, ok := expr.Y.(*ast.BasicLit); field && ok && (value.Kind == token.INT || value.Kind == token.FLOAT) {
+					literalBound = true
+				}
 				id, simple := expr.Y.(*ast.Ident)
 				if field && simple && len(id.Name) > 1 && len(id.Name) <= 64 && len(limits) < 4 {
 					limits = append(limits, id.Name)
@@ -186,7 +190,9 @@ func nearbyCalls(b []byte, first, last, focus int) []string {
 		}
 		return true
 	})
-	if len(limits) > 0 {
+	// A directly visible numeric threshold needs no declaration search.
+	// Keep the surrounding check as evidence instead of tracing helpers.
+	if len(limits) > 0 || literalBound {
 		return limits
 	}
 	sort.SliceStable(choices, func(i, j int) bool { return choices[i].distance < choices[j].distance })
