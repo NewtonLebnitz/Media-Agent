@@ -18,12 +18,12 @@ type liveProvider interface {
 }
 
 func (p deepSeek) ready() bool { return keyOK(p.key) }
-func privateProvider() (liveProvider, error) {
+func privateProvider(ctx context.Context) (liveProvider, error) {
 	stat, e := os.Stdin.Stat()
 	if e != nil || stat.Mode()&os.ModeNamedPipe == 0 {
 		return nil, errors.New("send requires a private credential pipe")
 	}
-	key, e := readPrompt(258)
+	key, e := readPrompt(ctx, 258)
 	if e != nil || !keyOK(key) {
 		return nil, errors.New("missing or invalid process credential")
 	}
@@ -41,18 +41,21 @@ func approvalFor(v state, body []byte) string {
 func previewCall(s *store, v state, body []byte, taskLeft int) error {
 	out := map[string]any{"Endpoint": endpoint, "Model": flash, "Bytes": len(body), "SHA256": digest(body), "Body": string(body), "TaskCallsRemaining": taskLeft, "MaxOutputTokens": maxOutput, "Batch": v.BatchID, "Mode": "preview-only", "CallsRemaining": 0}
 	if v.BatchID != "" {
-		b, err := s.get(v.BatchID)
-		if err != nil || b.Budget == nil {
-			return errBudget
+		_, b, err := s.accounting(v)
+		if err != nil {
+			return err
 		}
-		left := b.Budget.Left()
+		left := b.Left()
 		out["Remaining"] = left
 		out["Mode"] = "public"
-		if b.Budget.permits(len(body)) {
+		check := b.check(len(body))
+		out["Admission"] = check
+		if len(check.Reasons) == 0 {
 			out["Approval"] = approvalFor(v, body)
 			out["CallsRemaining"] = min(taskLeft, left.Calls)
 		} else {
 			out["Blocked"] = "batch closed or insufficient"
+			out["Next"] = "Review Admission and the current batch. No request sent."
 		}
 	}
 	return emit(out)

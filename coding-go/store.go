@@ -191,7 +191,8 @@ func database(root *os.Root, mode string) (*sql.DB, error) {
 	}
 	return db, nil
 }
-func initialize(root *os.Root) error {
+func initialize(root *os.Root) error { return initializeVersion(root, schema) }
+func initializeVersion(root *os.Root, version int) error {
 	if err := root.Mkdir(".runtime", 0700); err != nil && !errors.Is(err, os.ErrExist) {
 		return err
 	}
@@ -233,12 +234,15 @@ func initialize(root *os.Root) error {
 	if err != nil {
 		return err
 	}
-	if _, err = tx.Exec("INSERT INTO meta VALUES(?,?,?)", schema, nonce(), path); err != nil {
+	if _, err = tx.Exec("INSERT INTO meta VALUES(?,?,?)", version, nonce(), path); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 func openStore(root *os.Root, writable bool) (*store, error) {
+	return openVersion(root, writable, false)
+}
+func openVersion(root *os.Root, writable, explore bool) (*store, error) {
 	if err := safePath(root, dbName, false); err != nil {
 		return nil, err
 	}
@@ -267,7 +271,7 @@ func openStore(root *os.Root, writable bool) (*store, error) {
 	var project, path, journal string
 	var count, version int
 	current, pathErr := filepath.Abs(root.Name())
-	if pathErr != nil || db.QueryRow("SELECT count(*),version,project,root FROM meta").Scan(&count, &version, &project, &path) != nil || count != 1 || (version != 1 && version != schema) ||
+	if pathErr != nil || db.QueryRow("SELECT count(*),version,project,root FROM meta").Scan(&count, &version, &project, &path) != nil || count != 1 || ((explore && version != exploreSchema) || (!explore && version != 1 && version != schema)) ||
 		!hexID(project, 32) || current != path || db.QueryRow("PRAGMA journal_mode").Scan(&journal) != nil || journal != "delete" {
 		db.Close()
 		return nil, errors.New("wrong project, schema, journal or incomplete initialization")

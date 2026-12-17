@@ -32,10 +32,35 @@ var errBudget = errors.New("batch missing, closed or insufficient; no request se
 func (b allowance) Left() limits {
 	return limits{b.Limit.Calls - len(b.Requests), b.Limit.BodyBytes - b.BodyBytes, b.Limit.OutputTokens - b.KnownOutput - b.Unknown*maxOutput}
 }
-func (b allowance) permits(n int) bool {
-	left := b.Left()
-	return b.Limit.valid() && !b.Closed && n > 0 && n <= maxBody && left.Calls >= 1 && left.BodyBytes >= n && left.OutputTokens >= maxOutput
+
+type allowanceCheck struct {
+	Reasons                        []string
+	Required, Available, Shortfall limits
 }
+
+func (b allowance) check(n int) allowanceCheck {
+	a := allowanceCheck{Required: limits{1, n, maxOutput}, Available: b.Left()}
+	if !b.Limit.valid() {
+		a.Reasons = append(a.Reasons, "invalid-batch")
+	}
+	if b.Closed {
+		a.Reasons = append(a.Reasons, "batch-closed")
+	}
+	if n <= 0 || n > maxBody {
+		a.Reasons = append(a.Reasons, "request-size")
+	}
+	short := func(reason string, need, have int) int {
+		if have >= need {
+			return 0
+		}
+		a.Reasons = append(a.Reasons, reason)
+		return need - have
+	}
+	a.Shortfall = limits{short("calls", 1, a.Available.Calls), short("body-bytes", n, a.Available.BodyBytes), short("output-tokens", maxOutput, a.Available.OutputTokens)}
+	return a
+}
+
+func (b allowance) permits(n int) bool { return len(b.check(n).Reasons) == 0 }
 func (b *allowance) hold(c charge) error {
 	if !b.permits(c.Bytes) {
 		return errBudget

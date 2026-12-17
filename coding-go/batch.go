@@ -4,6 +4,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"strconv"
 )
 
@@ -144,6 +145,16 @@ func (s *store) reserveModel(v state, body []byte) (state, charge, error) {
 	b, err := s.replay(tx, v.BatchID)
 	if err != nil || b.Budget == nil {
 		return state{}, charge{}, errBudget
+	}
+	now, err := s.replay(tx, v.ID)
+	if err != nil || now.Head != v.Head {
+		return state{}, charge{}, stale
+	}
+	if _, err = matchRequests(tx, now, b); err != nil {
+		return state{}, charge{}, err
+	}
+	if check := b.Budget.check(len(body)); len(check.Reasons) > 0 {
+		return state{}, charge{}, fmt.Errorf("%w. Limits %v, required %+v, available %+v, shortfall %+v", errBudget, check.Reasons, check.Required, check.Available, check.Shortfall)
 	}
 	c := charge{Task: v.ID, Request: nonce(), BodyHash: digest(body), Bytes: len(body)}
 	var e event

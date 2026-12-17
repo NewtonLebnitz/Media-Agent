@@ -69,7 +69,7 @@ The [Go runtime](coding-go/README.md) can walk through scripted timing exercises
 
 The [public investigation](coding-go/INVESTIGATE.md) lets a model choose read-only tools for two fixed Go files. A separate opt-in trial asks for a repair to the built-in subtitle example. We want to evaluate real model suggestions on unfamiliar tasks and measure how often the agent accepts a bad fix or rejects a useful one. Later we want to apply these controls to creative work, including edits where the right response is to ask the creator a question.
 
-Both trials can use a [shared request budget](coding-go/BUDGET.md). The next step is to let the agent explore a selected repository, find relevant files and explain how they relate. After that we plan to verify changes across files and improve context management for longer tasks.
+Both trials can use a [shared request budget](coding-go/BUDGET.md). The [offline explorer](coding-go/EXPLORE.md) follows a literal across a selected Go directory and returns candidate declarations with source references. We plan to test independent model decisions on a small public example, verify changes across files and improve context management for longer tasks.
 
 We plan to keep the Codex workflow and add an independent agent that can understand a task, choose tools, check results and pause to discuss a decision. The first priority is the software that coordinates this work.
 

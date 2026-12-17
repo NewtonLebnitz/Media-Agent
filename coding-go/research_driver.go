@@ -4,9 +4,9 @@ package main
 
 import (
 	"context"
-	"io"
 	"os"
 	"strings"
+	"syscall"
 	"time"
 	"unicode/utf8"
 )
@@ -85,10 +85,35 @@ func researchTurn(ctx context.Context, s *store, id, head string, local *readAct
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		v, e = s.append(id, head, event{Kind: "reserve", Research: &investigationEvent{Request: nonce(), Hash: digest([]byte("offline"))}})
-		if e != nil {
+		// A local rejection has no remote side effect. Prepare both events
+		// without touching the chain, then commit them together.
+		if i.Tools+i.cost(*local) > toolLimit || i.Calls >= i.limit() || v.Seq >= maxEvents-8 {
+			return errAction
+		}
+		f := finding{Action: *local}
+		if _, e = i.evaluate(files, &f); e != nil {
 			return e
 		}
+		if _, e = i.snapshot(s.root); e != nil {
+			return e
+		}
+		if e = ctx.Err(); e != nil {
+			return e
+		}
+		tx, err := s.db.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		request := nonce()
+		reserved, err := s.appendTx(tx, id, head, event{Kind: "reserve", Research: &investigationEvent{Request: request, Hash: digest([]byte("offline"))}})
+		if err != nil {
+			return err
+		}
+		if _, err = s.appendTx(tx, id, reserved.Head, event{Kind: "observation", Research: &investigationEvent{Request: request, Finding: &f}}); err != nil {
+			return err
+		}
+		return tx.Commit()
 	}
 	req := v.Research.Pending
 	r := newRunner(s)
@@ -109,12 +134,48 @@ func researchTurn(ctx context.Context, s *store, id, head string, local *readAct
 	return e
 }
 
-func readPrompt(n int) (string, error) {
-	b, e := io.ReadAll(io.LimitReader(os.Stdin, int64(n)+1))
-	if e != nil || len(b) > n || !utf8.Valid(b) {
+// The CLI owns stdin. Poll for data or EOF so a stalled pipe cannot
+// outlive the command deadline or leave a goroutine reading a later reply.
+func readPrompt(ctx context.Context, n int) (string, error) {
+	fd := int(os.Stdin.Fd())
+	const width = 32 << (^uint(0) >> 63)
+	if fd < 0 || fd >= len(syscall.FdSet{}.Bits)*width {
 		return "", errAction
 	}
-	return strings.TrimSpace(string(b)), nil
+	buf := make([]byte, n+1)
+	used := 0
+	for used <= n {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		var set syscall.FdSet
+		set.Bits[fd/width] |= 1 << uint(fd%width)
+		ready, e := syscall.Select(fd+1, &set, nil, nil, &syscall.Timeval{Usec: 50000})
+		if e == syscall.EINTR {
+			continue
+		}
+		if e != nil {
+			return "", errAction
+		}
+		if ready == 0 {
+			continue
+		}
+		k, e := syscall.Read(fd, buf[used:])
+		if e == syscall.EINTR || e == syscall.EAGAIN {
+			continue
+		}
+		if e != nil {
+			return "", errAction
+		}
+		if k == 0 {
+			if !utf8.Valid(buf[:used]) {
+				return "", errAction
+			}
+			return strings.TrimSpace(string(buf[:used])), ctx.Err()
+		}
+		used += k
+	}
+	return "", errAction
 }
 
 func researchCLI(ctx context.Context, s *store, cmd string, args []string) error {
@@ -123,7 +184,7 @@ func researchCLI(ctx context.Context, s *store, cmd string, args []string) error
 		goal := trialGoal
 		if cmd == "investigate" {
 			var e error
-			goal, e = readPrompt(1026)
+			goal, e = readPrompt(ctx, 1026)
 			if e != nil {
 				return e
 			}
@@ -145,6 +206,20 @@ func researchCLI(ctx context.Context, s *store, cmd string, args []string) error
 	var e error
 	switch cmd {
 	case "reply", "discard":
+		var reply string
+		if cmd == "reply" {
+			prior, err := s.currentStudy(id, head)
+			if err != nil {
+				return err
+			}
+			if prior.Paused || prior.Phase != "clarifying" {
+				return stale
+			}
+			reply, err = readPrompt(ctx, 514)
+			if err != nil {
+				return err
+			}
+		}
 		unlock, err := s.acquire()
 		if err != nil {
 			return err
@@ -159,15 +234,18 @@ func researchCLI(ctx context.Context, s *store, cmd string, args []string) error
 			if _, err = v.Research.snapshot(s.root); err != nil {
 				return err
 			}
-			data.Reply, err = readPrompt(514)
-			if err != nil {
+			if v.Phase != "clarifying" || v.Paused {
+				return stale
+			}
+			if err = ctx.Err(); err != nil {
 				return err
 			}
+			data.Reply = reply
 			cmd = "clarify"
 		}
 		_, e = s.append(id, head, event{Kind: cmd, Research: data})
 	case "act":
-		raw, err := readPrompt(4098)
+		raw, err := readPrompt(ctx, 4098)
 		if err != nil {
 			return err
 		}
@@ -177,7 +255,7 @@ func researchCLI(ctx context.Context, s *store, cmd string, args []string) error
 		}
 		e = researchTurn(ctx, s, id, head, &a, nil, "")
 	case "send":
-		p, err := privateProvider()
+		p, err := privateProvider(ctx)
 		if err != nil {
 			return err
 		}
