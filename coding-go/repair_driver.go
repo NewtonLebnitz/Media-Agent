@@ -292,5 +292,11 @@ func repairCLI(ctx context.Context, s *store, cmd string, args []string) error {
 		return e
 	}
 	redact(&o.Task)
-	return emit(repairOutput{o, draft})
+	if e = emit(repairOutput{o, draft}); e != nil {
+		return e
+	}
+	if v.Phase == "stopped" {
+		return errors.New("repair rejected; no candidate written")
+	}
+	return nil
 }

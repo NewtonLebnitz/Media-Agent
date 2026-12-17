@@ -38,14 +38,27 @@ func checkRepair(ctx context.Context, kind string, b []byte) (Evidence, error) {
 	return Evidence{Tool: kind, Digest: digest(b), Checks: []int{len(pub), len(extra)}}, nil
 }
 func (v Evidence) validRepair(kind, hash string, original bool) bool {
-	goal, seed, ok := repairKey(kind)
+	goal, _, ok := repairKey(kind)
 	if !ok || v.Tool != kind || v.Digest != hash {
 		return false
 	}
 	if original {
 		return len(v.Checks) == 1 && v.Checks[0] == 1
 	}
-	return len(v.Checks) == 2 && v.Checks[0] == len(publicCases(goal)) && v.Checks[1] == len(challenge(goal, seed))
+	return len(v.Checks) == 2 && v.Checks[0] == len(publicCases(goal)) && v.Checks[1] == challengeSize(goal)
+}
+
+// Replay runs inside a database transaction. Verify counts without rebuilding
+// thousands of inputs under that lock. The worker must return both counts.
+func challengeSize(goal string) int {
+	switch goal {
+	case clip:
+		return 15*5 + 96
+	case overlap:
+		return 15*15 + 96
+	default:
+		return 3002 + 5 + 96
+	}
 }
 
 type repairStart struct {
@@ -198,7 +211,7 @@ func (s *state) repairTransition(e event, project string) error {
 				s.Phase = "stopped"
 			}
 		case "accepted":
-			if !hexID(d.Seed, 32) || d.Checked != len(publicCases(r.Goal))+len(challenge(r.Goal, d.Seed)) {
+			if !hexID(d.Seed, 32) || d.Checked != len(publicCases(r.Goal))+challengeSize(r.Goal) {
 				return invalid
 			}
 			r.Seed = d.Seed

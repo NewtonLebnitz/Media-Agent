@@ -65,9 +65,9 @@ A branch already lets you try another direction without losing the first. Next, 
 
 Codex currently handles conversation, reasoning and tool calls. Media Agent supplies the editing tools, project records and checks.
 
-The [Go runtime](coding-go/README.md) can now walk through three scripted timing exercises across a small set of files you choose. It records each request before dispatch, pauses for a decision and checks the input again before saving a separate candidate. You can inspect interrupted requests and discard them without replaying a write. The two built-in demos have behavior checks. Your own files receive syntax checks only.
+The [Go runtime](coding-go/README.md) can walk through scripted timing exercises across files you choose. It records requests before dispatch and checks the input again before saving a separate candidate. The [repair command](coding-go/REPAIR.md) can also check four small timing functions, reject a wrong fix and allow one correction after a public test failure. Ordinary literal edits still receive syntax checks only.
 
-The [public trial](coding-go/INVESTIGATE.md) lets a model choose read-only tools for two fixed Go files. Next we want to evaluate it on unfamiliar public tasks, measure false positives and test suggested fixes independently. Later we want to apply these controls to creative work, including edits where the right response is to ask the creator a question.
+The [public investigation](coding-go/INVESTIGATE.md) lets a model choose read-only tools for two fixed Go files. A separate opt-in trial asks for a repair to the built-in subtitle example. We want to evaluate real model suggestions on unfamiliar tasks and measure how often the agent accepts a bad fix or rejects a useful one. Later we want to apply these controls to creative work, including edits where the right response is to ask the creator a question.
 
 We plan to keep the Codex workflow and add an independent agent that can understand a task, choose tools, check results and pause to discuss a decision. The first priority is the software that coordinates this work.
 

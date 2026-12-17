@@ -34,6 +34,72 @@ func absent(t *testing.T, s *store, v state) {
 	_, e := s.root.Lstat(output(v.ID))
 	expect(t, errors.Is(e, os.ErrNotExist))
 }
+
+func TestRepairRecovery(t *testing.T) {
+	for _, pt := range []string{"after-grant", "partial", "after-write", "after-sync", "after-check"} {
+		t.Run(pt, func(t *testing.T) {
+			s := env(t)
+			v, expr := repairReady(t, s)
+			r := newRunner(s)
+			r.hook = func(p string) {
+				if p == pt {
+					control(t, s, v, "pause")
+				}
+			}
+			expect(t, r.runWith(bg, v.ID, v.Head, false, expr) != nil)
+			paused := current(t, s, v.ID)
+			expect(t, paused.Paused && paused.Phase != "complete")
+			r = newRunner(s)
+			switch pt {
+			case "after-grant":
+				absent(t, s, v)
+				expect(t, r.run(bg, v.ID, "", true) != nil)
+				expect(t, r.runWith(bg, v.ID, v.Head, false, expr) != nil)
+				must(t, r.runWith(bg, v.ID, paused.Head, false, expr))
+			case "partial":
+				b, e := readFile(s.root, output(v.ID))
+				must(t, e)
+				expect(t, len(b) > 0 && digest(b) != paused.Plan.After)
+				expect(t, r.run(bg, v.ID, "", true) != nil)
+				again, e := readFile(s.root, output(v.ID))
+				must(t, e)
+				expect(t, bytes.Equal(b, again))
+				return
+			default:
+				must(t, r.run(bg, v.ID, "", true))
+			}
+			o, e := observe(s.root, current(t, s, v.ID))
+			must(t, e)
+			expect(t, o.BehaviorVerified)
+		})
+	}
+}
+
+func TestRepairEvidenceBinding(t *testing.T) {
+	s := env(t)
+	v, expr := repairReady(t, s)
+	p, e := v.Repair.approvedPlan(bg, s, v, expr)
+	must(t, e)
+	// An older generic plan or grant must never bypass the repair lifecycle.
+	_, e = s.append(v.ID, v.Head, event{Kind: "grant", Epoch: 1})
+	expect(t, e != nil)
+	p.Run = nonce()
+	_, e = s.append(p.Run, "", event{Kind: "plan", Plan: &p})
+	expect(t, e != nil)
+	for _, change := range []func(*Plan){
+		func(p *Plan) { p.Check = checkPrefix + "deadline/" + nonce() },
+		func(p *Plan) { p.Project = nonce() }, func(p *Plan) { p.New = "ms+0" },
+		func(p *Plan) { p.File = "unrelated.go" }, func(p *Plan) { p.After = digest(nil) },
+	} {
+		q := p
+		q.Run = v.ID
+		change(&q)
+		_, e = s.append(v.ID, v.Head, event{Kind: "grant", Epoch: 1, Plan: &q, Repair: &repairEvent{}})
+		expect(t, e != nil)
+	}
+	absent(t, s, v)
+	expect(t, current(t, s, v.ID).Head == v.Head)
+}
 func TestRepairWorkflow(t *testing.T) {
 	s := env(t)
 	v := newRepair(t, s)

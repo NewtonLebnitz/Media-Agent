@@ -493,6 +493,9 @@ func (r runner) runWith(ctx context.Context, id, head string, resume bool, expr 
 		return err
 	}
 	r.hook("partial")
+	if err = r.guard(ctx, v); err != nil {
+		return err
+	}
 	if _, err = f.Write(dst[half:]); err != nil {
 		return err
 	}

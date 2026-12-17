@@ -53,7 +53,7 @@ func TestRepairContracts(t *testing.T) {
 			for _, expr := range []string{tc.first, tc.other} {
 				v, e := judge(bg, tc.goal, []byte(tc.src), expr)
 				must(t, e)
-				expect(t, v.Status == "accepted" && v.Checked > 150)
+				expect(t, v.Status == "accepted" && v.Checked == len(publicCases(tc.goal))+challengeSize(tc.goal))
 				pos, e := parseTarget(tc.goal, []byte(tc.src))
 				must(t, e)
 				dst, _, e := replacement(tc.goal, []byte(tc.src), pos, expr)
