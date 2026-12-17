@@ -15,7 +15,14 @@ import (
 	"time"
 )
 
-const usage = `media-code 0.2.0-alpha.3.1 | Linux / WSL
+const usage = `media-code 0.2.0-alpha.4 | Linux / WSL
+  explore init                      create separate offline investigation state
+  explore start ROOT manual|trace   read a goal or literal on stdin
+  explore step ID HEAD TOKEN         read one JSON tool request on stdin
+  explore run ID HEAD               follow an offline literal trace
+  explore status|review ID           inspect metadata or verify excerpts
+  explore pause|resume|cancel ID HEAD
+  explore ask|answer|finish ID HEAD  read local text on stdin
   rehearse mock|replay               check one embedded action offline
   batch-open CALLS BYTES OUTPUT      open a shared public request budget
   batch ID                           inspect usage and unknown reservations
@@ -117,6 +124,9 @@ func cli(ctx context.Context, args []string) error {
 	}
 	action := args[0]
 	args = args[1:]
+	if action == "explore" {
+		return exploreCLI(ctx, args)
+	}
 	if action == "rehearse" && len(args) == 1 {
 		result, err := rehearse(ctx, args[0], historicalStep(), []byte(mockResponse))
 		if err != nil {
@@ -298,7 +308,11 @@ func btoi(b bool) int {
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	limit := 30 * time.Second
+	if len(os.Args) > 2 && os.Args[1] == "explore" && os.Args[2] == "run" {
+		limit = 60 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	if err := cli(ctx, os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, "Stopped:", err)
