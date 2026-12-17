@@ -20,7 +20,7 @@ import (
 const reviewFileLimit = 32
 const reviewByteLimit = 512 << 10
 
-var errScope = errors.New("review refused: check the commit, selected Go paths, size and sensitive material")
+var errReviewScope = errors.New("review refused: check the commit, selected Go paths, size and sensitive material")
 var safeGoName = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9_.-]*/){0,5}[A-Za-z0-9][A-Za-z0-9_.-]*\.go$`)
 var keyPattern = regexp.MustCompile(`(?i)(-----BEGIN [A-Z ]*PRIVATE KEY|sk-[a-z0-9_-]{15,}|gh[pousr]_[a-z0-9]{18,}|github_pat_[a-z0-9_]{16,}|AKIA[A-Z0-9]{16}|bearer[ \t]+[a-z0-9._-]{12,}|(password|api[_-]?key|secret|token)[ \t]*:?[=][ \t]*["'\x60][^"'\x60]{5,})`)
 
@@ -76,7 +76,7 @@ func gitReview(ctx context.Context, root string, input []byte, limit int, args .
 	c.Stdin = bytes.NewReader(input)
 	pipe, e := c.StdoutPipe()
 	if e != nil || c.Start() != nil {
-		return nil, errScope
+		return nil, errReviewScope
 	}
 	b, e := io.ReadAll(io.LimitReader(pipe, int64(limit)+1))
 	if e != nil || len(b) > limit {
@@ -84,7 +84,7 @@ func gitReview(ctx context.Context, root string, input []byte, limit int, args .
 		_ = c.Process.Kill()
 	}
 	if c.Wait() != nil || e != nil || len(b) > limit {
-		return nil, errScope
+		return nil, errReviewScope
 	}
 	return b, nil
 }
@@ -92,15 +92,15 @@ func gitReview(ctx context.Context, root string, input []byte, limit int, args .
 func snapshotReview(ctx context.Context, root, commit, goal string, minimum int, names []string) (reviewScope, error) {
 	var empty reviewScope
 	if !hexID(commit, 40) || !cleanReviewText(goal, 1024) || len(names) < minimum || len(names) > reviewFileLimit || minimum < 1 || minimum > 2 {
-		return empty, errScope
+		return empty, errReviewScope
 	}
 	root, e := filepath.Abs(root)
 	if e != nil {
-		return empty, errScope
+		return empty, errReviewScope
 	}
 	info, e := os.Lstat(filepath.Join(root, ".git"))
 	if e != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return empty, errScope
+		return empty, errReviewScope
 	}
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
@@ -108,18 +108,18 @@ func snapshotReview(ctx context.Context, root, commit, goal string, minimum int,
 	want := map[string]bool{}
 	for _, name := range names {
 		if !allowedGoPath(name) || want[name] {
-			return empty, errScope
+			return empty, errReviewScope
 		}
 		want[name] = true
 		argv = append(argv, ":(top,literal)"+name)
 	}
 	kind, e := gitReview(ctx, root, nil, 32, "cat-file", "-t", commit)
 	if e != nil || string(kind) != "commit\n" {
-		return empty, errScope
+		return empty, errReviewScope
 	}
 	tree, e := gitReview(ctx, root, nil, 16<<10, argv...)
 	if e != nil {
-		return empty, errScope
+		return empty, errReviewScope
 	}
 	var files []sourceUnit
 	var ids, headers []string
@@ -128,15 +128,15 @@ func snapshotReview(ctx context.Context, root, commit, goal string, minimum int,
 		meta, name, ok := strings.Cut(line, "\t")
 		a := strings.Fields(meta)
 		if !ok || !want[name] || len(a) != 4 || (a[0] != "100644" && a[0] != "100755") || a[1] != "blob" || !hexID(a[2], 40) {
-			return empty, errScope
+			return empty, errReviewScope
 		}
 		n, e := strconv.Atoi(a[3])
 		if e != nil || n <= 0 || n > maxBytes {
-			return empty, errScope
+			return empty, errReviewScope
 		}
 		size += n
 		if size > reviewByteLimit {
-			return empty, errScope
+			return empty, errReviewScope
 		}
 		files = append(files, sourceUnit{Name: name})
 		ids = append(ids, a[2])
@@ -144,20 +144,20 @@ func snapshotReview(ctx context.Context, root, commit, goal string, minimum int,
 		delete(want, name)
 	}
 	if len(want) > 0 {
-		return empty, errScope
+		return empty, errReviewScope
 	}
 	blobs, e := gitReview(ctx, root, []byte(strings.Join(ids, "\n")+"\n"), size+4096, "cat-file", "--batch")
 	if e != nil {
-		return empty, errScope
+		return empty, errReviewScope
 	}
 	for i, header := range headers {
 		if !bytes.HasPrefix(blobs, []byte(header)) {
-			return empty, errScope
+			return empty, errReviewScope
 		}
 		n, _ := strconv.Atoi(strings.Fields(header)[2])
 		blobs = blobs[len(header):]
 		if len(blobs) <= n || blobs[n] != '\n' {
-			return empty, errScope
+			return empty, errReviewScope
 		}
 		files[i].Code = strings.ReplaceAll(string(blobs[:n]), "\r\n", "\n")
 		blobs = blobs[n+1:]
@@ -165,7 +165,7 @@ func snapshotReview(ctx context.Context, root, commit, goal string, minimum int,
 	sort.Slice(files, func(i, j int) bool { return strings.ToLower(files[i].Name) < strings.ToLower(files[j].Name) })
 	scope := reviewScope{commit, minimum, investigationView{goal, files}}
 	if len(blobs) != 0 || !scope.valid() {
-		return empty, errScope
+		return empty, errReviewScope
 	}
 	return scope, nil
 }
