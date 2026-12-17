@@ -16,7 +16,8 @@ invocations = 0
 
 def git(root, *args):
     return subprocess.check_output(
-        ["git", "-c", "core.hooksPath=" + os.devnull, "-c", "core.autocrlf=false",
+        ["git", "-c", "safe.directory=" + root.resolve().as_posix(),
+         "-c", "core.hooksPath=" + os.devnull, "-c", "core.autocrlf=false",
          "-C", str(root), *args], env=env, timeout=15).decode().strip()
 
 

@@ -21,6 +21,9 @@ type reviewSeed struct {
 	Scope           reviewScope
 }
 type reviewTask struct {
+	Legacy                                    bool
+	Queries                                   []string
+	Correction                                string
 	ID, Head, Mode, Question, Answer, Pending string
 	Sequence                                  int
 	Scope                                     reviewScope
@@ -39,11 +42,11 @@ type reviewEntry struct {
 }
 
 func taskFromSeed(seed reviewSeed) (*reviewTask, error) {
-	if seed.Protocol != reviewProtocol || !hexID(seed.Nonce, 32) || !seed.Scope.valid() {
+	if (seed.Protocol != reviewProtocol && seed.Protocol != priorReviewProtocol) || !hexID(seed.Nonce, 32) || !seed.Scope.valid() {
 		return nil, errReviewState
 	}
 	h := digest([]byte(encodeAgent(seed)))
-	return &reviewTask{ID: h[:32], Head: h, Scope: seed.Scope, Progress: reviewProgress{Status: "ready"}, Account: allowance{Limit: limits{agentTurns, agentTurns * maxBody, agentTurns * maxOutput}}}, nil
+	return &reviewTask{Legacy: seed.Protocol == priorReviewProtocol, ID: h[:32], Head: h, Scope: seed.Scope, Progress: reviewProgress{Status: "ready"}, Account: allowance{Limit: limits{agentTurns, agentTurns * maxBody, agentTurns * maxOutput}}}, nil
 }
 
 func (t *reviewTask) decide(calls []reviewCall) {
@@ -60,6 +63,22 @@ func (t *reviewTask) decide(calls []reviewCall) {
 		before.seen[k] = v
 	}
 	p.apply(t.Scope, calls)
+	if !t.Legacy {
+		t.Correction = ""
+		for i, c := range calls {
+			x, err := parseReviewAction(c, t.Scope)
+			if p.Refused > before.Refused {
+				if err != nil && c.Name == "read_file" {
+					t.Correction = fmt.Sprintf("Call %d: invalid read. Check file ID, start and count (1-24). No part of this batch was adopted.", i+1)
+					break
+				}
+				if err == nil && before.seen[x.key] {
+					t.Correction = fmt.Sprintf("Call %d repeats an earlier successful action. Remove it before retrying the other calls.", i+1)
+					break
+				}
+			}
+		}
+	}
 	if p.Status == "ask_user" {
 		t.Question = p.Text
 	}
@@ -75,6 +94,14 @@ func (t *reviewTask) decide(calls []reviewCall) {
 				before.Status = "no-progress"
 			}
 			*p = before
+		}
+	}
+	if !t.Legacy && p.Refused == before.Refused {
+		for _, c := range calls {
+			if c.Name == "grep" || c.Name == "find_symbol" || c.Name == "glob" {
+				x, _ := parseReviewAction(c, t.Scope)
+				t.Queries = append(t.Queries, fmt.Sprintf("%s %q offset %d", x.Name, x.Query, x.offset))
+			}
 		}
 	}
 }

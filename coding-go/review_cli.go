@@ -18,12 +18,28 @@ repo preview|status|replay ID
 repo step|answer|cancel ID HEAD
 repo run ID GRANT  (one approved session only)`
 
+type reviewExcerpt struct {
+	Path            string
+	Line            int
+	Source          string
+	DeclarationOnly bool
+}
+
+func citationExcerpts(t *reviewTask) []reviewExcerpt {
+	var list []reviewExcerpt
+	for _, ref := range t.Progress.References {
+		file := t.Scope.Source.Files[ref.File-1]
+		line := strings.TrimSpace(linesOf([]byte(file.Code))[ref.Line-1])
+		list = append(list, reviewExcerpt{file.Name, ref.Line, line, strings.HasPrefix(line, "func ") && strings.HasSuffix(line, "{")})
+	}
+	return list
+}
 func reviewSummary(t *reviewTask) map[string]any {
-	return map[string]any{"ID": t.ID, "Head": t.Head, "Mode": t.Mode, "Commit": t.Scope.Commit, "Goal": t.Scope.Source.Goal, "Progress": t.Progress, "Requests": len(t.Account.Requests), "KnownInput": t.Account.KnownInput, "KnownOutput": t.Account.KnownOutput, "Unknown": t.Account.Unknown, "BodyBytes": t.Account.BodyBytes, "Remaining": t.Account.Left(), "BehaviorVerified": false}
+	return map[string]any{"CitationExcerpts": citationExcerpts(t), "Correction": t.Correction, "ID": t.ID, "Head": t.Head, "Mode": t.Mode, "Commit": t.Scope.Commit, "Goal": t.Scope.Source.Goal, "Progress": t.Progress, "Requests": len(t.Account.Requests), "KnownInput": t.Account.KnownInput, "KnownOutput": t.Account.KnownOutput, "Unknown": t.Account.Unknown, "BodyBytes": t.Account.BodyBytes, "Remaining": t.Account.Left(), "BehaviorVerified": false}
 }
 
 func reviewPreview(t *reviewTask) (map[string]any, error) {
-	if t.Progress.Status != "ready" || t.Mode == "offline" {
+	if t.Legacy || t.Progress.Status != "ready" || t.Mode == "offline" {
 		return nil, errReviewState
 	}
 	body, err := reviewPacket(t)
@@ -35,7 +51,7 @@ func reviewPreview(t *reviewTask) (map[string]any, error) {
 	}
 	return map[string]any{"Task": reviewSummary(t), "Grant": reviewGrant(t), "Protocol": reviewProtocol, "Endpoint": endpoint, "Model": flash,
 		"PermittedSource": t.Scope, "Clarification": t.Answer, "Question": t.Question,
-		"NextRequest": json.RawMessage(body), "ClosingInstruction": reviewFinal,
+		"NextRequest": json.RawMessage(body), "ClosingInstruction": reviewFinal + reviewGuidance,
 		"MaxActionsPerTurn": reviewBatch, "MaxReadActions": reviewTools, "MaxScanBytes": reviewScan, "MaxBody": maxBody, "MaxOutput": maxOutput,
 		"Notice": "This session may send the entire selected source, paths, goal, clarification and task observations. Limits apply to this task only."}, nil
 }
@@ -142,6 +158,9 @@ func reviewCLI(ctx context.Context, args []string, in io.Reader, out, log io.Wri
 			return emit(map[string]any{"Result": reviewSummary(t), "NetworkRequests": 0})
 		}
 		return errors.New(reviewHelp)
+	}
+	if t.Legacy {
+		return errReviewState
 	}
 	if args[0] == "run" {
 		if connect == nil || args[2] != reviewGrant(t) || ctx.Err() != nil {

@@ -161,3 +161,51 @@ func FuzzReviewInput(f *testing.F) {
 		must(t, e)
 	})
 }
+func TestReviewFeedback(t *testing.T) {
+	view := reviewFixture()
+	view.Source.Files[0].Code = "package p\nfunc Check() int {\n return Limit()\n}\n"
+	task, e := taskFromSeed(reviewSeed{reviewProtocol, strings.Repeat("5", 32), view})
+	must(t, e)
+	packet, e := reviewPacket(task)
+	must(t, e)
+	expect(t, bytes.Contains(packet, []byte(`"maximum":24`)))
+	first := rcall("one", "grep", proposal{Query: "Limit"})
+	task.decide([]reviewCall{first})
+	task.decide([]reviewCall{readRC(1), rcall("bad", "read_file", proposal{File: 2, Start: 1, Count: 108})})
+	expect(t, len(task.Progress.Reads) == 0 && strings.Contains(task.Correction, "Call 2: invalid read"))
+	task.decide([]reviewCall{readRC(2), first})
+	packet, e = reviewPacket(task)
+	must(t, e)
+	expect(t, bytes.Contains(packet, []byte("Call 2 repeats")) && len(task.Queries) == 1 && len(task.Progress.Reads) == 0)
+	task.decide([]reviewCall{readRC(1)})
+	task.decide([]reviewCall{answerRC(citation{1, 2}, citation{1, 3})})
+	excerpts := citationExcerpts(task)
+	expect(t, len(excerpts) == 2 && excerpts[0].DeclarationOnly && !excerpts[1].DeclarationOnly && excerpts[1].Source == "return Limit()")
+	old, e := taskFromSeed(reviewSeed{priorReviewProtocol, strings.Repeat("5", 32), view})
+	must(t, e)
+	_, e = reviewPreview(old)
+	expect(t, e != nil && old.ID != task.ID)
+}
+func TestReviewEnvelopeMutations(t *testing.T) {
+	// Exercise each byte position deterministically even on slow fuzz runners.
+	for _, final := range []bool{false, true} {
+		raw := []byte(wireReply("test", "read_file", readRC(1).Arguments))
+		if final {
+			raw = []byte(reportReply(answerRC(citation{1, 2}).Arguments))
+		}
+		for i := range raw {
+			for _, replace := range []byte{0, 255, '{', '"', ']'} {
+				copyRaw := bytes.Clone(raw)
+				copyRaw[i] = replace
+				calls, usage, err := decodeReview(copyRaw, final)
+				if err == nil {
+					expect(t, usage.valid() && len(calls) <= reviewBatch)
+					p := reviewProgress{Status: "running"}
+					p.apply(reviewFixture(), calls)
+					expect(t, p.Status != "finish" && p.Actions <= reviewBatch)
+				}
+			}
+		}
+		t.Logf("closing=%t mutations=%d", final, 5*len(raw))
+	}
+}

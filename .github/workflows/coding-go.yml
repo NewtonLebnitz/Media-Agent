@@ -48,7 +48,7 @@ jobs:
       - name: Check atomic batches and evidence before the full suite
         run: go test -count=1 -v -timeout=30s -run '^TestReview(Batch|Search)$' .
       - name: Exercise the new review without network credentials
-        run: go test -count=1 -v -timeout=30s -run '^TestReview(Session|Recovery|Interrupted|Final|Race|Budgets|Context|NoLeak|NoRetry)$' .
+        run: go test -count=1 -v -timeout=30s -run '^TestReview(Session|Recovery|Interrupted|Final|Race|Budgets|Context|NoLeak|NoRetry|Feedback|EnvelopeMutations)$' .
       - name: Gate one model decision, evidence and loop limits first
         run: go test -count=1 -v -timeout=30s -run '^TestAgent(FirstGate|ArgumentGate|LoopSmall|Closing|LegacyReplayOnly|RecheckAfterRead|Limits|Context|RealPathWithoutNetwork|ProviderBoundaries|AdaptedView)$' .
       - name: Check local refusals, pipe ownership and repository scope first

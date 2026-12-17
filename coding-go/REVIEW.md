@@ -75,6 +75,10 @@ The host checks the entire batch before adopting results. Terminal actions must 
 - `repo cancel ID HEAD` records a stop. A request already dispatched can be billed. A competing cancellation blocks adoption of a late result. Inspect `pending` or `not-adopted` before making any further spending decision. A crash can leave an unfinished reservation or partial state. Keep the original records. There is no automatic paid restart.
 - `finish` checks physical line provenance. Inspect the reasoning separately. `BehaviorVerified` stays false. `report_insufficient` records missing evidence. An exhausted or stalled live run without a report returns an error.
 
+The report includes the exact cited lines in `CitationExcerpts`. A simple `DeclarationOnly` flag highlights function headers ending in an opening brace for human review. It cannot determine whether a citation supports a claim.
+
+In one live trial on four public files, the model used 8 requests and 13 accepted read-only actions. Two batches were rejected. It identified several independent budget checks, but some citations pointed only to function declarations. The follow-up protocol makes the 24-line limit explicit, tracks successful searches and identifies the invalid or repeated call in a rejected batch. These changes were tested offline. Earlier snapshots are replay-only. This single case does not measure general accuracy or cost savings.
+
 Replay checks consistency of available records. It cannot detect a full rollback to an earlier valid directory or provide cryptographic proof of provider authorship.
 
 ## How we check this
