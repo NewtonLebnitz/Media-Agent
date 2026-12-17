@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
+
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -21,7 +21,6 @@ import (
 	"unicode/utf8"
 )
 
-const maxBytes = 128 << 10
 const maxEdit = 4096
 const stateDir = ".runtime/media-code-v1"
 const syntax = "go-syntax"
@@ -29,17 +28,12 @@ const clip = "clip-boundary"
 const overlap = "overlap"
 const toolVersion = "0.1.0"
 
-func digest(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
 func nonce() string {
 	var b [16]byte
 	if _, err := rand.Read(b[:]); err != nil {
 		panic(err)
 	}
 	return hex.EncodeToString(b[:])
-}
-func hexID(s string, n int) bool {
-	_, err := hex.DecodeString(s)
-	return err == nil && len(s) == n && s == strings.ToLower(s)
 }
 func output(id string) string { return stateDir + "/candidates/" + id + ".go" }
 func validPath(path string) bool {

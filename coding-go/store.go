@@ -32,13 +32,15 @@ type store struct {
 	beforeCommit func(string)
 }
 type event struct {
-	Kind  string
-	Epoch int
-	Plan  *Plan     `json:",omitempty"`
-	Proof *Evidence `json:",omitempty"`
-	Step  *step     `json:",omitempty"`
+	Research *investigationEvent `json:",omitempty"`
+	Kind     string
+	Epoch    int
+	Plan     *Plan     `json:",omitempty"`
+	Proof    *Evidence `json:",omitempty"`
+	Step     *step     `json:",omitempty"`
 }
 type state struct {
+	Research          *investigation `json:",omitempty"`
 	ID, Head, Phase   string
 	Seq, Epoch        int
 	Paused, Cancelled bool
@@ -55,6 +57,16 @@ func (s *state) transition(e event, project string) error {
 	// Bound repeated control loops without spending the final receipt or cancel slots.
 	if (e.Kind == "continue" || e.Kind == "pause") && s.Seq >= maxEvents-5 {
 		return errors.New("control limit reached; inspect the task or cancel")
+	}
+	if e.Research != nil {
+		if err := s.investigate(e); err != nil {
+			return err
+		}
+		s.Seq++
+		return nil
+	}
+	if s.Research != nil && (e.Step != nil || (e.Kind != "cancel" && e.Kind != "pause")) {
+		return invalid
 	}
 	if e.Step != nil {
 		if err := s.advance(e, project); err != nil {
@@ -280,7 +292,7 @@ func (s *store) replay(tx *sql.Tx, id string) (state, error) {
 		if err = rows.Scan(&n, &b, &h); err != nil {
 			return v, err
 		}
-		if n != v.Seq+1 || len(b) > 64<<10 || chain(s.project, id, v.Head, n, b) != h || strict(b, &e) != nil || (s.version == 1 && e.Step != nil) || v.transition(e, s.project) != nil {
+		if n != v.Seq+1 || len(b) > 64<<10 || chain(s.project, id, v.Head, n, b) != h || strict(b, &e) != nil || (s.version == 1 && (e.Step != nil || e.Research != nil)) || v.transition(e, s.project) != nil {
 			return v, invalid
 		}
 		v.Head = h
@@ -324,7 +336,10 @@ func (s *store) append(id, head string, e event) (state, error) {
 	if !hexID(id, 32) {
 		return v, invalid
 	}
-	first := e.Kind == "plan" || e.Kind == "start"
+	first := e.Kind == "plan" || e.Kind == "start" || e.Kind == "investigate"
+	if e.Research != nil && s.version != schema {
+		return v, invalid
+	}
 	if (e.Kind == "start" && (s.version != schema || e.Step == nil)) || (e.Kind == "plan" && e.Step != nil) {
 		return v, invalid
 	}

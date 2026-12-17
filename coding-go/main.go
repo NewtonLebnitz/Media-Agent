@@ -1,6 +1,6 @@
 //go:build linux
 
-// media-code is a local, single-executor Go editing assistant. No network or shell.
+// media-code is a local, single-executor Go editing assistant. Only an explicit sample send can contact DeepSeek.
 package main
 
 import (
@@ -15,7 +15,14 @@ import (
 	"time"
 )
 
-const usage = `media-code 0.2.0-alpha.1 | Linux / WSL
+const usage = `media-code 0.2.0-alpha.2 | Linux / WSL
+  investigate FILE.go [MORE.go ...]  offline investigation, question on stdin
+  act ID HEAD TOOL                   rehearse one tool with JSON on stdin
+  trial                              prepare the built-in public example offline
+  preview ID HEAD                    show the exact next public request
+  send ID HEAD SHA256                approve one DeepSeek API call for that trial
+  reply ID HEAD                      answer a question via stdin
+  discard ID HEAD                    clear pause or abandon a pending request
   inspect FILE.go                    check syntax without creating history
   init                               initialize this trusted workspace once
   start GOAL FILE.go [MORE.go ...]   register an offline task before dispatch
@@ -47,8 +54,17 @@ func report(s *store, id string, reveal bool) error {
 	}
 	o, issue := observe(s.root, v)
 	if !reveal {
-		o.Task.Plan.Old = ""
-		o.Task.Plan.New = ""
+		redact(&o.Task)
+	} else if issue == nil && v.Research != nil {
+		files, e := v.Research.snapshot(s.root)
+		if e != nil {
+			return e
+		}
+		transcript, e := v.Research.context(files)
+		if e != nil {
+			return e
+		}
+		o.ToolResults = transcript.History
 	}
 	if err := emit(o); err != nil {
 		return err
@@ -68,6 +84,14 @@ func cli(ctx context.Context, args []string) error {
 	}
 	count, known := map[string]int{"init": 0, "inspect": 1, "plan": 3, "demo": 1, "status": 1, "audit": 0, "list": 0, "apply": 2, "resume": 1, "cancel": 1, "pause": 1}[action]
 	switch action {
+	case "investigate":
+		count, known = len(args), len(args) >= 1 && len(args) <= maxSources
+	case "trial":
+		count, known = 0, true
+	case "act", "send":
+		count, known = 3, true
+	case "preview", "reply", "discard":
+		count, known = 2, true
 	case "review":
 		count, known = 1, true
 	case "start":
@@ -112,12 +136,14 @@ func cli(ctx context.Context, args []string) error {
 		}
 		action = "audit"
 	}
-	s, err := openStore(root, action != "status" && action != "review" && action != "audit" && action != "list")
+	s, err := openStore(root, action != "preview" && action != "status" && action != "review" && action != "audit" && action != "list")
 	if err != nil {
 		return err
 	}
 	defer s.close()
 	switch action {
+	case "investigate", "trial", "preview", "act", "send", "reply", "discard":
+		return researchCLI(ctx, s, action, args)
 	case "start":
 		v, err := beginLoop(s, args[0], args[1:])
 		if err != nil {
@@ -185,8 +211,7 @@ func cli(ctx context.Context, args []string) error {
 			return e
 		}
 		o, _ := observe(s.root, v)
-		o.Task.Plan.Old = ""
-		o.Task.Plan.New = ""
+		redact(&o.Task)
 		return emit(o)
 	case "apply", "resume":
 		id := args[0]

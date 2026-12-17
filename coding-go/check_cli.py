@@ -97,8 +97,56 @@ def check(executable, workspace):
     print(f"CLI checks passed. {len(calls)} calls, {calls.count(2)} expected refusals.")
 
 
+def investigation(exe, cwd):
+    def invoke(cmd, *args, data="", refused=False):
+        p = subprocess.run([exe, cmd, *args], cwd=cwd, input=data, capture_output=True,
+                           timeout=10, text=True)
+        assert p.returncode == (2 if refused else 0), (cmd, p.returncode, p.stderr)
+        return json.loads(p.stdout or "{}")
+
+    src = cwd / "visible.go"
+    src.write_text("package main\nfunc end() int {return 9}\n// PRIVATE_FIXTURE\n")
+    original = src.read_bytes()
+    v = invoke("investigate", src.name, data="inspect time")
+    invoke("preview", *key(v), refused=True)
+    invoke("send", *key(v), "wrong", refused=True)
+    invoke("apply", *key(v), refused=True)
+    for tool, data in [
+        ("list_files", {}),
+        ("find_symbol", {"query": "end"}),
+        ("search_text", {"query": "return"}),
+        ("read_file", {"file": 1, "start": 1, "count": 2}),
+        ("ask_user", {"text": "Units?"}),
+    ]:
+        v = invoke("act", *key(v), tool, data=json.dumps(data))
+    assert v["Task"]["Phase"] == "clarifying"
+    assert "Units?" not in json.dumps(v)
+    review = invoke("review", key(v)[0])
+    assert "Units?" in json.dumps(review)
+    assert "return 9" in review["ToolResults"][3]["Result"]
+    assert "PRIVATE_FIXTURE" not in json.dumps(review)
+    assert "return 9" not in json.dumps(v)
+    v = invoke("reply", *key(v), data="Milliseconds")
+    v = invoke("act", *key(v), "finish", data='{"file":1,"line":2,"text":"Inspect units"}')
+    assert v["Outcome"] == "inspection-only" and not v["BehaviorVerified"]
+    assert not (cwd / ".runtime/media-code-v1/candidates" / (key(v)[0]+".go")).exists()
+    trial = invoke("trial")
+    preview = invoke("preview", *key(trial))
+    body = preview["Body"].encode()
+    assert b"PRIVATE_FIXTURE" not in body and b"inspect time" not in body
+    assert hashlib.sha256(body).hexdigest() == preview["SHA256"]
+    assert preview["Bytes"] == len(body) <= 16384
+    invoke("send", *key(trial), preview["SHA256"], refused=True)
+    invoke("act", *key(trial), "list_files", data="{}", refused=True)
+    assert invoke("status", key(trial)[0]) == trial
+    assert src.read_bytes() == original
+    assert invoke("audit")["Tasks"] == 5
+    print("Read-only CLI checks passed. No model calls.")
+
+
 if __name__ == "__main__":
     if not __debug__ or len(sys.argv) != 2:
         raise SystemExit("Run with assertions enabled and a path to media-code.")
     with tempfile.TemporaryDirectory(prefix="offline coding ") as directory:
         check(Path(sys.argv[1]).resolve(strict=True), Path(directory).resolve())
+        investigation(Path(sys.argv[1]).resolve(strict=True), Path(directory).resolve())

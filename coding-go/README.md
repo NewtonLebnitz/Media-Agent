@@ -1,14 +1,14 @@
-# Coding Agent 0.2.0-alpha.1
+# Coding Agent 0.2.0-alpha.2
 
 This is an early Go runtime for reviewing one code change at a time. It runs on Linux, including WSL. It is separate from the Windows media tools.
 
 You choose an existing Go file and give the exact text to replace. The program checks the input and shows a proposal. You decide whether to create a separate candidate. You can inspect the evidence later, including after an interruption.
 
-**There is no model in this version.** A scripted provider can walk through three known timing problems. You can also supply your own literal edit. This alpha cannot infer an arbitrary fix, run repository commands, change the original or contact a model.
+**New in alpha.2** - [Investigate a small Go problem](INVESTIGATE.md). Use local tools offline, or opt into a DeepSeek trial on two built-in public files. The model cannot read your workspace, run shell commands or write code. Local investigations use manual tool choices. The earlier scripted exercises and literal edits remain offline.
 
 ## Build
 
-Use a trusted checkout, Go 1.25 or later, a C compiler and cgo. Go downloads the [SQLite driver](../THIRD_PARTY.md) on the first build. The runtime itself works offline.
+Use a trusted checkout, Go 1.25 or later, a C compiler and cgo. Go downloads the [SQLite driver](../THIRD_PARTY.md) on the first build. All local file commands work offline.
 
 On a regular Linux filesystem, run these commands from the repository root.
 
@@ -57,7 +57,7 @@ printf '%s\n' 'package sample' 'func Frame(ms int) int { return ms / 1000 * 25 }
 2. Pick a one-based input number or use `explain` to end with analysis only. A choice allows the host to prepare a suggestion. It gives no permission to create a file.
 3. Run again to recheck the selected expression and propose a replacement. `review` reveals the old and new text locally. `apply` is the only command that can create a candidate.
 
-The provider sees task identifiers, the goal, phase, matching line numbers and selected input number. It has no file handles, filenames, raw code or shell access. Replies must contain exactly one valid action for the recorded request. Only the host accesses files. A changed input invalidates the task even if a different file was selected.
+The scripted provider sees task identifiers, the goal, phase, matching line numbers and selected input number. It has no file handles, filenames, raw code or shell access. Replies must contain exactly one valid action for the recorded request. Only the host accesses files. A changed input invalidates the task even if a different file was selected.
 
 | Goal | Exact expression | Suggested replacement |
 | --- | --- | --- |
@@ -151,4 +151,4 @@ A successful observation describes the files at check time. It cannot establish 
 
 Use one Linux environment per workspace. Keep `.runtime/` private. Do not open the database from both Windows and WSL, move a live workspace or use an untrusted directory. The program has no OS sandbox. File checks cannot defend against a hostile process replacing paths or rewriting history. The tests cover process exits and injected errors. They do not simulate physical power loss.
 
-The next step is a controlled model API trial on unfamiliar code. It needs explicit data boundaries, request limits and independent tests. On-device model support remains a future option.
+Next we want to measure model performance on a separate set of unfamiliar public problems. On-device model support remains a future option.

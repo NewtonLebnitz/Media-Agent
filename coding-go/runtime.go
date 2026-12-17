@@ -78,7 +78,8 @@ func candidate(root *os.Root, p Plan) ([]byte, error) {
 }
 
 type observation struct {
-	Explanation                             string `json:",omitempty"`
+	ToolResults                             []reading `json:",omitempty"`
+	Explanation                             string    `json:",omitempty"`
 	Control, Outcome, Conflict              string
 	BehaviorVerified                        bool
 	Task                                    state
@@ -125,6 +126,9 @@ func observe(root *os.Root, v state) (observation, error) {
 }
 
 func inspectFiles(root *os.Root, v state) (observation, error) {
+	if v.Research != nil {
+		return v.Research.inspect(root, v)
+	}
 	if v.Loop != nil && v.Plan.Run == "" {
 		return v.Loop.inspect(root, v)
 	}
