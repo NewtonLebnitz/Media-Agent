@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"syscall"
@@ -87,4 +88,49 @@ func TestReplyDoesNotBlockWorkspace(t *testing.T) {
 	t.Logf("second task during reply: %v", other)
 	control(t, peer, v, "cancel")
 	must(t, other)
+}
+func TestLocalAtomicity(t *testing.T) {
+	s := env(t)
+	v := localFiles(t, s, 6)
+	step := func(a readAction) error { return researchTurn(bg, s, v.ID, v.Head, &a, nil, "") }
+	expect(t, step(readAction{Name: "read_file", File: 1, Start: 500, Count: 1}) != nil)
+	_, e := s.db.Exec("CREATE TRIGGER refuse_second BEFORE INSERT ON events WHEN NEW.seq=3 BEGIN SELECT RAISE(ABORT,'full'); END")
+	must(t, e)
+	expect(t, step(readAction{Name: "list_files"}) != nil)
+	expect(t, current(t, s, v.ID).Head == v.Head)
+	_, e = s.db.Exec("DROP TRIGGER refuse_second")
+	must(t, e)
+	for i := range 5 {
+		a := readAction{Name: "search_text", Query: fmt.Sprint(i)}
+		must(t, step(a))
+		v = current(t, s, v.ID)
+		expect(t, step(a) != nil && current(t, s, v.ID).Head == v.Head)
+	}
+	expect(t, v.Research.Tools == toolLimit && v.Research.Pending == "")
+}
+func TestInputLimits(t *testing.T) {
+	old := os.Stdin
+	defer func() { os.Stdin = old }()
+	for _, data := range []string{"ok", "toolong", "\xff", ""} {
+		r, w, e := os.Pipe()
+		must(t, e)
+		os.Stdin = r
+		_, e = w.WriteString(data)
+		must(t, e)
+		if data != "" {
+			w.Close()
+		}
+		ctx, cancel := context.WithTimeout(bg, 150*time.Millisecond)
+		got, e := readPrompt(ctx, 2)
+		if data == "ok" {
+			expect(t, e == nil && got == "ok")
+		} else if data == "" {
+			expect(t, e == context.DeadlineExceeded)
+		} else {
+			expect(t, e != nil)
+		}
+		cancel()
+		w.Close()
+		r.Close()
+	}
 }

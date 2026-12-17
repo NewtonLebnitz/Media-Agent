@@ -18,12 +18,12 @@ type liveProvider interface {
 }
 
 func (p deepSeek) ready() bool { return keyOK(p.key) }
-func privateProvider() (liveProvider, error) {
+func privateProvider(ctx context.Context) (liveProvider, error) {
 	stat, e := os.Stdin.Stat()
 	if e != nil || stat.Mode()&os.ModeNamedPipe == 0 {
 		return nil, errors.New("send requires a private credential pipe")
 	}
-	key, e := readPrompt(258)
+	key, e := readPrompt(ctx, 258)
 	if e != nil || !keyOK(key) {
 		return nil, errors.New("missing or invalid process credential")
 	}

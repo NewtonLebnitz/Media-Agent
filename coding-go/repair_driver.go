@@ -247,14 +247,14 @@ func repairCLI(ctx context.Context, s *store, cmd string, args []string) error {
 		}
 		return previewCall(s, v, body, 2-len(v.Repair.Attempts))
 	case "repair-send":
-		p, err := privateProvider()
+		p, err := privateProvider(ctx)
 		if err != nil {
 			return err
 		}
 		mode.remote = p
 		mode.approval = args[2]
 	case "approve", "submit":
-		expr, e := readPrompt(258)
+		expr, e := readPrompt(ctx, 258)
 		if e != nil || !plain(expr, 256) {
 			return errScope
 		}
