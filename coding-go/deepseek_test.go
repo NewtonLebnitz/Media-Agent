@@ -128,7 +128,7 @@ func TestDeepSeekFailures(t *testing.T) {
 func TestDeepSeekTrial(t *testing.T) {
 	s := env(t)
 	must(t, s.root.WriteFile("visible.go", []byte("private_marker"), 0600))
-	v, e := startInvestigation(s, trialGoal, nil, true)
+	v, e := startStudy(s, trialGoal, nil, true, testBudget(t, s))
 	must(t, e)
 	calls := 0
 	var expected []byte
@@ -162,8 +162,8 @@ func TestDeepSeekTrial(t *testing.T) {
 		must(t, e)
 		expect(t, researchTurn(bg, s, v.ID, v.Head, nil, p, "wrong") != nil && calls == n-1)
 		expect(t, researchTurn(bg, s, v.ID, v.Head, &readAction{Name: "list_files"}, nil, "") != nil)
-		must(t, researchTurn(bg, s, v.ID, v.Head, nil, p, digest(expected)))
-		expect(t, researchTurn(bg, s, v.ID, v.Head, nil, p, digest(expected)) != nil && calls == n)
+		must(t, researchTurn(bg, s, v.ID, v.Head, nil, p, approvalFor(v, expected)))
+		expect(t, researchTurn(bg, s, v.ID, v.Head, nil, p, approvalFor(v, expected)) != nil && calls == n)
 		v = current(t, s, v.ID)
 	}
 	expect(t, v.Phase == "reported" && v.Research.InputTokens == 960 && v.Research.OutputTokens == 129 && v.Research.Pending == "")

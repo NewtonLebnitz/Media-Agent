@@ -224,9 +224,68 @@ def repairs(exe, cwd):
     print(f"Repair CLI checks passed. {len(calls)} calls, {calls.count(2)} expected refusals.")
 
 
+def gateway(exe, cwd):
+    calls = []
+
+    def run(*args, data="", refused=False):
+        p = subprocess.run([exe, *args], cwd=cwd, input=data, capture_output=True,
+                           timeout=10, text=True, env={"DEEPSEEK_API_KEY": "unused-canary"})
+        calls.append(p.returncode)
+        assert p.returncode == (2 if refused else 0), (args[0], p.returncode, p.stderr)
+        assert "unused-canary" not in p.stderr + p.stdout
+        return json.loads(p.stdout or "{}")
+
+    mock = run("rehearse", "mock")
+    replay = run("rehearse", "replay")
+    run("rehearse", "live", refused=True)
+    run("rehearse", "replay", "other", refused=True)
+    assert not list(cwd.iterdir())
+    assert mock["NetworkRequests"] == replay["NetworkRequests"] == 0
+    assert mock["Result"] == replay["Result"] and "ms / 1000 * 1000" in replay["Result"]
+    assert mock["Source"] != replay["Source"] and replay["Action"]["File"] == 2
+    print("Offline evidence:", replay["SHA256"], replay["Result"])
+    run("init")
+    for limits in [("0", "1", "512"), ("65", "1", "512"), ("1", "1", "511"),
+                   ("1", "1", "32769"), ("1", "1048577", "512"), ("1", "-1", "512")]:
+        run("batch-open", *limits, refused=True)
+    assert not run("list")
+    b = run("batch-open", "2", "32768", "1024")
+    batch = b["Batch"]
+    a, other = run("trial", batch), run("trial", batch)
+    repair = run("repair-trial", batch)
+    first = run("preview", *key(a))
+    second = run("preview", *key(other))
+    fix = run("repair-preview", *key(repair))
+    assert first["SHA256"] == second["SHA256"]
+    assert len({first["SHA256"], first["Approval"], second["Approval"], fix["Approval"]}) == 4
+    for result in [first, second, fix]:
+        assert result["Batch"] == batch and result["CallsRemaining"] == 2
+        assert result["Remaining"] == b["Remaining"]
+        assert result["Bytes"] == len(result["Body"].encode())
+    run("send", *key(a), first["SHA256"], data="unused-synthetic-value", refused=True)
+    run("send", *key(other), first["Approval"], data="unused-synthetic-value", refused=True)
+    run("repair-send", *key(repair), first["Approval"], data="unused-synthetic-value", refused=True)
+    run("act", *key(a), "list_files", data="{}", refused=True)
+    run("batch-close", batch, key(a)[1], refused=True)
+    assert run("batch", batch) == b
+    assert run("status", key(a)[0]) == a
+    closed = run("batch-close", batch, b["Head"])
+    assert closed["Ledger"]["Closed"] and closed["Remaining"] == b["Remaining"]
+    assert "Approval" not in run("preview", *key(a))
+    assert "Approval" not in run("repair-preview", *key(repair))
+    run("batch-close", batch, closed["Head"], refused=True)
+    run("trial", batch, refused=True)
+    run("repair-trial", batch, refused=True)
+    assert run("batch", batch) == closed
+    assert run("audit")["Tasks"] == len(run("list")) == 4
+    print(f"Gateway CLI checks passed. {len(calls)} calls, {calls.count(2)} expected refusals.")
+
+
 if __name__ == "__main__":
     if not __debug__ or len(sys.argv) != 2:
         raise SystemExit("Run with assertions enabled and a path to media-code.")
+    with tempfile.TemporaryDirectory(prefix="gateway ") as directory:
+        gateway(Path(sys.argv[1]).resolve(strict=True), Path(directory).resolve())
     with tempfile.TemporaryDirectory(prefix="offline coding ") as directory:
         check(Path(sys.argv[1]).resolve(strict=True), Path(directory).resolve())
         investigation(Path(sys.argv[1]).resolve(strict=True), Path(directory).resolve())

@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -131,6 +132,11 @@ func boundedSample(ctx context.Context, p analyst, f *os.File, continuation bool
 }
 func executeSample(ctx context.Context, p analyst, f *os.File, i investigation, pin string) error {
 	files := publicSample()
+	n := trialCalls - i.Calls
+	if n <= 0 || n > trialCalls || !i.allowedTrial() {
+		return errAction
+	}
+	batch := allowance{Limit: limits{n, n * maxBody, n * maxOutput}}
 	for i.Calls < trialCalls {
 		in, e := i.context(files)
 		if e != nil {
@@ -147,6 +153,10 @@ func executeSample(ctx context.Context, p analyst, f *os.File, i investigation, 
 			return errProvider
 		}
 		i.Calls++
+		c := charge{Task: digest([]byte("public-sample"))[:32], Request: digest([]byte(fmt.Sprint(i.Calls)))[:32], Kind: "investigate", Bytes: len(body), BodyHash: digest(body)}
+		if e = batch.hold(c); e != nil {
+			return e
+		}
 		if e = record(f, map[string]any{"request": i.Calls, "sha256": digest(body), "bytes": len(body), "model": flash}); e != nil {
 			return e
 		}
@@ -164,19 +174,13 @@ func executeSample(ctx context.Context, p analyst, f *os.File, i investigation, 
 		}
 		a := d.Action
 		step := finding{Action: a, Millis: int(time.Since(start).Milliseconds()), Usage: d.Usage}
-		if a.valid() && a.Name == "read_file" && a.File <= len(files) {
-			step.LastLine = min(len(linesOf(files[a.File-1])), a.Start+a.Count-1)
-		}
-		if !i.accept(step) {
+		if _, e = i.evaluate(files, &step); e != nil || batch.record(c.Request, d.Usage) != nil {
 			// Preserve known usage even when the action could not be admitted.
 			if d.Usage.valid() {
 				if e = record(f, map[string]any{"rejected": d.Usage}); e != nil {
 					return e
 				}
 			}
-			return errAction
-		}
-		if _, e = perform(files, a); e != nil {
 			return errAction
 		}
 		if e = record(f, step); e != nil {
@@ -191,21 +195,40 @@ func executeSample(ctx context.Context, p analyst, f *os.File, i investigation, 
 	return errors.New("sample request budget exhausted")
 }
 
-func probe() error {
-	if len(os.Args) != 2 && !(len(os.Args) == 3 && os.Args[1] == "--finish-public-sample") {
-		return errAction
+// The portable program never opens the Linux ledger. Require an explicit
+// independent batch and reject a managed working directory before key input.
+func probeArgs(args []string) ([]string, error) {
+	if len(args) == 1 && (args[0] == "--preview" || args[0] == "--preview-report") {
+		return args, nil
 	}
-	switch os.Args[1] {
+	if len(args) < 2 || args[0] != "--standalone-batch" {
+		return nil, errors.New("send requires --standalone-batch in a separate directory")
+	}
+	args = args[1:]
+	if !(len(args) == 1 && (args[0] == "--approve-public-sample" || args[0] == "--continue-public-sample") || len(args) == 2 && args[0] == "--finish-public-sample" && hexID(args[1], 64)) {
+		return nil, errAction
+	}
+	if _, e := os.Lstat(filepath.Join(".runtime", "media-code-v1")); !os.IsNotExist(e) {
+		return nil, errors.New("use a separate sample directory outside the managed workspace")
+	}
+	return args, nil
+}
+func probe() error {
+	args, err := probeArgs(os.Args[1:])
+	if err != nil {
+		return err
+	}
+	switch args[0] {
 	case "--preview":
 		b, e := (deepSeek{}).prepare(inquiry{Goal: trialGoal, Remaining: trialCalls})
 		if e != nil {
 			return e
 		}
-		return json.NewEncoder(os.Stdout).Encode(map[string]any{"Endpoint": endpoint, "Model": flash, "Goal": trialGoal, "Files": []string{string(publicSample()[0]), string(publicSample()[1])}, "MaxRequests": trialCalls, "MaxBody": maxBody, "MaxOutput": maxOutput, "FirstRequest": string(b), "SHA256": digest(b)})
+		return json.NewEncoder(os.Stdout).Encode(map[string]any{"Endpoint": endpoint, "Model": flash, "Goal": trialGoal, "Files": []string{string(publicSample()[0]), string(publicSample()[1])}, "Scope": "standalone receipt only, independent of workspace budgets", "MaxRequests": trialCalls, "MaxBody": maxBody, "MaxOutput": maxOutput, "FirstRequest": string(b), "SHA256": digest(b)})
 	case "--approve-public-sample", "--continue-public-sample", "--preview-report", "--finish-public-sample":
 		var final investigation
-		reportOnly := os.Args[1] == "--preview-report" || os.Args[1] == "--finish-public-sample"
-		continuation := os.Args[1] == "--continue-public-sample"
+		reportOnly := args[0] == "--preview-report" || args[0] == "--finish-public-sample"
+		continuation := args[0] == "--continue-public-sample"
 		receiptPath := "public-trial.jsonl"
 		limit := trialCalls
 		if continuation {
@@ -232,10 +255,10 @@ func probe() error {
 			if e != nil {
 				return e
 			}
-			if os.Args[1] == "--preview-report" {
+			if args[0] == "--preview-report" {
 				return json.NewEncoder(os.Stdout).Encode(map[string]any{"Endpoint": endpoint, "Body": string(body), "SHA256": digest(body), "Remaining": 1})
 			}
-			if digest(body) != os.Args[2] {
+			if digest(body) != args[1] {
 				return errors.New("preview and check the final request digest")
 			}
 			receiptPath = "public-report.jsonl"
@@ -247,7 +270,7 @@ func probe() error {
 		if _, e := os.Lstat(receiptPath); !os.IsNotExist(e) {
 			return errors.New("existing trial or inaccessible location")
 		}
-		fmt.Println("Media Agent | One public sample only | DeepSeek API")
+		fmt.Println("Media Agent | Separate budget outside the workspace ledger | DeepSeek API")
 		fmt.Println(endpoint, flash)
 		fmt.Printf("Two embedded Go examples. Maximum %d requests, 512 output tokens each.\n", limit)
 		fmt.Println("No private files. The key stays in this process and goes to DeepSeek over HTTPS.")
@@ -273,7 +296,7 @@ func probe() error {
 		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 		defer cancel()
 		if reportOnly {
-			return executeSample(ctx, deepSeek{key: key}, f, final, os.Args[2])
+			return executeSample(ctx, deepSeek{key: key}, f, final, args[1])
 		}
 		return boundedSample(ctx, deepSeek{key: key}, f, continuation)
 	default:

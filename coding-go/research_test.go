@@ -61,7 +61,7 @@ func TestResearchControls(t *testing.T) {
 	for _, kind := range []string{"cancel", "pause"} {
 		t.Run(kind, func(t *testing.T) {
 			s := env(t)
-			v, e := startInvestigation(s, trialGoal, nil, true)
+			v, e := startStudy(s, trialGoal, nil, true, testBudget(t, s))
 			must(t, e)
 			peer, e := openStore(s.root, true)
 			must(t, e)
@@ -77,7 +77,7 @@ func TestResearchControls(t *testing.T) {
 			b, e := packet(s, v, p)
 			must(t, e)
 			done := make(chan error, 1)
-			go func() { done <- researchTurn(ctx, s, v.ID, v.Head, nil, p, digest(b)) }()
+			go func() { done <- researchTurn(ctx, s, v.ID, v.Head, nil, p, approvalFor(v, b)) }()
 			select {
 			case <-started:
 			case <-ctx.Done():
@@ -105,7 +105,7 @@ func TestResearchControls(t *testing.T) {
 
 func TestNoBlindRetry(t *testing.T) {
 	s := env(t)
-	v, e := startInvestigation(s, trialGoal, nil, true)
+	v, e := startStudy(s, trialGoal, nil, true, testBudget(t, s))
 	must(t, e)
 	calls := 0
 	p := deepSeek{testKey, fakeTransport(func(*http.Request) (*http.Response, error) {
@@ -115,10 +115,10 @@ func TestNoBlindRetry(t *testing.T) {
 	for n := 1; n <= trialCalls; n++ {
 		b, e := packet(s, v, p)
 		must(t, e)
-		expect(t, researchTurn(bg, s, v.ID, v.Head, nil, p, digest(b)) != nil)
+		expect(t, researchTurn(bg, s, v.ID, v.Head, nil, p, approvalFor(v, b)) != nil)
 		v = current(t, s, v.ID)
 		expect(t, v.Research.Pending != "" && v.Research.Calls == n)
-		expect(t, researchTurn(bg, s, v.ID, v.Head, nil, p, digest(b)) != nil && calls == n)
+		expect(t, researchTurn(bg, s, v.ID, v.Head, nil, p, approvalFor(v, b)) != nil && calls == n)
 		v, e = s.append(v.ID, v.Head, event{Kind: "discard", Research: &investigationEvent{Request: v.Research.Pending}})
 		must(t, e)
 	}
@@ -129,14 +129,14 @@ func TestNoBlindRetry(t *testing.T) {
 
 func TestTrialConversation(t *testing.T) {
 	s := env(t)
-	v, e := startInvestigation(s, trialGoal, nil, true)
+	v, e := startStudy(s, trialGoal, nil, true, testBudget(t, s))
 	must(t, e)
 	p := deepSeek{testKey, fakeTransport(func(*http.Request) (*http.Response, error) {
 		return fakeResponse(200, wireReply("same", "ask_user", `{"text":"Units?"}`)), nil
 	})}
 	b, e := packet(s, v, p)
 	must(t, e)
-	must(t, researchTurn(bg, s, v.ID, v.Head, nil, p, digest(b)))
+	must(t, researchTurn(bg, s, v.ID, v.Head, nil, p, approvalFor(v, b)))
 	v = current(t, s, v.ID)
 	_, e = packet(s, v, p)
 	expect(t, e != nil)
@@ -147,7 +147,7 @@ func TestTrialConversation(t *testing.T) {
 	b, e = packet(s, v, p)
 	must(t, e)
 	expect(t, strings.Contains(string(b), "Use milliseconds."))
-	expect(t, researchTurn(bg, s, v.ID, v.Head, nil, p, digest(b)) != nil)
+	expect(t, researchTurn(bg, s, v.ID, v.Head, nil, p, approvalFor(v, b)) != nil)
 	got := current(t, s, v.ID).Research
 	expect(t, got.InputTokens == 320 && got.Calls == 2 && got.Pending != "")
 }

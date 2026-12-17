@@ -32,6 +32,8 @@ type store struct {
 	beforeCommit func(string)
 }
 type event struct {
+	BatchID  string              `json:",omitempty"`
+	Budget   *budgetEvent        `json:",omitempty"`
 	Repair   *repairEvent        `json:",omitempty"`
 	Research *investigationEvent `json:",omitempty"`
 	Kind     string
@@ -41,6 +43,8 @@ type event struct {
 	Step     *step     `json:",omitempty"`
 }
 type state struct {
+	BatchID           string         `json:",omitempty"`
+	Budget            *allowance     `json:",omitempty"`
 	Repair            *repairTask    `json:",omitempty"`
 	Research          *investigation `json:",omitempty"`
 	ID, Head, Phase   string
@@ -53,6 +57,17 @@ type state struct {
 }
 
 func (s *state) transition(e event, project string) error {
+	if e.Budget != nil || s.Budget != nil {
+		return s.budgetTransition(e)
+	}
+	if e.BatchID != "" {
+		trial := e.Research != nil && e.Research.Start != nil && e.Research.Start.PublicTrial
+		repair := e.Repair != nil && e.Repair.Start != nil && e.Repair.Start.Public
+		if !hexID(e.BatchID, 32) || s.Seq != 0 || (!trial && !repair) || s.ID == e.BatchID {
+			return invalid
+		}
+		s.BatchID = e.BatchID
+	}
 	if s.Cancelled || s.Phase == "complete" || s.Phase == "reported" || s.Phase == "stopped" || s.Seq >= maxEvents {
 		return invalid
 	}
@@ -304,7 +319,7 @@ func (s *store) replay(tx *sql.Tx, id string) (state, error) {
 		if err = rows.Scan(&n, &b, &h); err != nil {
 			return v, err
 		}
-		if n != v.Seq+1 || len(b) > 64<<10 || chain(s.project, id, v.Head, n, b) != h || strict(b, &e) != nil || (s.version == 1 && (e.Step != nil || e.Research != nil || e.Repair != nil)) || v.transition(e, s.project) != nil {
+		if n != v.Seq+1 || len(b) > 64<<10 || chain(s.project, id, v.Head, n, b) != h || strict(b, &e) != nil || (s.version == 1 && (e.Step != nil || e.Research != nil || e.Repair != nil || e.Budget != nil)) || v.transition(e, s.project) != nil {
 			return v, invalid
 		}
 		v.Head = h
@@ -344,13 +359,27 @@ func (s *store) append(id, head string, e event) (state, error) {
 		return state{}, err
 	}
 	defer tx.Rollback()
+	v, err := s.appendTx(tx, id, head, e)
+	if err != nil {
+		return v, err
+	}
+	return v, tx.Commit()
+}
+func (s *store) appendTx(tx *sql.Tx, id, head string, e event) (state, error) {
 	v := state{ID: id}
 	if !hexID(id, 32) {
 		return v, invalid
 	}
-	first := e.Kind == "plan" || e.Kind == "start" || e.Kind == "investigate" || e.Kind == "repair"
-	if (e.Research != nil || e.Repair != nil) && s.version != schema {
+	var err error
+	first := e.Kind == "plan" || e.Kind == "start" || e.Kind == "investigate" || e.Kind == "repair" || e.Kind == "batch-open"
+	if (e.Research != nil || e.Repair != nil || e.Budget != nil) && s.version != schema {
 		return v, invalid
+	}
+	if e.BatchID != "" {
+		b, e2 := s.replay(tx, e.BatchID)
+		if e2 != nil || b.Budget == nil || b.Budget.Closed {
+			return v, errBudget
+		}
 	}
 	if (e.Kind == "start" && (s.version != schema || e.Step == nil)) || (e.Kind == "plan" && e.Step != nil) {
 		return v, invalid
@@ -402,7 +431,7 @@ func (s *store) append(id, head string, e event) (state, error) {
 	if s.beforeCommit != nil {
 		s.beforeCommit(e.Kind)
 	}
-	return v, tx.Commit()
+	return v, nil
 }
 func (s *store) audit() (int, error) {
 	tasks, err := s.list()

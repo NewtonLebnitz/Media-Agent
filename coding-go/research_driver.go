@@ -4,7 +4,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"io"
 	"os"
 	"strings"
@@ -23,7 +22,7 @@ func (s *store) currentStudy(id, head string) (state, error) {
 	return v, nil
 }
 
-func packet(s *store, v state, p analyst) ([]byte, error) {
+func packet(s *store, v state, p liveProvider) ([]byte, error) {
 	i := v.Research
 	if i == nil || !i.allowedTrial() || v.Paused || v.Cancelled || v.Phase != "investigating" || i.Pending != "" || i.Calls >= i.limit() || v.Seq >= maxEvents-8 {
 		return nil, stale
@@ -48,12 +47,12 @@ func preview(s *store, id, head string) error {
 	if e != nil {
 		return e
 	}
-	return emit(map[string]any{"Endpoint": endpoint, "Model": flash, "Bytes": len(body), "SHA256": digest(body), "Body": string(body), "CallsRemaining": trialCalls - v.Research.Calls, "MaxOutputTokens": maxOutput, "Scope": "one public sample request; no automatic retries"})
+	return previewCall(s, v, body, trialCalls-v.Research.Calls)
 }
 
 // Both local rehearsals and network decisions pass the same transition and tool checks.
 // Local actions cannot be injected into a public trial, even with the current head.
-func researchTurn(ctx context.Context, s *store, id, head string, local *readAction, p analyst, approval string) error {
+func researchTurn(ctx context.Context, s *store, id, head string, local *readAction, p liveProvider, approval string) error {
 	unlock, e := s.acquire()
 	if e != nil {
 		return e
@@ -71,63 +70,33 @@ func researchTurn(ctx context.Context, s *store, id, head string, local *readAct
 	if e != nil {
 		return e
 	}
-	var body []byte
 	var result decision
+	started := time.Now()
 	if i.PublicTrial {
-		body, e = packet(s, v, p)
+		v, result, e = modelTurn(ctx, s, v, p, approval)
 		if e != nil {
 			return e
-		}
-		if approval != digest(body) || len(body) > maxBody {
-			return errors.New("review this exact request first")
 		}
 	} else {
 		result.Action = *local
 		if !local.valid() || approval != "" {
 			return errAction
 		}
-		body = []byte("offline")
-	}
-	if e = ctx.Err(); e != nil {
-		return e
-	}
-	req := nonce()
-	v, e = s.append(id, head, event{Kind: "reserve", Research: &investigationEvent{Request: req, Hash: digest(body)}})
-	if e != nil {
-		return e
-	}
-	r := newRunner(s)
-	if e = r.guard(ctx, v); e != nil {
-		return e
-	}
-	started := time.Now()
-	if i.PublicTrial {
-		work, stop := context.WithTimeout(ctx, 20*time.Second)
-		defer stop()
-		e = r.watch(work, v, func(call context.Context) error {
-			var fail error
-			result, fail = p.exchange(call, body)
-			if fail != nil {
-				return errProvider
-			}
-			return call.Err()
-		})
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		v, e = s.append(id, head, event{Kind: "reserve", Research: &investigationEvent{Request: nonce(), Hash: digest([]byte("offline"))}})
 		if e != nil {
 			return e
 		}
 	}
+	req := v.Research.Pending
+	r := newRunner(s)
 	if e = r.guard(ctx, v); e != nil {
 		return e
 	}
 	f := finding{Action: result.Action, Usage: result.Usage, Millis: int(time.Since(started).Milliseconds())}
-	a := f.Action
-	if a.valid() && a.Name == "read_file" && a.File <= len(files) {
-		f.LastLine = min(len(linesOf(files[a.File-1])), a.Start+a.Count-1)
-	}
-	if !v.Research.accept(f) {
-		return errAction
-	}
-	if _, e = perform(files, a); e != nil {
+	if _, e = v.Research.evaluate(files, &f); e != nil {
 		return e
 	}
 	if _, e = v.Research.snapshot(s.root); e != nil {
@@ -159,7 +128,12 @@ func researchCLI(ctx context.Context, s *store, cmd string, args []string) error
 				return e
 			}
 		}
-		v, e := startInvestigation(s, goal, args, cmd == "trial")
+		batch := ""
+		if cmd == "trial" && len(args) == 1 {
+			batch = args[0]
+			args = nil
+		}
+		v, e := startStudy(s, goal, args, cmd == "trial", batch)
 		if e != nil {
 			return e
 		}
@@ -203,15 +177,11 @@ func researchCLI(ctx context.Context, s *store, cmd string, args []string) error
 		}
 		e = researchTurn(ctx, s, id, head, &a, nil, "")
 	case "send":
-		stat, err := os.Stdin.Stat()
-		if err != nil || stat.Mode()&os.ModeNamedPipe == 0 {
-			return errors.New("send requires a private credential pipe")
+		p, err := privateProvider()
+		if err != nil {
+			return err
 		}
-		key, err := readPrompt(258)
-		if err != nil || !keyOK(key) {
-			return errors.New("missing or invalid process credential")
-		}
-		e = researchTurn(ctx, s, id, head, nil, deepSeek{key: key}, args[2])
+		e = researchTurn(ctx, s, id, head, nil, p, args[2])
 	default:
 		return invalid
 	}

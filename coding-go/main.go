@@ -15,21 +15,25 @@ import (
 	"time"
 )
 
-const usage = `media-code 0.2.0-alpha.3 | Linux / WSL
+const usage = `media-code 0.2.0-alpha.3.1 | Linux / WSL
+  rehearse mock|replay               check one embedded action offline
+  batch-open CALLS BYTES OUTPUT      open a shared public request budget
+  batch ID                           inspect usage and unknown reservations
+  batch-close ID HEAD                block new requests from this batch
   repair GOAL FILE.go                reproduce a failure offline before editing
   solve ID HEAD                      try bounded offline timing rules
   submit ID HEAD                     evaluate one expression on stdin offline
   approve ID HEAD                    confirm reviewed expression on stdin
   unpause-repair ID HEAD             resume planning without making a request
   Repair goals: deadline, frame-index, clip-boundary, overlap
-  repair-trial                       register the built-in public deadline task
+  repair-trial [BATCH]               public repair, preview only without batch
   repair-preview ID HEAD             inspect one optional public repair request
-  repair-send ID HEAD SHA256         approve one public request via private pipe
+  repair-send ID HEAD APPROVAL       approve one public request via private pipe
   investigate FILE.go [MORE.go ...]  offline investigation, question on stdin
   act ID HEAD TOOL                   rehearse one tool with JSON on stdin
-  trial                              prepare the built-in public example offline
+  trial [BATCH]                      public investigation, preview only without batch
   preview ID HEAD                    show the exact next public request
-  send ID HEAD SHA256                approve one DeepSeek API call for that trial
+  send ID HEAD APPROVAL              approve one DeepSeek API call for that trial
   reply ID HEAD                      answer a question via stdin
   discard ID HEAD                    clear pause or abandon a pending request
   inspect FILE.go                    check syntax without creating history
@@ -61,6 +65,9 @@ func report(s *store, id string, reveal bool) error {
 	if err != nil {
 		return err
 	}
+	if v.Budget != nil {
+		return batchReport(v)
+	}
 	o, issue := observe(s.root, v)
 	if !reveal {
 		redact(&o.Task)
@@ -88,13 +95,26 @@ func cli(ctx context.Context, args []string) error {
 	}
 	action := args[0]
 	args = args[1:]
+	if action == "rehearse" && len(args) == 1 {
+		result, err := rehearse(ctx, args[0], historicalStep(), []byte(mockResponse))
+		if err != nil {
+			return err
+		}
+		return emit(result)
+	}
 	if action == "__check" && len(args) == 1 {
 		return worker(args[0])
 	}
 	count, known := map[string]int{"init": 0, "inspect": 1, "plan": 3, "demo": 1, "status": 1, "audit": 0, "list": 0, "apply": 2, "resume": 1, "cancel": 1, "pause": 1}[action]
 	switch action {
+	case "batch-open":
+		count, known = 3, true
+	case "batch":
+		count, known = 1, true
+	case "batch-close":
+		count, known = 2, true
 	case "repair-trial":
-		count, known = 0, true
+		count, known = len(args), len(args) <= 1
 	case "repair", "solve", "submit", "approve", "unpause-repair", "repair-preview":
 		count, known = 2, true
 	case "repair-send":
@@ -102,7 +122,7 @@ func cli(ctx context.Context, args []string) error {
 	case "investigate":
 		count, known = len(args), len(args) >= 1 && len(args) <= maxSources
 	case "trial":
-		count, known = 0, true
+		count, known = len(args), len(args) <= 1
 	case "act", "send":
 		count, known = 3, true
 	case "preview", "reply", "discard":
@@ -151,12 +171,14 @@ func cli(ctx context.Context, args []string) error {
 		}
 		action = "audit"
 	}
-	s, err := openStore(root, action != "preview" && action != "repair-preview" && action != "status" && action != "review" && action != "audit" && action != "list")
+	s, err := openStore(root, action != "batch" && action != "preview" && action != "repair-preview" && action != "status" && action != "review" && action != "audit" && action != "list")
 	if err != nil {
 		return err
 	}
 	defer s.close()
 	switch action {
+	case "batch-open", "batch", "batch-close":
+		return batchCLI(s, action, args)
 	case "repair", "solve", "submit", "approve", "unpause-repair", "repair-trial", "repair-preview", "repair-send":
 		return repairCLI(ctx, s, action, args)
 	case "investigate", "trial", "preview", "act", "send", "reply", "discard":

@@ -214,7 +214,7 @@ func TestRepairConflicts(t *testing.T) {
 func TestRepairTrial(t *testing.T) {
 	s := env(t)
 	local := newRepair(t, s)
-	v, e := beginRepair(bg, s, "deadline", "", true)
+	v, e := beginRepairInBatch(bg, s, "deadline", "", true, testBudget(t, s))
 	must(t, e)
 	_, e = repairPacket(local)
 	expect(t, e != nil)
@@ -247,10 +247,10 @@ func TestRepairTrial(t *testing.T) {
 		body, e := repairPacket(v)
 		must(t, e)
 		old := v
-		w, d, e := proposeRepair(bg, s, v.ID, v.Head, repairMode{remote: provider, approval: digest(body)})
+		w, d, e := proposeRepair(bg, s, v.ID, v.Head, repairMode{remote: provider, approval: approvalFor(v, body)})
 		must(t, e)
 		expect(t, calls == i && len(w.Repair.Attempts) == i && w.Repair.Attempts[i-1].Usage.InputTokens == 320)
-		_, _, e = proposeRepair(bg, s, old.ID, old.Head, repairMode{remote: provider, approval: digest(body)})
+		_, _, e = proposeRepair(bg, s, old.ID, old.Head, repairMode{remote: provider, approval: approvalFor(v, body)})
 		expect(t, e != nil && calls == i)
 		if i == 1 {
 			expect(t, d == nil && w.Phase == "proposing")
@@ -269,7 +269,7 @@ func TestRepairControls(t *testing.T) {
 	for _, mode := range []string{"cancel", "pause", "lost", "truncated", "duplicate", "extra", "wrong-mode", "old-id"} {
 		t.Run(mode, func(t *testing.T) {
 			s := env(t)
-			v, e := beginRepair(bg, s, "deadline", "", true)
+			v, e := beginRepairInBatch(bg, s, "deadline", "", true, testBudget(t, s))
 			must(t, e)
 			calls := 0
 			p := &deepSeek{key: testKey, transport: fakeTransport(func(req *http.Request) (*http.Response, error) {
@@ -301,13 +301,13 @@ func TestRepairControls(t *testing.T) {
 			})}
 			b, e := repairPacket(v)
 			must(t, e)
-			m := repairMode{remote: p, approval: digest(b)}
+			m := repairMode{remote: p, approval: approvalFor(v, b)}
 			if mode == "old-id" {
 				v, _, e = proposeRepair(bg, s, v.ID, v.Head, m)
 				must(t, e)
 				b, e = repairPacket(v)
 				must(t, e)
-				m.approval = digest(b)
+				m.approval = approvalFor(v, b)
 			}
 			_, _, e = proposeRepair(bg, s, v.ID, v.Head, m)
 			expect(t, e != nil && !strings.Contains(e.Error(), testKey))

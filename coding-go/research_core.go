@@ -70,6 +70,19 @@ func (i *investigation) cost(a readAction) int {
 	return 1
 }
 
+// One host step for live, local, portable and recorded decisions. Callers
+// choose the input snapshot and commit only after their own final guards.
+func (i *investigation) evaluate(files [][]byte, f *finding) (string, error) {
+	a := f.Action
+	if a.valid() && a.Name == "read_file" && a.File <= len(files) {
+		f.LastLine = min(len(linesOf(files[a.File-1])), a.Start+a.Count-1)
+	}
+	if !i.accept(*f) {
+		return "", errAction
+	}
+	return perform(files, a)
+}
+
 func (i *investigation) accept(f finding) bool {
 	a := f.Action
 	if !a.valid() || a.File > len(i.Inputs) || i.Tools+i.cost(a) > toolLimit || f.Answer != "" || f.Millis < 0 || f.Millis > 300000 {
