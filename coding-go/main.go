@@ -55,6 +55,16 @@ func report(s *store, id string, reveal bool) error {
 	o, issue := observe(s.root, v)
 	if !reveal {
 		redact(&o.Task)
+	} else if issue == nil && v.Research != nil {
+		files, e := v.Research.snapshot(s.root)
+		if e != nil {
+			return e
+		}
+		transcript, e := v.Research.context(files)
+		if e != nil {
+			return e
+		}
+		o.ToolResults = transcript.History
 	}
 	if err := emit(o); err != nil {
 		return err

@@ -9,7 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
+	"golang.org/x/term"
 	"os"
 	"strings"
 	"time"
@@ -87,15 +87,30 @@ func probe() error {
 		}
 		return json.NewEncoder(os.Stdout).Encode(map[string]any{"Endpoint": endpoint, "Model": flash, "Goal": trialGoal, "Files": []string{string(publicSample()[0]), string(publicSample()[1])}, "MaxRequests": trialCalls, "MaxBody": maxBody, "MaxOutput": maxOutput, "FirstRequest": string(b), "SHA256": digest(b)})
 	case "--approve-public-sample":
-		info, e := os.Stdin.Stat()
-		if e != nil || info.Mode()&os.ModeNamedPipe == 0 {
-			return errProvider
+		if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
+			return errors.New("interactive terminal required")
 		}
-		raw, e := io.ReadAll(io.LimitReader(os.Stdin, 259))
+		if _, e := os.Lstat("public-trial.jsonl"); !os.IsNotExist(e) {
+			return errors.New("existing trial or inaccessible location")
+		}
+		fmt.Println("Media Agent | One public sample only | DeepSeek API")
+		fmt.Println(endpoint, flash)
+		fmt.Println("Two embedded Go examples. Maximum 4 requests, 512 output tokens each.")
+		fmt.Println("No private files. The key stays in this process and goes to DeepSeek over HTTPS.")
+		fmt.Println("Leave blank to cancel. Do not use your login password.")
+		fmt.Print("DeepSeek API key (hidden): ")
+		raw, e := term.ReadPassword(int(os.Stdin.Fd()))
+		fmt.Println()
+		defer clear(raw)
+		if e != nil || len(raw) > 258 {
+			return errors.New("invalid input")
+		}
 		key := strings.TrimSpace(string(raw))
-		if e != nil || len(raw) > 258 || !keyOK(key) {
-			return errors.New("missing credential")
+		if !keyOK(key) {
+			return errors.New("no valid key supplied")
 		}
+		clear(raw)
+		fmt.Println("Running the public trial. This window will close when done.")
 		f, e := os.OpenFile("public-trial.jsonl", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 		if e != nil {
 			return errors.New("cannot reserve a new public trial; inspect existing receipts")

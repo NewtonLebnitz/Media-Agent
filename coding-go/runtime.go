@@ -78,7 +78,8 @@ func candidate(root *os.Root, p Plan) ([]byte, error) {
 }
 
 type observation struct {
-	Explanation                             string `json:",omitempty"`
+	ToolResults                             []reading `json:",omitempty"`
+	Explanation                             string    `json:",omitempty"`
 	Control, Outcome, Conflict              string
 	BehaviorVerified                        bool
 	Task                                    state

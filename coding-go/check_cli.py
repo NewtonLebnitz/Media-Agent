@@ -121,7 +121,11 @@ def investigation(exe, cwd):
         v = invoke("act", *key(v), tool, data=json.dumps(data))
     assert v["Task"]["Phase"] == "clarifying"
     assert "Units?" not in json.dumps(v)
-    assert "Units?" in json.dumps(invoke("review", key(v)[0]))
+    review = invoke("review", key(v)[0])
+    assert "Units?" in json.dumps(review)
+    assert "return 9" in review["ToolResults"][3]["Result"]
+    assert "PRIVATE_FIXTURE" not in json.dumps(review)
+    assert "return 9" not in json.dumps(v)
     v = invoke("reply", *key(v), data="Milliseconds")
     v = invoke("act", *key(v), "finish", data='{"file":1,"line":2,"text":"Inspect units"}')
     assert v["Outcome"] == "inspection-only" and not v["BehaviorVerified"]

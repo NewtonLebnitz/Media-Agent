@@ -48,8 +48,10 @@ jobs:
       - name: Test the isolated public sample without credentials
         run: |
           files="sample_probe.go research_core.go research_tools.go deepseek.go"
-          go test -count=1 -v $files sample_probe_test.go
-          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o "$RUNNER_TEMP/public-probe.exe" $files
+          go test -modfile=probe.mod -mod=readonly -count=1 -v $files sample_probe_test.go
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -modfile=probe.mod -mod=readonly -trimpath -ldflags="-s -w" -o "$RUNNER_TEMP/public-probe.exe" $files
+          go mod verify -modfile=probe.mod
+          git diff --exit-code -- probe.mod probe.sum
           sha256sum "$RUNNER_TEMP/public-probe.exe"
       - name: Run uncached tests and reject skipped cases
         shell: bash
