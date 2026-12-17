@@ -182,8 +182,22 @@ func reviewCLI(ctx context.Context, args []string, in io.Reader, out, log io.Wri
 		ev.Kind = "offline"
 		var line string
 		line, err = readReviewInput(in, 16384)
-		if err != nil || json.Unmarshal([]byte(line), &ev.Calls) != nil || encodeAgent(ev.Calls) != line {
+		var packet struct {
+			Calls []struct {
+				ID, Name  string
+				Arguments json.RawMessage
+			}
+		}
+		d := json.NewDecoder(strings.NewReader(line))
+		d.DisallowUnknownFields()
+		if err != nil || !uniqueObject([]byte(line)) || d.Decode(&packet) != nil || len(packet.Calls) == 0 || len(packet.Calls) > reviewBatch {
 			return errAction
+		}
+		for _, c := range packet.Calls {
+			if !plain(c.ID, 160) || !plain(c.Name, 48) || !uniqueObject(c.Arguments) {
+				return errAction
+			}
+			ev.Calls = append(ev.Calls, reviewCall{c.ID, c.Name, string(c.Arguments)})
 		}
 	default:
 		return errors.New(reviewHelp)

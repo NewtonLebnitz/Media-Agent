@@ -104,8 +104,15 @@ func TestReviewRecovery(t *testing.T) {
 		expect(t, e != nil)
 	}
 }
+
+type reviewCancelOnClose struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (b reviewCancelOnClose) Close() error { b.cancel(); return b.ReadCloser.Close() }
 func TestReviewInterrupted(t *testing.T) {
-	for _, kind := range []string{"disconnect", "cancel", "late", "echo", "malformed", "redirect", "repeat", "disk", "control"} {
+	for _, kind := range []string{"disconnect", "cancel", "late", "after-decode", "echo", "malformed", "redirect", "repeat", "disk", "control"} {
 		t.Run(kind, func(t *testing.T) {
 			t.Chdir(t.TempDir())
 			a, e := createReview(reviewFixture())
@@ -126,6 +133,10 @@ func TestReviewInterrupted(t *testing.T) {
 					return nil, io.ErrUnexpectedEOF
 				case "late":
 					cancel()
+				case "after-decode":
+					res := fakeResponse(200, wireReply("after", "list_files", "{}"))
+					res.Body = reviewCancelOnClose{res.Body, cancel}
+					return res, nil
 				case "echo":
 					return fakeResponse(200, wireReply("x", "ask_user", `{"text":"\u0073ynthetic-key-never-sent"}`)), nil
 				case "redirect":
@@ -150,7 +161,9 @@ func TestReviewInterrupted(t *testing.T) {
 			_, e = reviewPreview(after)
 			expect(t, e != nil)
 			switch kind {
-			case "late", "echo":
+			case "late":
+				expect(t, after.Progress.Status == "pending" && after.Account.Unknown == 1 && after.Account.KnownOutput == 0 && len(after.Progress.Steps) == 0)
+			case "after-decode", "echo":
 				expect(t, after.Progress.Status == "not-adopted" && after.Account.KnownOutput == 43)
 			case "control":
 				expect(t, after.Progress.Status == "cancelled" && after.Account.Unknown == 1)

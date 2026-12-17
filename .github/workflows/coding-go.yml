@@ -93,6 +93,7 @@ jobs:
         run: |
           go build -tags netgo,osusergo,sqlite_omit_load_extension -trimpath -ldflags="-s -w -linkmode external -extldflags -static" -o "$RUNNER_TEMP/media-code" .
           "$RUNNER_TEMP/media-code" agent mock
+          python3 -IBS check_review.py "$RUNNER_TEMP/media-code"
           python3 -IBS check_cli.py "$RUNNER_TEMP/media-code"
           sha256sum "$RUNNER_TEMP/media-code"
       - name: Check out only the pinned public alpha.3.1 source for comparison

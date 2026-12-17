@@ -85,8 +85,14 @@ func reviewPacket(t *reviewTask) ([]byte, error) {
 		if e == nil && len(b) <= maxBody {
 			return b, nil
 		}
-		if last || len(nav) <= 1 {
+		if last {
 			return nil, errAction
+		}
+		if len(nav) <= 1 {
+			// Keep the complete evidence and close early if the tool
+			// definitions and the most recent observation no longer fit.
+			last = true
+			continue
 		}
 		nav = nav[1:]
 	}
