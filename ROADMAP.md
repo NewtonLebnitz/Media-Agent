@@ -8,7 +8,7 @@ Today, Codex handles the conversation and calls local tools to edit media. You c
 | --- | --- | --- |
 | A stronger creative partner | Discuss the brief, check evidence and review samples | Reason about the entire piece and track how a new decision changes it |
 | Version control for media | Branch, compare and restore whole versions | Reuse individual changes from different drafts, spot conflicts and undo selected edits |
-| Our own agent infrastructure | [Let a model choose read-only tools on a public example](coding-go/AGENT.md) | Run an independent agent with model APIs or optional on-device models |
+| Our own agent infrastructure | [Investigate selected Go files from a Git commit](coding-go/REVIEW.md) | Run an independent agent with model APIs or optional on-device models |
 | A benchmark for video editing agents | Run [software tests](tests/README.md) for individual tools and workflows | Measure how well an agent works with a creator across several rounds of editing |
 | [Skydive](#5-skydive) | Preview media in a local browser | Let the agent operate desktop apps with very little delay between seeing a change and taking the next action |
 
@@ -69,7 +69,7 @@ The [Go runtime](coding-go/README.md) can walk through scripted timing exercises
 
 The [public investigation](coding-go/INVESTIGATE.md) lets a model choose read-only tools for two fixed Go files. A separate opt-in trial asks for a repair to the built-in subtitle example. We want to evaluate real model suggestions on unfamiliar tasks and measure how often the agent accepts a bad fix or rejects a useful one. Later we want to apply these controls to creative work, including edits where the right response is to ask the creator a question.
 
-Both trials can use a [shared request budget](coding-go/BUDGET.md). The [offline explorer](coding-go/EXPLORE.md) follows a literal across a selected Go directory and returns candidate declarations with source references. The [five-file exercise](coding-go/AGENT.md) lets a model choose tools after each observation. It uses a separate per-session budget. Next we want to compare unfamiliar tasks, add explicit review of a selected source snapshot before sharing it and check proposed changes across files.
+Both trials can use a [shared request budget](coding-go/BUDGET.md). The [offline explorer](coding-go/EXPLORE.md) follows a literal across a selected Go directory and returns candidate declarations with source references. The [five-file exercise](coding-go/AGENT.md) lets a model choose tools after each observation. It uses a separate per-session budget. The [repository review](coding-go/REVIEW.md) supports a question, a committed source selection, a sharing preview and serial batches of read-only tools. Next we want to compare unfamiliar tasks, improve relevance and evaluate proposed changes across files before enabling writes.
 
 We plan to keep the Codex workflow and add an independent agent that can understand a task, choose tools, check results and pause to discuss a decision. The first priority is the software that coordinates this work.
 

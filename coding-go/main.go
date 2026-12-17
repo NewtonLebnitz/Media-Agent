@@ -15,7 +15,8 @@ import (
 	"time"
 )
 
-const usage = `media-code 0.2.0-alpha.5 | Linux / WSL
+const usage = `media-code 0.2.0-alpha.6 | Linux / WSL
+  repo start|preview|run|step|answer|cancel|status|replay  investigate selected Git blobs
   agent preview|mock|replay          inspect the fixed trial or run without a network
   agent public-run GRANT             one public question, private credential pipe
   explore init                      create separate offline investigation state
@@ -126,6 +127,9 @@ func cli(ctx context.Context, args []string) error {
 	}
 	action := args[0]
 	args = args[1:]
+	if action == "repo" {
+		return reviewCLI(ctx, args, os.Stdin, os.Stdout, os.Stderr, func() (deepSeek, error) { return privateProvider(ctx) })
+	}
 	if action == "agent" {
 		return agentCLI(ctx, args, func() (deepSeek, error) { return privateProvider(ctx) }, os.Stdout, os.Stderr)
 	}
@@ -318,6 +322,9 @@ func main() {
 		limit = 60 * time.Second
 	}
 	if len(os.Args) > 2 && os.Args[1] == "agent" && os.Args[2] == "public-run" {
+		limit = 200 * time.Second
+	}
+	if len(os.Args) > 2 && os.Args[1] == "repo" && os.Args[2] == "run" {
 		limit = 200 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(ctx, limit)
