@@ -32,6 +32,9 @@ func TestAgentLoopSmall(t *testing.T) {
 
 type decideFunc func(context.Context, []byte) (modelChoice, error)
 
+func (decideFunc) Prepare(goal, plan string, h []exchangePair, remaining int) ([]byte, error) {
+	return agentPacket(goal, plan, h, remaining)
+}
 func (f decideFunc) Decide(ctx context.Context, b []byte) (modelChoice, error) { return f(ctx, b) }
 func choice(n int, name, args string) modelChoice {
 	id := "id_" + string(rune('a'+n))

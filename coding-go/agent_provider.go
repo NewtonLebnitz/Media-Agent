@@ -22,9 +22,14 @@ type modelChoice struct {
 // A decision provider has no access to the work directory, executor or
 // receipt writer. Only the public runner below is wired to a network provider.
 type decisionProvider interface {
+	Prepare(goal, plan string, history []exchangePair, remaining int) ([]byte, error)
 	Decide(context.Context, []byte) (modelChoice, error)
 }
 type flashDecisions struct{ client deepSeek }
+
+func (flashDecisions) Prepare(goal, plan string, h []exchangePair, remaining int) ([]byte, error) {
+	return agentPacket(goal, plan, h, remaining)
+}
 
 func (p flashDecisions) Decide(ctx context.Context, body []byte) (modelChoice, error) {
 	var call modelChoice

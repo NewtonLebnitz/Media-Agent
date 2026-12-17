@@ -141,7 +141,7 @@ func runDecisions(ctx context.Context, v investigationView, provider decisionPro
 		if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) < 20*time.Second {
 			return end("time-limit", nil)
 		}
-		body, e := agentPacket(v.Goal, report.Plan, s.history, agentTurns-n+1)
+		body, e := provider.Prepare(v.Goal, report.Plan, s.history, agentTurns-n+1)
 		if e != nil {
 			return end("context-limit", nil)
 		}
@@ -213,6 +213,9 @@ type scriptedDecisions struct {
 	Offset  int
 }
 
+func (*scriptedDecisions) Prepare(goal, plan string, h []exchangePair, remaining int) ([]byte, error) {
+	return agentPacket(goal, plan, h, remaining)
+}
 func (p *scriptedDecisions) Decide(ctx context.Context, _ []byte) (modelChoice, error) {
 	if p.Offset >= len(p.Choices) || ctx.Err() != nil {
 		return modelChoice{}, errSession
