@@ -137,6 +137,10 @@ func nearbyCalls(b []byte, first, last, focus int) []string {
 		case *ast.SelectorExpr:
 			name = v.Sel.Name
 		}
+		switch name {
+		case "len", "cap", "min", "max", "append", "copy", "make", "new", "panic", "recover", "close", "delete", "clear", "print", "println", "string", "int", "byte":
+			return true
+		}
 		if name != "" && len(name) <= 64 {
 			d := line - focus
 			if d < 0 {
