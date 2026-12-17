@@ -130,6 +130,13 @@ We welcome changes to the code, documentation, skills and benchmarks. You can al
 
 See the [contribution guide](CONTRIBUTING.md) for an example.
 
+## Contributors
+
+- [@NewtonLebnitz](https://github.com/NewtonLebnitz) built the media editing tools and wrote the original skills and guides.
+- [@Bingo-Xiang](https://github.com/Bingo-Xiang) built the [Go coding agent](coding-go/README.md) and added its automated checks.
+
+[View the contributor graph on GitHub](https://github.com/NewtonLebnitz/Media-Agent/graphs/contributors).
+
 ## Guides
 
 [Creative decisions](docs/direction.md) · [Editorial references](docs/craft.md) · [Comparing proposals](docs/proposals.md) · [Branches](docs/editions.md) · [Detailed comparisons](docs/deep-compare.md) · [Library and recovery](docs/library.md) · [Diagnostics](docs/diagnostics.md)
