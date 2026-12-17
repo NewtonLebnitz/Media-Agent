@@ -256,6 +256,10 @@ func parseResponse(b []byte, reportOnly bool) (decision, error) {
 	return decodeCompletion(b, reportOnly, func(text string) (readAction, error) { return decodeTool("finish", text) })
 }
 func decodeCompletion(b []byte, reportOnly bool, decode func(string) (readAction, error)) (decision, error) {
+	return decodeWithTool(b, reportOnly, decode, func(_, name, args string) (readAction, error) { return decodeTool(name, args) })
+}
+
+func decodeWithTool(b []byte, reportOnly bool, decode func(string) (readAction, error), tool func(string, string, string) (readAction, error)) (decision, error) {
 	var c completion
 	if len(b) > maxReply || !uniqueObject(b) || json.Unmarshal(b, &c) != nil {
 		return failed("json", 200)
@@ -294,7 +298,7 @@ func decodeCompletion(b []byte, reportOnly bool, decode func(string) (readAction
 	if call.Type != "function" || !plain(call.ID, 160) {
 		return reject("function")
 	}
-	a, e := decodeTool(call.Function.Name, call.Function.Arguments)
+	a, e := tool(call.ID, call.Function.Name, call.Function.Arguments)
 	if e != nil {
 		return reject("arguments")
 	}
