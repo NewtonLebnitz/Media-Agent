@@ -150,3 +150,16 @@ func TestAgentContext(t *testing.T) {
 	_, e = agentPacket("original question", "", h, 1)
 	expect(t, e != nil)
 }
+
+func TestAgentRecheckAfterRead(t *testing.T) {
+	s := sessionState{seen: map[string]bool{}}
+	v := publicInvestigation()
+	claim := encodeAgent(proposal{Text: "Check the rounding boundary.", Evidence: []citation{{2, 3}, {4, 3}}})
+	try := func(n int, name, args string) actionResult { return s.observe(v, choice(n, name, args), n, 200) }
+	expect(t, try(1, "finish", claim).Rejected)
+	expect(t, try(2, "read_file", `{"file":2,"start":2,"count":2}`).Read != nil)
+	expect(t, try(3, "finish", claim).Rejected)
+	expect(t, try(4, "read_file", `{"file":4,"start":2,"count":2}`).Read != nil)
+	expect(t, try(5, "read_file", `{"file":4,"start":2,"count":2,"plan":"A new plan"}`).Rejected)
+	expect(t, try(6, "finish", claim).Stop == "finish" && !s.reports.BehaviorVerified && len(s.reports.Evidence) == 2)
+}

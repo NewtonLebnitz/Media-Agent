@@ -64,8 +64,12 @@ func (s *sessionState) observe(v investigationView, c modelChoice, n, size int) 
 		if s.seen[key] {
 			result = correction("This exact action already ran. Use its observation or change strategy.")
 		} else {
-			s.seen[key] = true
 			result = executeProposal(v, a, s.reports.Evidence)
+			// A rejected finish may become valid after another source read.
+			// A rejection still counts toward the no-progress limit.
+			if !result.Rejected {
+				s.seen[key] = true
+			}
 		}
 	}
 	if result.Rejected {

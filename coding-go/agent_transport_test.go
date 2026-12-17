@@ -57,7 +57,7 @@ func TestAgentRealPathWithoutNetwork(t *testing.T) {
 				return fakeResponse(200, wireReply(id, "read_file", `{"file":2,"start":1,"count":4}`)), nil
 			case 4:
 				expect(t, strings.Contains(body, "nowMS") && !strings.Contains(body, "int64(seconds)"))
-				return fakeResponse(200, wireReply(id, "finish", `{"text":"premature","evidence":[{"file":2,"line":3},{"file":4,"line":3}]}`)), nil
+				return fakeResponse(200, wireReply(id, "finish", `{"text":"Conversion before scaling loses fractional seconds. Inspect 2749 and 2750 ms.","evidence":[{"file":2,"line":3},{"file":4,"line":3}]}`)), nil
 			case 5:
 				expect(t, strings.Contains(body, "Unverified citations"))
 				return fakeResponse(200, wireReply(id, "read_file", `{"file":4,"start":1,"count":4}`)), nil

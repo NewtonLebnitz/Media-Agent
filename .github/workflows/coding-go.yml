@@ -44,7 +44,7 @@ jobs:
           test ! -s "$RUNNER_TEMP/format"
           go vet ./...
       - name: Gate one model decision, evidence and loop limits first
-        run: go test -count=1 -v -timeout=30s -run '^TestAgent(FirstGate|ArgumentGate|LoopSmall|Limits|Context|RealPathWithoutNetwork|ProviderBoundaries|AdaptedView)$' .
+        run: go test -count=1 -v -timeout=30s -run '^TestAgent(FirstGate|ArgumentGate|LoopSmall|RecheckAfterRead|Limits|Context|RealPathWithoutNetwork|ProviderBoundaries|AdaptedView)$' .
       - name: Check local refusals, pipe ownership and repository scope first
         run: go test -count=1 -v -timeout=30s -run '^Test(RejectedLocalAction|ReplyDoesNotBlockWorkspace|FiveFileReadOnly|ScopeLimits|TraceAcrossFiles)$' .
       - name: Check a shared allowance and the original public request first
