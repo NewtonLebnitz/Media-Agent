@@ -45,6 +45,8 @@ jobs:
           go vet ./...
       - name: Verify one immutable source selection first
         run: go test -count=1 -v -timeout=30s -run '^TestReviewSnapshot$' .
+      - name: Check atomic batches and evidence before the full suite
+        run: go test -count=1 -v -timeout=30s -run '^TestReview(Batch|Search)$' .
       - name: Gate one model decision, evidence and loop limits first
         run: go test -count=1 -v -timeout=30s -run '^TestAgent(FirstGate|ArgumentGate|LoopSmall|Closing|LegacyReplayOnly|RecheckAfterRead|Limits|Context|RealPathWithoutNetwork|ProviderBoundaries|AdaptedView)$' .
       - name: Check local refusals, pipe ownership and repository scope first

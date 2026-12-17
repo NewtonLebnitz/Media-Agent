@@ -76,6 +76,9 @@ var decisionTools = []functionRule{
 }
 
 func parseProposal(name, args string) (proposal, error) {
+	return parseForScope(name, args, maxSources, 2)
+}
+func parseForScope(name, args string, files, minimum int) (proposal, error) {
 	var a proposal
 	raw := []byte(args)
 	if len(raw) > 4096 || !uniqueObject(raw) {
@@ -108,7 +111,7 @@ func parseProposal(name, args string) (proposal, error) {
 		a.Name = name
 		switch name {
 		case "read_file":
-			if a.File < 1 || a.File > maxSources || a.Start < 1 || a.Start > maxBytes || a.Count < 1 || a.Count > 24 {
+			if a.File < 1 || a.File > files || a.Start < 1 || a.Start > maxBytes || a.Count < 1 || a.Count > 24 {
 				return proposal{}, errAction
 			}
 		case "glob", "grep", "find_symbol":
@@ -124,7 +127,7 @@ func parseProposal(name, args string) (proposal, error) {
 				}
 			}
 		case "finish":
-			if len(a.Evidence) < 2 || len(a.Evidence) > 6 || !plain(a.Text, 1800) {
+			if len(a.Evidence) < minimum || len(a.Evidence) > 6 || !plain(a.Text, 1800) {
 				return proposal{}, errAction
 			}
 		case "ask_user", "report_insufficient":
@@ -152,6 +155,9 @@ type actionResult struct {
 
 func correction(reason string) actionResult { return actionResult{Observation: reason, Rejected: true} }
 func cite(v investigationView, refs []citation, reads []inspectionLine) error {
+	return citeMinimum(v, refs, reads, 2)
+}
+func citeMinimum(v investigationView, refs []citation, reads []inspectionLine, minimum int) error {
 	found := map[int]bool{}
 	for _, r := range refs {
 		if r.File < 1 || r.File > len(v.Files) || r.Line <= 0 {
@@ -170,7 +176,7 @@ func cite(v investigationView, refs []citation, reads []inspectionLine) error {
 		}
 		found[r.File] = true
 	}
-	if len(found) < 2 {
+	if len(found) < minimum {
 		return errAction
 	}
 	return nil
@@ -218,8 +224,13 @@ func executeProposal(v investigationView, a proposal, reads []inspectionLine) ac
 	if name != "read_file" {
 		return actionResult{Observation: result}
 	}
-	f := v.Files[a.File-1]
-	lines := linesOf(files[a.File-1])
+	return readPhysical(v.Files[a.File-1], a)
+}
+func readPhysical(f sourceUnit, a proposal) actionResult {
+	lines := linesOf([]byte(f.Code))
+	if a.Start < 1 || a.Start > len(lines) {
+		return correction("Check the file length and line range.")
+	}
 	end := min(len(lines), a.Start+a.Count-1)
 	var text strings.Builder
 	text.WriteString("File " + strconv.Itoa(a.File) + " " + f.Name + "\n")
@@ -229,7 +240,7 @@ func executeProposal(v investigationView, a proposal, reads []inspectionLine) ac
 	if text.Len() > 4096 {
 		return correction("Too many bytes. Ask for fewer lines.")
 	}
-	return actionResult{Observation: text.String(), Read: &inspectionLine{a.File, f.Name, digest(files[a.File-1]), a.Start, end}}
+	return actionResult{Observation: text.String(), Read: &inspectionLine{a.File, f.Name, digest([]byte(f.Code)), a.Start, end}}
 }
 
 var errSession = errors.New("agent session unavailable or inconsistent; inspect its existing receipt")

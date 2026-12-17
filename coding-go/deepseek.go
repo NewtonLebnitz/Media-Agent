@@ -260,6 +260,12 @@ func decodeCompletion(b []byte, reportOnly bool, decode func(string) (readAction
 }
 
 func decodeWithTool(b []byte, reportOnly bool, decode func(string) (readAction, error), tool func(string, string, string) (readAction, error)) (decision, error) {
+	return decodeEnvelope(b, func(c completion, u receipt) (decision, error) {
+		return decodeSingle(c, u, reportOnly, decode, tool)
+	})
+}
+
+func decodeEnvelope(b []byte, accept func(completion, receipt) (decision, error)) (decision, error) {
 	var c completion
 	if len(b) > maxReply || !uniqueObject(b) || json.Unmarshal(b, &c) != nil {
 		return failed("json", 200)
@@ -274,6 +280,10 @@ func decodeWithTool(b []byte, reportOnly bool, decode func(string) (readAction, 
 	if !u.valid() || u.InputTokens+u.OutputTokens != c.Usage.Total {
 		return failed("usage", 200)
 	}
+
+	return accept(c, u)
+}
+func decodeSingle(c completion, u receipt, reportOnly bool, decode func(string) (readAction, error), tool func(string, string, string) (readAction, error)) (decision, error) {
 	reject := func(reason string) (decision, error) {
 		return decision{}, &providerFailure{Stage: reason, Status: 200, Tokens: u}
 	}
