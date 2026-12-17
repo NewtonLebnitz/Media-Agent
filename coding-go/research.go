@@ -145,6 +145,9 @@ func (i *investigation) inspect(root *os.Root, v state) (observation, error) {
 		o.Next = "review " + v.ID
 	case i.Calls >= i.limit() || i.Tools >= toolLimit || v.Seq >= maxEvents-8:
 		o.Next = "limit reached; review or cancel"
+		if v.Phase == "clarifying" {
+			o.Next = "question saved; task limit reached, no continuation available; review or cancel"
+		}
 	case v.Phase == "clarifying":
 		o.Next = "review the question, then reply " + key + " via stdin"
 	case i.PublicTrial && v.BatchID == "":

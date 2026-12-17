@@ -291,6 +291,8 @@ func (r *repairTask) inspect(root *os.Root, v state) (observation, error) {
 		o.Verification = "in-memory contract checks passed"
 	case v.Paused:
 		o.Next = "unpause-repair " + key
+	case r.Public && v.BatchID == "":
+		o.Next = "preview-only; no batch attached"
 	case r.Public:
 		o.Next = "repair-preview " + key
 	default:

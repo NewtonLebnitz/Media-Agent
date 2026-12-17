@@ -145,6 +145,13 @@ func (s *store) reserveModel(v state, body []byte) (state, charge, error) {
 	if err != nil || b.Budget == nil {
 		return state{}, charge{}, errBudget
 	}
+	now, err := s.replay(tx, v.ID)
+	if err != nil || now.Head != v.Head {
+		return state{}, charge{}, stale
+	}
+	if _, err = matchRequests(tx, now, b); err != nil {
+		return state{}, charge{}, err
+	}
 	c := charge{Task: v.ID, Request: nonce(), BodyHash: digest(body), Bytes: len(body)}
 	var e event
 	switch {

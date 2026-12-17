@@ -41,18 +41,21 @@ func approvalFor(v state, body []byte) string {
 func previewCall(s *store, v state, body []byte, taskLeft int) error {
 	out := map[string]any{"Endpoint": endpoint, "Model": flash, "Bytes": len(body), "SHA256": digest(body), "Body": string(body), "TaskCallsRemaining": taskLeft, "MaxOutputTokens": maxOutput, "Batch": v.BatchID, "Mode": "preview-only", "CallsRemaining": 0}
 	if v.BatchID != "" {
-		b, err := s.get(v.BatchID)
-		if err != nil || b.Budget == nil {
-			return errBudget
+		_, b, err := s.accounting(v)
+		if err != nil {
+			return err
 		}
-		left := b.Budget.Left()
+		left := b.Left()
 		out["Remaining"] = left
 		out["Mode"] = "public"
-		if b.Budget.permits(len(body)) {
+		check := b.check(len(body))
+		out["Admission"] = check
+		if len(check.Reasons) == 0 {
 			out["Approval"] = approvalFor(v, body)
 			out["CallsRemaining"] = min(taskLeft, left.Calls)
 		} else {
 			out["Blocked"] = "batch closed or insufficient"
+			out["Next"] = "Review Admission and the current batch. No request sent."
 		}
 	}
 	return emit(out)

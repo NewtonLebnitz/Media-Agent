@@ -108,7 +108,7 @@ func TestLocalAtomicity(t *testing.T) {
 	}
 	expect(t, v.Research.Tools == toolLimit && v.Research.Pending == "")
 }
-func TestInputLimits(t *testing.T) {
+func TestPromptPipeLimits(t *testing.T) {
 	old := os.Stdin
 	defer func() { os.Stdin = old }()
 	for _, data := range []string{"ok", "toolong", "\xff", ""} {

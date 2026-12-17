@@ -69,6 +69,28 @@ func report(s *store, id string, reveal bool) error {
 		return batchReport(v)
 	}
 	o, issue := observe(s.root, v)
+	if v.BatchID != "" {
+		requests, b, e := s.accounting(v)
+		if e != nil {
+			o.AccountingIssue = e.Error()
+			o.Next = "inspect inconsistent history; do not send"
+			issue = e
+		} else {
+			o.Requests = requests
+			if v.Phase == "clarifying" && !v.Cancelled && !v.Paused && !b.permits(1) {
+				o.Next = "question saved; batch cannot continue, review or cancel"
+			}
+			if len(requests) > 0 && !v.Cancelled {
+				p := requests[len(requests)-1]
+				if p.Metering == "known" && p.Action == "not-adopted" {
+					o.Next = "usage recorded, no action adopted; review before discard or cancellation; never resend automatically"
+					if v.Repair != nil {
+						o.Next = "usage recorded, no action adopted; inspect or cancel, never resend"
+					}
+				}
+			}
+		}
+	}
 	if !reveal {
 		redact(&o.Task)
 	} else if issue == nil && v.Research != nil {
