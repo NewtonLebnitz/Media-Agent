@@ -26,7 +26,13 @@ The [portable probe](sample_probe.go) has a narrower purpose. It has one exclusi
 
 Search returns locations. A read returns a bounded excerpt. Use physical lines even in files with Go line directives. Validate that the cited line was actually read, including end-of-file clipping. For the public example require a read from each input. These checks do not establish that the explanation is correct. Never count an analysis as a verified repair.
 
-## 5. Release gates
+## 5. Close the tool phase when the public sample is complete
+
+A live trial returned multiple actions after both snippets were available. The earlier adapter still required a tool call at this point. Keep the rejection of ambiguous replies. Once the host verifies coverage of every physical line against the embedded sample, it sends a separate JSON-only request without any tools. The request selects the response parser. A reply cannot switch modes. Treat empty content, duplicate fields, partial completions and actions attached to reports as failures.
+
+The portable probe recognizes one historical failure sequence and can spend the remaining fourth slot on a reviewed report. It regenerates the prior request digests from the two compiled samples. A new exclusive receipt is required before dispatch. The program never infers authorization from the prior receipts alone.
+
+## 6. Release gates
 
 Run a tiny tool fixture first. Test the standalone transport with fake credentials and an injected HTTP transport. Run the full offline Go suite, selected race tests and a separate process-level CLI check. Reject skipped tests in the full suite. CI has read-only repository permissions. It receives no model API keys. A real call requires a separate user decision.
 

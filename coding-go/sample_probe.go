@@ -5,6 +5,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -53,11 +54,70 @@ func priorMatches(path string) bool {
 	return e == nil && string(b) == string(expected)
 }
 
+// Reconstruct only the known legacy transcript, never send a receipt as input.
+// An arbitrary source path, model answer or query cannot become part of the report.
+func reportState(path string) (investigation, error) {
+	i := investigation{Goal: trialGoal, PublicTrial: true, Inputs: trialInputs(), Calls: 3}
+	info, e := os.Lstat(path)
+	if e != nil || !info.Mode().IsRegular() || info.Size() > 4096 {
+		return i, errAction
+	}
+	f, e := os.Open(path)
+	if e != nil {
+		return i, errAction
+	}
+	defer f.Close()
+	b, e := io.ReadAll(io.LimitReader(f, 4097))
+	lines := bytes.Split(b, []byte{'\n'})
+	if e != nil || len(b) > 4096 || len(lines) != 6 || len(lines[5]) != 0 {
+		return i, errAction
+	}
+	first := readAction{Name: "read_file", File: 1, Start: 1, Count: 4}
+	i.History = []finding{{Action: first, LastLine: 4}}
+	var second finding
+	var failure struct {
+		Elapsed int64           `json:"elapsed_ms"`
+		Failure providerFailure `json:"failure"`
+	}
+	if json.Unmarshal(lines[2], &second) != nil || second.Action != (readAction{Name: "read_file", File: 2, Start: 1, Count: 4}) || !i.accept(second) || second.LastLine != 4 {
+		return i, errAction
+	}
+	if json.Unmarshal(lines[4], &failure) != nil || failure.Elapsed < 0 || failure.Elapsed > 300000 || failure.Failure.Stage != "multiple-tool-calls" || failure.Failure.Status != 200 ||
+		!failure.Failure.Tokens.valid() || failure.Failure.Tokens.ResponseHash == second.Usage.ResponseHash {
+		return i, errAction
+	}
+	var check bytes.Buffer
+	enc := json.NewEncoder(&check)
+	if enc.Encode(map[string]any{"previous_unknown": 1, "initial_public_observation": first}) != nil {
+		return i, errAction
+	}
+	for n := 2; n <= 3; n++ {
+		in, e := i.context(publicSample())
+		if e != nil {
+			return i, e
+		}
+		in.Remaining = trialCalls - n + 1
+		payload, e := toolPacket(in)
+		if e != nil || enc.Encode(map[string]any{"request": n, "sha256": digest(payload), "bytes": len(payload), "model": flash}) != nil {
+			return i, errAction
+		}
+		if n == 2 {
+			if enc.Encode(second) != nil {
+				return i, errAction
+			}
+			i.History = append(i.History, second)
+		}
+	}
+	if enc.Encode(failure) != nil || !bytes.Equal(check.Bytes(), b) {
+		return i, errAction
+	}
+	return i, nil
+}
+
 func sampleRun(ctx context.Context, p analyst, f *os.File) error {
 	return boundedSample(ctx, p, f, false)
 }
 func boundedSample(ctx context.Context, p analyst, f *os.File, continuation bool) error {
-	files := publicSample()
 	i := investigation{Goal: trialGoal, PublicTrial: true, Inputs: trialInputs()}
 	if continuation {
 		i.Calls = 1
@@ -67,6 +127,10 @@ func boundedSample(ctx context.Context, p analyst, f *os.File, continuation bool
 		}
 		i.History = []finding{first}
 	}
+	return executeSample(ctx, p, f, i, "")
+}
+func executeSample(ctx context.Context, p analyst, f *os.File, i investigation, pin string) error {
+	files := publicSample()
 	for i.Calls < trialCalls {
 		in, e := i.context(files)
 		if e != nil {
@@ -75,6 +139,9 @@ func boundedSample(ctx context.Context, p analyst, f *os.File, continuation bool
 		body, e := p.prepare(in)
 		if e != nil {
 			return e
+		}
+		if pin != "" && (i.Calls != trialCalls-1 || !completeSample(in.History) || digest(body) != pin) {
+			return errAction
 		}
 		if ctx.Err() != nil || len(body) > maxBody || len(body) == 0 {
 			return errProvider
@@ -125,7 +192,7 @@ func boundedSample(ctx context.Context, p analyst, f *os.File, continuation bool
 }
 
 func probe() error {
-	if len(os.Args) != 2 {
+	if len(os.Args) != 2 && !(len(os.Args) == 3 && os.Args[1] == "--finish-public-sample") {
 		return errAction
 	}
 	switch os.Args[1] {
@@ -135,7 +202,9 @@ func probe() error {
 			return e
 		}
 		return json.NewEncoder(os.Stdout).Encode(map[string]any{"Endpoint": endpoint, "Model": flash, "Goal": trialGoal, "Files": []string{string(publicSample()[0]), string(publicSample()[1])}, "MaxRequests": trialCalls, "MaxBody": maxBody, "MaxOutput": maxOutput, "FirstRequest": string(b), "SHA256": digest(b)})
-	case "--approve-public-sample", "--continue-public-sample":
+	case "--approve-public-sample", "--continue-public-sample", "--preview-report", "--finish-public-sample":
+		var final investigation
+		reportOnly := os.Args[1] == "--preview-report" || os.Args[1] == "--finish-public-sample"
 		continuation := os.Args[1] == "--continue-public-sample"
 		receiptPath := "public-trial.jsonl"
 		limit := trialCalls
@@ -145,6 +214,32 @@ func probe() error {
 			}
 			receiptPath = "public-continuation.jsonl"
 			limit--
+		}
+		if reportOnly {
+			if !priorMatches("public-trial.jsonl") {
+				return errAction
+			}
+			var e error
+			final, e = reportState("public-continuation.jsonl")
+			if e != nil {
+				return e
+			}
+			in, e := final.context(publicSample())
+			if e != nil || !completeSample(in.History) {
+				return errAction
+			}
+			body, e := (deepSeek{}).prepare(in)
+			if e != nil {
+				return e
+			}
+			if os.Args[1] == "--preview-report" {
+				return json.NewEncoder(os.Stdout).Encode(map[string]any{"Endpoint": endpoint, "Body": string(body), "SHA256": digest(body), "Remaining": 1})
+			}
+			if digest(body) != os.Args[2] {
+				return errors.New("preview and check the final request digest")
+			}
+			receiptPath = "public-report.jsonl"
+			limit = 1
 		}
 		if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
 			return errors.New("interactive terminal required")
@@ -177,6 +272,9 @@ func probe() error {
 		defer f.Close()
 		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 		defer cancel()
+		if reportOnly {
+			return executeSample(ctx, deepSeek{key: key}, f, final, os.Args[2])
+		}
 		return boundedSample(ctx, deepSeek{key: key}, f, continuation)
 	default:
 		return errAction

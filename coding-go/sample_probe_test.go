@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"os"
@@ -56,6 +57,12 @@ func TestPublicProbe(t *testing.T) {
 					name, args = "ask_user", `{\"text\":\"Units?\"}`
 				}
 				reply := `{"id":"r` + string(rune('a'+calls)) + `","model":"deepseek-flash","object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","tool_calls":[{"type":"function","id":"id","function":{"name":"` + name + `","arguments":"` + args + `"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":50,"completion_tokens":10,"total_tokens":60}}`
+				if kind == "success" && calls == 3 {
+					if !bytes.Contains(b, []byte("json_object")) || bytes.Contains(b, []byte("tool_choice")) {
+						t.Fatal("expected only a report")
+					}
+					reply = probeReport
+				}
 				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(reply)), Header: http.Header{"Content-Type": {"application/json"}}}, nil
 			})}
 			err := sampleRun(ctx, p, f)
@@ -118,5 +125,87 @@ func TestRecoveryLimits(t *testing.T) {
 		if n == 200 && (calls != 3 || !bytes.Contains(data, []byte(`"request":4`))) {
 			t.Fatal("wrong request count")
 		}
+	}
+}
+
+const probeReport = `{"id":"new","model":"deepseek-flash","object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","content":"{\"file\":2,\"line\":3,\"text\":\"check rounding\"}"},"finish_reason":"stop"}],"usage":{"prompt_tokens":60,"completion_tokens":10,"total_tokens":70}}`
+
+func TestReportRecovery(t *testing.T) {
+	path := t.TempDir() + "/receipt"
+	first := readAction{Name: "read_file", File: 1, Start: 1, Count: 4}
+	second := finding{Action: readAction{Name: "read_file", File: 2, Start: 1, Count: 4}, LastLine: 4, Millis: 100, Usage: receipt{digest([]byte("read")), 120, 25}}
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	encode := func(v any) {
+		if e := enc.Encode(v); e != nil {
+			t.Fatal(e)
+		}
+	}
+	encode(map[string]any{"previous_unknown": 1, "initial_public_observation": first})
+	i := investigation{Goal: trialGoal, PublicTrial: true, Inputs: trialInputs(), History: []finding{{Action: first, LastLine: 4}}}
+	for _, n := range []int{2, 3} {
+		i.Calls = n - 1
+		in, e := i.context(publicSample())
+		if e != nil {
+			t.Fatal(e)
+		}
+		old, e := toolPacket(in)
+		if e != nil {
+			t.Fatal(e)
+		}
+		encode(map[string]any{"request": n, "model": flash, "bytes": len(old), "sha256": digest(old)})
+		if n == 2 {
+			encode(second)
+			i.History = append(i.History, second)
+		}
+	}
+	encode(map[string]any{"failure": providerFailure{"multiple-tool-calls", 200, receipt{digest([]byte("failure")), 110, 20}}, "elapsed_ms": 123})
+	original := b.Bytes()
+	for _, bad := range [][]byte{nil, original[:len(original)-1], bytes.Replace(original, []byte(`"request":3`), []byte(`"request":4`), 1), bytes.Replace(original, []byte(`"Query":""`), []byte(`"Query":"foreign"`), 1), bytes.Replace(original, []byte("multiple-tool-calls"), []byte("http"), 1), append(bytes.Clone(original), original...)} {
+		if e := os.WriteFile(path, bad, 0600); e != nil {
+			t.Fatal(e)
+		}
+		if _, e := reportState(path); e == nil {
+			t.Fatal("accepted unrelated transcript")
+		}
+	}
+	if e := os.WriteFile(path, original, 0600); e != nil {
+		t.Fatal(e)
+	}
+	recovered, e := reportState(path)
+	if e != nil {
+		t.Fatal(e)
+	}
+	in, e := recovered.context(publicSample())
+	if e != nil || in.Remaining != 1 {
+		t.Fatal("budget")
+	}
+	calls := 0
+	p := deepSeek{key: "synthetic-key-here", transport: probeTransport(func(r *http.Request) (*http.Response, error) {
+		calls++
+		payload, _ := io.ReadAll(r.Body)
+		if bytes.Contains(payload, []byte("tools")) || bytes.Contains(payload, []byte(second.Usage.ResponseHash)) || !bytes.Contains(payload, []byte("json_object")) {
+			t.Fatal("unexpected report inputs")
+		}
+		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(probeReport))}, nil
+	})}
+	body, e := p.prepare(in)
+	if e != nil {
+		t.Fatal(e)
+	}
+	out, e := os.CreateTemp(t.TempDir(), "final")
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer out.Close()
+	if executeSample(context.Background(), p, out, recovered, "wrong") == nil || calls != 0 {
+		t.Fatal("bad review digest")
+	}
+	if e = executeSample(context.Background(), p, out, recovered, digest(body)); e != nil || calls != 1 {
+		t.Fatal(calls, e)
+	}
+	data, e := os.ReadFile(out.Name())
+	if e != nil || !bytes.Contains(data, []byte(`"request":4`)) || !bytes.Contains(data, []byte(`"Name":"finish"`)) {
+		t.Fatal("missing last receipt")
 	}
 }

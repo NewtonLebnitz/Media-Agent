@@ -28,6 +28,8 @@ func wireReply(id, name, arguments string) string {
 	arg, _ := json.Marshal(arguments)
 	return fmt.Sprintf(`{"id":%q,"object":"chat.completion","model":"deepseek-flash","choices":[{"index":0,"message":{"role":"assistant","content":null,"tool_calls":[{"type":"function","id":"a","function":{"name":%q,"arguments":%s}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":320,"completion_tokens":43,"total_tokens":363}}`, id, name, arg)
 }
+func parseCompletion(b []byte) (decision, error) { return parseResponse(b, false) }
+
 func TestDeepSeekProtocol(t *testing.T) {
 	valid := wireReply("sample", "list_files", "{}")
 	d, e := parseCompletion([]byte(valid))
@@ -142,10 +144,16 @@ func TestDeepSeekTrial(t *testing.T) {
 			Stream bool
 		}
 		must(t, json.Unmarshal(b, &req))
-		expect(t, len(req.Tools) == 6 && req.Model == flash && req.Max == 512 && !req.Stream)
+		expect(t, req.Model == flash && req.Max == 512 && !req.Stream)
+		if calls == 2 {
+			expect(t, len(req.Tools) == 0 && bytes.Contains(b, []byte("json_object")) && !bytes.Contains(b, []byte("tool_choice")))
+			calls++
+			return fakeResponse(200, reportReply(`{"file":2,"line":3,"text":"check rounding"}`)), nil
+		}
+		expect(t, len(req.Tools) == 6)
 		expect(t, strings.Contains(string(b), "return nowMS") == (calls > 0))
 		expect(t, strings.Contains(string(b), "ms / 1000") == (calls > 1))
-		replies := []string{wireReply("a", "read_file", `{"file":1,"start":1,"count":8}`), wireReply("b", "read_file", `{"file":2,"start":1,"count":8}`), wireReply("c", "finish", `{"file":2,"line":3,"text":"check rounding"}`)}
+		replies := []string{wireReply("a", "read_file", `{"file":1,"start":1,"count":8}`), wireReply("b", "read_file", `{"file":2,"start":1,"count":8}`)}
 		calls++
 		return fakeResponse(200, replies[calls-1]), nil
 	})}
@@ -172,4 +180,40 @@ func TestDeepSeekTrial(t *testing.T) {
 	}
 	_, e = s.audit()
 	must(t, e)
+}
+
+func reportReply(text string) string {
+	content, _ := json.Marshal(text)
+	return fmt.Sprintf(`{"id":"response","object":"chat.completion","model":"deepseek-flash","choices":[{"index":0,"message":{"role":"assistant","content":%s},"finish_reason":"stop"}],"usage":{"prompt_tokens":320,"completion_tokens":43,"total_tokens":363}}`, content)
+}
+func TestReportProtocol(t *testing.T) {
+	a := `{"file":2,"line":3,"text":"test rounding"}`
+	good := reportReply(a)
+	tool := wireReply("c", "finish", a)
+	v, e := parseResponse([]byte(good), true)
+	must(t, e)
+	expect(t, v.Action.Name == "finish" && v.Action.Line == 3)
+	_, e = parseResponse([]byte(good), false)
+	expect(t, e != nil)
+	for _, bad := range []string{tool, reportReply(" "), reportReply(a + a), reportReply(`{"file":1,"line":1,"line":2,"text":"x"}`), reportReply(`{"file":1,"line":1,"text":"x","tool":"apply"}`), strings.Replace(good, "stop", "length", 1), strings.Replace(good, `"role":"assistant"`, `"role":"assistant","tool_calls":[{}]`, 1)} {
+		_, e = parseResponse([]byte(bad), true)
+		expect(t, e != nil)
+	}
+	many := strings.Replace(tool, `"tool_calls":[`, `"tool_calls":[{},`, 1)
+	_, e = parseResponse([]byte(many), false)
+	var f *providerFailure
+	expect(t, errors.As(e, &f) && f.Stage == "multiple-tool-calls" && f.Tokens.OutputTokens == 43)
+}
+func TestCoverageForReport(t *testing.T) {
+	files := publicSample()
+	var history []reading
+	for _, a := range []readAction{{Name: "read_file", File: 1, Start: 1, Count: 24}, {Name: "read_file", File: 2, Start: 1, Count: 2}, {Name: "read_file", File: 2, Start: 3, Count: 2}} {
+		expect(t, !completeSample(history))
+		got, e := perform(files, a)
+		must(t, e)
+		history = append(history, reading{a, got})
+	}
+	expect(t, completeSample(history))
+	history[1].Result = "foreign"
+	expect(t, !completeSample(history))
 }
