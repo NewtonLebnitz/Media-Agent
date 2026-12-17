@@ -8,7 +8,7 @@ Today, Codex handles the conversation and calls local tools to edit media. You c
 | --- | --- | --- |
 | A stronger creative partner | Discuss the brief, check evidence and review samples | Reason about the entire piece and track how a new decision changes it |
 | Version control for media | Branch, compare and restore whole versions | Reuse individual changes from different drafts, spot conflicts and undo selected edits |
-| Our own agent infrastructure | Review a literal code change in the [offline Go runtime](coding-go/README.md) | Run an independent agent with model APIs or optional on-device models |
+| Our own agent infrastructure | Walk through a scripted task in the [offline Go runtime](coding-go/README.md) | Run an independent agent with model APIs or optional on-device models |
 | A benchmark for video editing agents | Run [software tests](tests/README.md) for individual tools and workflows | Measure how well an agent works with a creator across several rounds of editing |
 | [Skydive](#5-skydive) | Preview media in a local browser | Let the agent operate desktop apps with very little delay between seeing a change and taking the next action |
 
@@ -65,7 +65,7 @@ A branch already lets you try another direction without losing the first. Next, 
 
 Codex currently handles conversation, reasoning and tool calls. Media Agent supplies the editing tools, project records and checks.
 
-The [Go runtime](coding-go/README.md) can inspect a Go file, propose an exact replacement you specify, wait for approval and check a separate candidate. Two scripted timing examples include behavior checks. For other files it checks syntax only. You can pause, cancel and inspect the history after an interruption.
+The [Go runtime](coding-go/README.md) can now walk through three scripted timing exercises across a small set of files you choose. It records each request before dispatch, pauses for a decision and checks the input again before saving a separate candidate. You can inspect interrupted requests and discard them without replaying a write. The two built-in demos have behavior checks. Your own files receive syntax checks only.
 
 Next we want to try a model API on unfamiliar code in a controlled workspace. First we need a clear way to review what leaves the machine, limit calls and costs, and run independent tests safely. Later we want to apply these controls to creative work, including edits where the right response is to ask the creator a question.
 

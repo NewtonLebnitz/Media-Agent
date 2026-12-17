@@ -15,13 +15,19 @@ import (
 	"time"
 )
 
-const usage = `media-code 0.1.0 | Linux / WSL
+const usage = `media-code 0.2.0-alpha.1 | Linux / WSL
   inspect FILE.go                    check syntax without creating history
   init                               initialize this trusted workspace once
+  start GOAL FILE.go [MORE.go ...]   register an offline task before dispatch
+  run ID HEAD                        run scripted turns until review or question
+  answer ID HEAD NUMBER|explain      select a matching input, or stop at analysis
+  resolve ID HEAD                    discard an interrupted turn or clear loop pause
+  Goals: frame-index, clip-boundary, overlap
   plan FILE.go OLD NEW               propose one literal change
   demo [clip-boundary|overlap]       propose a scripted example
   list                               list recorded task IDs and phases
   status ID                          read history and files
+  review ID                          show the local replacement text
   audit                              verify every stored history chain
   apply ID HEAD                      authorize a separate candidate
   pause ID | cancel ID               revoke the current action
@@ -34,17 +40,22 @@ func emit(x any) error {
 	enc.SetIndent("", "  ")
 	return enc.Encode(x)
 }
-func show(s *store, id string) error {
+func report(s *store, id string, reveal bool) error {
 	v, err := s.get(id)
 	if err != nil {
 		return err
 	}
 	o, issue := observe(s.root, v)
+	if !reveal {
+		o.Task.Plan.Old = ""
+		o.Task.Plan.New = ""
+	}
 	if err := emit(o); err != nil {
 		return err
 	}
 	return issue
 }
+func show(s *store, id string) error { return report(s, id, false) }
 func cli(ctx context.Context, args []string) error {
 	if len(args) == 0 || args[0] == "help" || args[0] == "--help" {
 		fmt.Println(usage)
@@ -56,6 +67,16 @@ func cli(ctx context.Context, args []string) error {
 		return worker(args[0])
 	}
 	count, known := map[string]int{"init": 0, "inspect": 1, "plan": 3, "demo": 1, "status": 1, "audit": 0, "list": 0, "apply": 2, "resume": 1, "cancel": 1, "pause": 1}[action]
+	switch action {
+	case "review":
+		count, known = 1, true
+	case "start":
+		count, known = len(args), len(args) >= 2 && len(args) <= 1+maxSources
+	case "answer":
+		count, known = 3, true
+	case "run", "resolve":
+		count, known = 2, true
+	}
 	if action == "demo" && len(args) == 0 {
 		args = []string{clip}
 	}
@@ -91,12 +112,31 @@ func cli(ctx context.Context, args []string) error {
 		}
 		action = "audit"
 	}
-	s, err := openStore(root, action != "status" && action != "audit" && action != "list")
+	s, err := openStore(root, action != "status" && action != "review" && action != "audit" && action != "list")
 	if err != nil {
 		return err
 	}
 	defer s.close()
 	switch action {
+	case "start":
+		v, err := beginLoop(s, args[0], args[1:])
+		if err != nil {
+			return err
+		}
+		return show(s, v.ID)
+	case "run", "answer", "resolve":
+		switch action {
+		case "run":
+			err = drive(ctx, s, args[0], args[1], scripted{})
+		case "answer":
+			_, err = answer(s, args[0], args[1], args[2])
+		case "resolve":
+			err = resolve(s, args[0], args[1])
+		}
+		if err != nil {
+			return err
+		}
+		return show(s, args[0])
 	case "list":
 		tasks, e := s.list()
 		if e != nil {
@@ -111,6 +151,8 @@ func cli(ctx context.Context, args []string) error {
 		return emit(map[string]any{"Project": s.project, "Tasks": n, "Result": "history chains valid; use status to check individual files"})
 	case "status":
 		return show(s, args[0])
+	case "review":
+		return report(s, args[0], true)
 	case "plan", "demo":
 		unlock, err := s.acquire()
 		if err != nil {
@@ -136,12 +178,16 @@ func cli(ctx context.Context, args []string) error {
 		if _, err = s.append(p.Run, "", event{Kind: "plan", Plan: &p}); err != nil {
 			return err
 		}
-		return show(s, p.Run)
+		return report(s, p.Run, true)
 	case "cancel", "pause":
-		if _, err = s.append(args[0], "", event{Kind: action}); err != nil {
-			return err
+		v, e := s.append(args[0], "", event{Kind: action})
+		if e != nil {
+			return e
 		}
-		return show(s, args[0])
+		o, _ := observe(s.root, v)
+		o.Task.Plan.Old = ""
+		o.Task.Plan.New = ""
+		return emit(o)
 	case "apply", "resume":
 		id := args[0]
 		head := ""

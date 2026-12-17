@@ -78,14 +78,61 @@ func candidate(root *os.Root, p Plan) ([]byte, error) {
 }
 
 type observation struct {
+	Explanation                             string `json:",omitempty"`
+	Control, Outcome, Conflict              string
+	BehaviorVerified                        bool
 	Task                                    state
 	Original, Candidate, Verification, Next string
 	Location                                string
 }
 
 func observe(root *os.Root, v state) (observation, error) {
+	o, err := inspectFiles(root, v)
+	if v.Loop != nil && v.Loop.Lines != nil {
+		for _, line := range v.Loop.Lines {
+			if line > 0 {
+				o.Explanation = lesson(v.Loop.Goal).Reason
+				break
+			}
+		}
+	}
+	o.Control = "active"
+	if v.Paused {
+		o.Control = "paused"
+	}
+	if v.Cancelled {
+		o.Control = "cancelled"
+	}
+	o.Outcome = "unverified"
+	switch {
+	case err != nil:
+		o.Conflict = err.Error()
+		o.Outcome = "conflict"
+	case v.Phase == "complete" && v.Plan.Check == syntax:
+		o.Outcome = "syntax-only"
+	case v.Phase == "complete" && v.Proof != nil && v.Proof.valid(v.Plan.Check, v.Plan.After, false):
+		o.Outcome = "example-verified"
+		o.BehaviorVerified = true
+	}
+	if v.Phase == "reported" && err == nil {
+		o.Outcome = "inspection-only"
+		o.Control = "finished"
+	}
+	if v.Phase == "complete" {
+		o.Control = "finished"
+	}
+	return o, err
+}
+
+func inspectFiles(root *os.Root, v state) (observation, error) {
+	if v.Loop != nil && v.Plan.Run == "" {
+		return v.Loop.inspect(root, v)
+	}
 	o := observation{Task: v, Original: "unchanged", Candidate: "absent", Verification: "not verified", Location: output(v.ID), Next: "review the proposed replacement"}
 	_, err := candidate(root, v.Plan)
+	if err == nil {
+		err = v.Loop.check(root)
+	}
 	if err != nil {
 		o.Original = "changed or unavailable"
 	}
@@ -114,7 +161,7 @@ func observe(root *os.Root, v state) (observation, error) {
 	switch v.Phase {
 	case "ready", "approved":
 		o.Next = "new authorization required: apply " + v.ID + " " + v.Head
-		if v.Epoch >= maxGrants {
+		if v.Epoch >= maxGrants || !hasRoom(v.Seq, maxEvents, "grant") {
 			o.Next = "authorization limit reached; cancel and make a fresh plan"
 		}
 	case "pending", "synced":
@@ -184,6 +231,9 @@ func (r runner) create(ctx context.Context, v state) (*os.File, error) {
 	if _, err = candidate(r.s.root, v.Plan); err != nil {
 		return nil, err
 	}
+	if err = v.Loop.check(r.s.root); err != nil {
+		return nil, err
+	}
 	if err = ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -191,6 +241,9 @@ func (r runner) create(ctx context.Context, v state) (*os.File, error) {
 }
 
 func (r runner) checkFiles(v state) error {
+	if err := v.Loop.check(r.s.root); err != nil {
+		return err
+	}
 	if _, err := candidate(r.s.root, v.Plan); err != nil {
 		return err
 	}
@@ -288,6 +341,15 @@ func (r runner) reconcile(ctx context.Context, v state) error {
 
 // No transaction spans a tool call. A separate CLI can revoke it while it waits.
 func (r runner) interruptibleCheck(ctx context.Context, v state, b []byte) (Evidence, error) {
+	var proof Evidence
+	err := r.watch(ctx, v, func(work context.Context) error {
+		var err error
+		proof, err = r.check(work, v.Plan.Check, b)
+		return err
+	})
+	return proof, err
+}
+func (r runner) watch(ctx context.Context, v state, call func(context.Context) error) error {
 	work, stop := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
@@ -307,7 +369,7 @@ func (r runner) interruptibleCheck(ctx context.Context, v state, b []byte) (Evid
 		}
 	}()
 	defer func() { stop(); <-done }()
-	return r.check(work, v.Plan.Check, b)
+	return call(work)
 }
 
 func (r runner) run(ctx context.Context, id, head string, resume bool) error {

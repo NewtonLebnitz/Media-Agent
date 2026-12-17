@@ -15,9 +15,9 @@ import (
 )
 
 const dbName = stateDir + "/history.sqlite"
-const schema = 1
+const schema = 2
 const maxGrants = 8
-const maxEvents = 64
+const maxEvents = 192
 
 var (
 	invalid = errors.New("inconsistent history: inspect the original database, do not replay it")
@@ -25,6 +25,7 @@ var (
 )
 
 type store struct {
+	version      int
 	root         *os.Root
 	db           *sql.DB
 	project      string
@@ -35,6 +36,7 @@ type event struct {
 	Epoch int
 	Plan  *Plan     `json:",omitempty"`
 	Proof *Evidence `json:",omitempty"`
+	Step  *step     `json:",omitempty"`
 }
 type state struct {
 	ID, Head, Phase   string
@@ -43,15 +45,23 @@ type state struct {
 	HadSyncFailure    bool
 	Plan              Plan
 	Proof             *Evidence
+	Loop              *loopState `json:",omitempty"`
 }
 
 func (s *state) transition(e event, project string) error {
-	if s.Cancelled || s.Phase == "complete" || s.Seq >= maxEvents {
+	if s.Cancelled || s.Phase == "complete" || s.Phase == "reported" || s.Seq >= maxEvents {
 		return invalid
 	}
 	// Bound repeated control loops without spending the final receipt or cancel slots.
-	if (e.Kind == "continue" || e.Kind == "pause") && s.Seq >= maxEvents-4 {
+	if (e.Kind == "continue" || e.Kind == "pause") && s.Seq >= maxEvents-5 {
 		return errors.New("control limit reached; inspect the task or cancel")
+	}
+	if e.Step != nil {
+		if err := s.advance(e, project); err != nil {
+			return err
+		}
+		s.Seq++
+		return nil
 	}
 	if (e.Kind == "plan") != (e.Plan != nil) || (e.Kind == "verified") != (e.Proof != nil) {
 		return invalid
@@ -80,6 +90,7 @@ func (s *state) transition(e event, project string) error {
 			}
 			s.Paused = true
 		case "cancel":
+			s.Paused = false
 			s.Cancelled = true
 		case "intent":
 			if s.Paused || s.Phase != "approved" {
@@ -217,12 +228,12 @@ func openStore(root *os.Root, writable bool) (*store, error) {
 	var project, path, journal string
 	var count, version int
 	current, pathErr := filepath.Abs(root.Name())
-	if pathErr != nil || db.QueryRow("SELECT count(*),version,project,root FROM meta").Scan(&count, &version, &project, &path) != nil || count != 1 || version != schema ||
+	if pathErr != nil || db.QueryRow("SELECT count(*),version,project,root FROM meta").Scan(&count, &version, &project, &path) != nil || count != 1 || (version != 1 && version != schema) ||
 		!hexID(project, 32) || current != path || db.QueryRow("PRAGMA journal_mode").Scan(&journal) != nil || journal != "delete" {
 		db.Close()
 		return nil, errors.New("wrong project, schema, journal or incomplete initialization")
 	}
-	return &store{root: root, db: db, project: project}, nil
+	return &store{root: root, db: db, project: project, version: version}, nil
 }
 func (s *store) close() { s.db.Close() }
 func (s *store) acquire() (func(), error) {
@@ -269,7 +280,7 @@ func (s *store) replay(tx *sql.Tx, id string) (state, error) {
 		if err = rows.Scan(&n, &b, &h); err != nil {
 			return v, err
 		}
-		if n != v.Seq+1 || len(b) > 64<<10 || chain(s.project, id, v.Head, n, b) != h || strict(b, &e) != nil || v.transition(e, s.project) != nil {
+		if n != v.Seq+1 || len(b) > 64<<10 || chain(s.project, id, v.Head, n, b) != h || strict(b, &e) != nil || (s.version == 1 && e.Step != nil) || v.transition(e, s.project) != nil {
 			return v, invalid
 		}
 		v.Head = h
@@ -290,6 +301,19 @@ func (s *store) get(id string) (state, error) {
 	defer tx.Rollback()
 	return s.replay(tx, id)
 }
+
+// Admission is separate from replay. Preserve space for recovery and cancellation
+// without invalidating already committed legacy events.
+func hasRoom(seq, limit int, kind string) bool {
+	need := 1
+	switch kind {
+	case "pause", "continue":
+		need = 6
+	case "grant":
+		need = 5
+	}
+	return limit-seq >= need
+}
 func (s *store) append(id, head string, e event) (state, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -300,16 +324,31 @@ func (s *store) append(id, head string, e event) (state, error) {
 	if !hexID(id, 32) {
 		return v, invalid
 	}
-	if e.Kind != "plan" {
+	first := e.Kind == "plan" || e.Kind == "start"
+	if (e.Kind == "start" && (s.version != schema || e.Step == nil)) || (e.Kind == "plan" && e.Step != nil) {
+		return v, invalid
+	}
+	if !first {
 		v, err = s.replay(tx, id)
 		if err != nil {
 			return v, err
 		}
 		if e.Kind == "cancel" || e.Kind == "pause" {
+			// Repeated controls return the committed receipt, even if files changed.
+			if (e.Kind == "cancel" && v.Cancelled) || (e.Kind == "pause" && v.Paused && !v.Cancelled) {
+				return v, nil
+			}
 			e.Epoch = v.Epoch
 		} else if !hexID(head, 64) || head != v.Head {
 			return v, stale
 		}
+	}
+	limit := maxEvents
+	if s.version == 1 {
+		limit = 64
+	}
+	if (s.version == 1 && e.Step != nil) || !hasRoom(v.Seq, limit, e.Kind) {
+		return v, invalid
 	}
 	if err = v.transition(e, s.project); err != nil {
 		return v, fmt.Errorf("transition refused (%s): %w", e.Kind, err)
@@ -325,7 +364,7 @@ func (s *store) append(id, head string, e event) (state, error) {
 	if _, err = tx.Exec("INSERT INTO events VALUES(?,?,?,?)", id, v.Seq, b, v.Head); err != nil {
 		return v, err
 	}
-	if e.Kind == "plan" {
+	if first {
 		_, err = tx.Exec("INSERT INTO heads VALUES(?,?,?)", id, v.Seq, v.Head)
 	} else {
 		_, err = tx.Exec("UPDATE heads SET seq=?,hash=? WHERE run=?", v.Seq, v.Head, id)
