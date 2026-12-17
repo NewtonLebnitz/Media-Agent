@@ -43,6 +43,8 @@ jobs:
           gofmt -l . | tee "$RUNNER_TEMP/format"
           test ! -s "$RUNNER_TEMP/format"
           go vet ./...
+      - name: Check a shared allowance and the original public request first
+        run: go test -count=1 -v -timeout=30s -run '^TestGateway(Gate|HistoricalRequest)$' .
       - name: Check one repair, one wrong answer and cancellation first
         run: go test -count=1 -v -timeout=30s -run '^TestRepairGate$' .
       - name: Check proposal, review, approval and file readback
