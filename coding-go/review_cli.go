@@ -13,10 +13,10 @@ import (
 	"time"
 )
 
-const reviewHelp = `review start ROOT COMMIT one|cross FILE.go ...  (question on stdin)
-review preview|status|replay ID
-review step|answer|cancel ID HEAD
-review run ID GRANT  (one approved session only)`
+const reviewHelp = `repo start ROOT COMMIT one|cross FILE.go ...  (question on stdin)
+repo preview|status|replay ID
+repo step|answer|cancel ID HEAD
+repo run ID GRANT  (one approved session only)`
 
 func reviewSummary(t *reviewTask) map[string]any {
 	return map[string]any{"ID": t.ID, "Head": t.Head, "Mode": t.Mode, "Commit": t.Scope.Commit, "Goal": t.Scope.Source.Goal, "Progress": t.Progress, "Requests": len(t.Account.Requests), "KnownInput": t.Account.KnownInput, "KnownOutput": t.Account.KnownOutput, "Unknown": t.Account.Unknown, "BodyBytes": t.Account.BodyBytes, "Remaining": t.Account.Left(), "BehaviorVerified": false}

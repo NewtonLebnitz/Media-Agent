@@ -1,10 +1,12 @@
-# Coding Agent 0.2.0-alpha.5
+# Coding Agent 0.2.0-alpha.6
 
 This is an early Go runtime for reviewing one code change at a time. It runs on Linux, including WSL. It is separate from the Windows media tools.
 
 You choose an existing Go file and give the exact text to replace. The program checks the input and shows a proposal. You decide whether to create a separate candidate. You can inspect the evidence later, including after an interruption.
 
-**New in alpha.5** - [Let a model investigate a caption bug](AGENT.md) using read-only tools. Preview the five built-in Go samples, rehearse the loop offline or opt into one metered DeepSeek session. A small Windows executable supports just this public exercise.
+**New in alpha.6** - [Investigate selected files from a real Git commit](REVIEW.md). Start with a question, preview the full permitted snapshot and choose offline steps or one approved DeepSeek session. The model can request up to three independent reads per turn and pause for one clarification. Review never edits your checkout. The Windows review executable supports this command family only.
+
+**Built-in exercise** - [Let a model investigate a caption bug](AGENT.md) using read-only tools. Preview the five built-in Go samples, rehearse the loop offline or opt into one metered DeepSeek session. A small Windows executable supports just this public exercise.
 
 **Local exploration** - [Explore a Go directory offline](EXPLORE.md). Follow a literal error message or choose read-only tools yourself. Each read creates a reference that you can check against the source. Use a fresh state directory outside the source tree.
 

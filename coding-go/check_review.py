@@ -7,7 +7,7 @@ import sys
 import tempfile
 
 program = Path(sys.argv[1]).resolve(strict=True)
-command = [str(program)] + ([] if program.suffix == ".exe" else ["review"])
+command = [str(program)] + ([] if program.suffix == ".exe" else ["repo"])
 source = Path(__file__).resolve().parents[1]
 env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1",
            GIT_TERMINAL_PROMPT="0", GOMAXPROCS="1", GOMEMLIMIT="40MiB")
