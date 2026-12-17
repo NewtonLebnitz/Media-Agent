@@ -90,6 +90,19 @@ func (p deepSeek) prepare(in inquiry) ([]byte, error) {
 	return body, nil
 }
 
+type providerFailure struct {
+	Stage  string
+	Status int
+	Tokens receipt
+}
+
+func (f *providerFailure) Error() string {
+	return "provider: " + f.Stage + "; request may have been billed"
+}
+func (f *providerFailure) Unwrap() error { return errProvider }
+func failed(stage string, status int) (decision, error) {
+	return decision{}, &providerFailure{Stage: stage, Status: status}
+}
 func (p deepSeek) exchange(ctx context.Context, body []byte) (decision, error) {
 	var empty decision
 	if len(body) == 0 || len(body) > maxBody || !keyOK(p.key) || ctx.Err() != nil {
@@ -110,19 +123,31 @@ func (p deepSeek) exchange(ctx context.Context, body []byte) (decision, error) {
 	client := http.Client{Transport: tr, Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	res, e := client.Do(req)
 	if e != nil {
-		return empty, errProvider
+		if errors.Is(e, context.DeadlineExceeded) {
+			return failed("timeout", 0)
+		}
+		if errors.Is(e, context.Canceled) {
+			return failed("cancelled", 0)
+		}
+		return failed("connection", 0)
 	}
 	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return failed("http", res.StatusCode)
+	}
 	kind, _, e := mime.ParseMediaType(res.Header.Get("Content-Type"))
-	if e != nil || kind != "application/json" || res.StatusCode != http.StatusOK || res.ContentLength > maxReply || res.Header.Get("Content-Encoding") != "" {
-		return empty, errProvider
+	if e != nil || kind != "application/json" || res.ContentLength > maxReply || res.Header.Get("Content-Encoding") != "" {
+		return failed("headers", res.StatusCode)
 	}
 	b, e := io.ReadAll(io.LimitReader(res.Body, maxReply+1))
 	if e != nil || len(b) > maxReply || ctx.Err() != nil || bytes.Contains(b, []byte(p.key)) {
-		return empty, errProvider
+		return failed("body", res.StatusCode)
 	}
 	d, e := parseCompletion(b)
-	if e != nil || strings.Contains(d.Action.Text, p.key) || strings.Contains(d.Action.Query, p.key) {
+	if e != nil {
+		return empty, e
+	}
+	if strings.Contains(d.Action.Text, p.key) || strings.Contains(d.Action.Query, p.key) {
 		return empty, errProvider
 	}
 	return d, nil
@@ -164,22 +189,36 @@ type completion struct {
 
 func parseCompletion(b []byte) (decision, error) {
 	var c completion
-	if len(b) > maxReply || !uniqueObject(b) || json.Unmarshal(b, &c) != nil || len(c.Choices) != 1 ||
-		c.Object != "chat.completion" || c.Model != flash || !plain(c.ID, 160) || len(c.Error) != 0 {
-		return decision{}, errProvider
+	if len(b) > maxReply || !uniqueObject(b) || json.Unmarshal(b, &c) != nil {
+		return failed("json", 200)
+	}
+	if len(c.Choices) != 1 || c.Object != "chat.completion" || !plain(c.ID, 160) || len(c.Error) != 0 {
+		return failed("envelope", 200)
+	}
+	if c.Model != flash {
+		return failed("model", 200)
+	}
+	u := receipt{digest([]byte(c.ID)), c.Usage.Input, c.Usage.Output}
+	if !u.valid() || u.InputTokens+u.OutputTokens != c.Usage.Total {
+		return failed("usage", 200)
+	}
+	reject := func(reason string) (decision, error) {
+		return decision{}, &providerFailure{Stage: reason, Status: 200, Tokens: u}
 	}
 	x := c.Choices[0]
+	if len(x.Message.Calls) > 1 {
+		return reject("multiple-tool-calls")
+	}
 	if x.Index == nil || *x.Index != 0 || x.Reason != "tool_calls" || x.Message.Role != "assistant" || len(x.Message.Calls) != 1 || len(x.Message.Server) != 0 {
-		return decision{}, errProvider
+		return reject("completion")
 	}
 	call := x.Message.Calls[0]
-	u := receipt{digest([]byte(c.ID)), c.Usage.Input, c.Usage.Output}
-	if call.Type != "function" || !plain(call.ID, 160) || !u.valid() || u.InputTokens+u.OutputTokens != c.Usage.Total {
-		return decision{}, errProvider
+	if call.Type != "function" || !plain(call.ID, 160) {
+		return reject("function")
 	}
 	a, e := decodeTool(call.Function.Name, call.Function.Arguments)
 	if e != nil {
-		return decision{}, errProvider
+		return reject("arguments")
 	}
 	return decision{a, u}, nil
 }

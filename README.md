@@ -6,7 +6,7 @@
 
 **v2.1.7** runs on Windows. Codex handles the conversation. Local tools edit your files. You can also run the media commands directly from PowerShell.
 
-**For developers** · [Coding Agent 0.2.0-alpha.1](coding-go/README.md) is a separate Go experiment for Linux and WSL. Try a scripted task that finds a timing expression, asks you to choose a target and waits for approval before creating a candidate. It runs offline without a model. Go is optional for media editing.
+**For developers** - [Coding Agent 0.2.0-alpha.2](coding-go/README.md) runs separately on Linux and WSL. [Inspect Go code offline or preview a DeepSeek trial](coding-go/INVESTIGATE.md). The trial can send only a fixed public example. Media editing does not require Go or a model API key.
 
 ## What a conversation looks like
 

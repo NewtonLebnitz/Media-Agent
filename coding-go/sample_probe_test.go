@@ -70,3 +70,53 @@ func TestPublicProbe(t *testing.T) {
 		})
 	}
 }
+
+func TestRecoveryLimits(t *testing.T) {
+	dir := t.TempDir()
+	b, e := legacyReservation()
+	if e != nil {
+		t.Fatal(e)
+	}
+	path := dir + "/old"
+	if e = os.WriteFile(path, b, 0600); e != nil || !priorMatches(path) {
+		t.Fatal("expected original reservation")
+	}
+	for _, other := range [][]byte{nil, b[:len(b)-1], append(b, 'x'), bytes.Replace(b, []byte(`"request":1`), []byte(`"request":2`), 1)} {
+		if e = os.WriteFile(path, other, 0600); e != nil || priorMatches(path) {
+			t.Fatal("accepted an invalid reservation")
+		}
+	}
+	for _, n := range []int{401, 200} {
+		f, e := os.CreateTemp(dir, "second")
+		if e != nil {
+			t.Fatal(e)
+		}
+		calls := 0
+		p := deepSeek{key: "synthetic-key-here", transport: probeTransport(func(r *http.Request) (*http.Response, error) {
+			calls++
+			body, _ := io.ReadAll(r.Body)
+			if !bytes.Contains(body, []byte("return nowMS")) || bytes.Contains(body, []byte("synthetic-key-here")) {
+				t.Fatal("wrong scope")
+			}
+			reply := `{"id":"r` + string(rune('a'+calls)) + `","model":"deepseek-flash","object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","tool_calls":[{"type":"function","id":"id","function":{"name":"search_text","arguments":"{\"query\":\"word` + string(rune('a'+calls)) + `\"}"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":50,"completion_tokens":10,"total_tokens":60}}`
+			if n == 401 {
+				reply = "sensitive provider detail"
+			}
+			return &http.Response{StatusCode: n, Body: io.NopCloser(strings.NewReader(reply)), Header: http.Header{"Content-Type": {"application/json"}}}, nil
+		})}
+		err := boundedSample(context.Background(), p, f, true)
+		if err == nil || f.Close() != nil {
+			t.Fatal("unexpected success")
+		}
+		data, e := os.ReadFile(f.Name())
+		if e != nil || bytes.Contains(data, []byte("sensitive provider detail")) || bytes.Contains(data, []byte(p.key)) {
+			t.Fatal("unsafe log")
+		}
+		if n == 401 && (calls != 1 || !bytes.Contains(data, []byte(`"Status":401`))) {
+			t.Fatal("missing classification")
+		}
+		if n == 200 && (calls != 3 || !bytes.Contains(data, []byte(`"request":4`))) {
+			t.Fatal("wrong request count")
+		}
+	}
+}

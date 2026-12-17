@@ -21,3 +21,5 @@ Run `.\media.ps1 doctor` to inspect your installed tools. Before redistributing 
 ## Optional coding runtime
 
 The [Go experiment](coding-go/README.md) builds separately with [Go](https://go.dev/), cgo and a C compiler. Its only Go module dependency is [go-sqlite3](https://github.com/mattn/go-sqlite3) ([MIT license](https://github.com/mattn/go-sqlite3/blob/v1.14.55/LICENSE)). The driver includes [SQLite](https://sqlite.org/copyright.html). The [module file](coding-go/go.mod) pins the version. Media Agent setup does not install these tools.
+
+The optional [public sample probe](coding-go/INVESTIGATE.md) uses a [separate module](coding-go/probe.mod) with [x/term](https://github.com/golang/term/blob/v0.49.0/LICENSE) and [x/sys](https://github.com/golang/sys/blob/v0.51.0/LICENSE) for hidden terminal input. Both use the Go BSD license. The opt-in [DeepSeek API](https://api-docs.deepseek.com/) is an external service with separate terms and charges.

@@ -107,7 +107,18 @@ func TestDeepSeekFailures(t *testing.T) {
 				defer cancel()
 			}
 			_, e := p.exchange(ctx, []byte("{}"))
-			expect(t, e == errProvider && calls == 1 && !strings.Contains(e.Error(), testKey))
+			expect(t, errors.Is(e, errProvider) && calls == 1 && !strings.Contains(e.Error(), testKey))
+			var diagnostic *providerFailure
+			expect(t, errors.As(e, &diagnostic))
+			if kind == "limit" {
+				expect(t, diagnostic.Stage == "http" && diagnostic.Status == 429)
+			}
+			if kind == "missing usage" {
+				expect(t, diagnostic.Stage == "usage")
+			}
+			if kind == "unauthorized" {
+				expect(t, diagnostic.Stage == "http" && diagnostic.Status == 401)
+			}
 		})
 	}
 }

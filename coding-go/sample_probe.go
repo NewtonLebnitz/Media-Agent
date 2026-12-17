@@ -9,10 +9,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"golang.org/x/term"
+	"io"
 	"os"
 	"strings"
 	"time"
+
+	"golang.org/x/term"
 )
 
 func record(f *os.File, value any) error {
@@ -22,9 +24,49 @@ func record(f *os.File, value any) error {
 	return f.Sync()
 }
 
+// A continuation requires exactly one legacy reservation, without a result.
+// Never parse or transmit the contents of an arbitrary receipt.
+func legacyReservation() ([]byte, error) {
+	b, e := (deepSeek{}).prepare(inquiry{Goal: trialGoal, Remaining: trialCalls})
+	if e != nil {
+		return nil, e
+	}
+	line, e := json.Marshal(map[string]any{"request": 1, "sha256": digest(b), "bytes": len(b), "model": flash})
+	return append(line, '\n'), e
+}
+
+func priorMatches(path string) bool {
+	expected, e := legacyReservation()
+	if e != nil {
+		return false
+	}
+	info, e := os.Lstat(path)
+	if e != nil || !info.Mode().IsRegular() || info.Size() != int64(len(expected)) {
+		return false
+	}
+	f, e := os.Open(path)
+	if e != nil {
+		return false
+	}
+	defer f.Close()
+	b, e := io.ReadAll(io.LimitReader(f, int64(len(expected)+1)))
+	return e == nil && string(b) == string(expected)
+}
+
 func sampleRun(ctx context.Context, p analyst, f *os.File) error {
+	return boundedSample(ctx, p, f, false)
+}
+func boundedSample(ctx context.Context, p analyst, f *os.File, continuation bool) error {
 	files := publicSample()
 	i := investigation{Goal: trialGoal, PublicTrial: true, Inputs: trialInputs()}
+	if continuation {
+		i.Calls = 1
+		first := finding{Action: readAction{Name: "read_file", File: 1, Start: 1, Count: 4}, LastLine: 4}
+		if e := record(f, map[string]any{"previous_unknown": 1, "initial_public_observation": first.Action}); e != nil {
+			return e
+		}
+		i.History = []finding{first}
+	}
 	for i.Calls < trialCalls {
 		in, e := i.context(files)
 		if e != nil {
@@ -44,7 +86,14 @@ func sampleRun(ctx context.Context, p analyst, f *os.File) error {
 		start := time.Now()
 		d, e := p.exchange(ctx, body)
 		if e != nil || ctx.Err() != nil {
-			return errProvider
+			var cause *providerFailure
+			if !errors.As(e, &cause) {
+				cause = &providerFailure{Stage: "unconfirmed"}
+			}
+			if err := record(f, map[string]any{"failure": cause, "elapsed_ms": time.Since(start).Milliseconds()}); err != nil {
+				return err
+			}
+			return cause
 		}
 		a := d.Action
 		step := finding{Action: a, Millis: int(time.Since(start).Milliseconds()), Usage: d.Usage}
@@ -86,16 +135,26 @@ func probe() error {
 			return e
 		}
 		return json.NewEncoder(os.Stdout).Encode(map[string]any{"Endpoint": endpoint, "Model": flash, "Goal": trialGoal, "Files": []string{string(publicSample()[0]), string(publicSample()[1])}, "MaxRequests": trialCalls, "MaxBody": maxBody, "MaxOutput": maxOutput, "FirstRequest": string(b), "SHA256": digest(b)})
-	case "--approve-public-sample":
+	case "--approve-public-sample", "--continue-public-sample":
+		continuation := os.Args[1] == "--continue-public-sample"
+		receiptPath := "public-trial.jsonl"
+		limit := trialCalls
+		if continuation {
+			if !priorMatches(receiptPath) {
+				return errors.New("expected one unresolved first request")
+			}
+			receiptPath = "public-continuation.jsonl"
+			limit--
+		}
 		if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
 			return errors.New("interactive terminal required")
 		}
-		if _, e := os.Lstat("public-trial.jsonl"); !os.IsNotExist(e) {
+		if _, e := os.Lstat(receiptPath); !os.IsNotExist(e) {
 			return errors.New("existing trial or inaccessible location")
 		}
 		fmt.Println("Media Agent | One public sample only | DeepSeek API")
 		fmt.Println(endpoint, flash)
-		fmt.Println("Two embedded Go examples. Maximum 4 requests, 512 output tokens each.")
+		fmt.Printf("Two embedded Go examples. Maximum %d requests, 512 output tokens each.\n", limit)
 		fmt.Println("No private files. The key stays in this process and goes to DeepSeek over HTTPS.")
 		fmt.Println("Leave blank to cancel. Do not use your login password.")
 		fmt.Print("DeepSeek API key (hidden): ")
@@ -111,14 +170,14 @@ func probe() error {
 		}
 		clear(raw)
 		fmt.Println("Running the public trial. This window will close when done.")
-		f, e := os.OpenFile("public-trial.jsonl", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		f, e := os.OpenFile(receiptPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 		if e != nil {
 			return errors.New("cannot reserve a new public trial; inspect existing receipts")
 		}
 		defer f.Close()
 		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 		defer cancel()
-		return sampleRun(ctx, deepSeek{key: key}, f)
+		return boundedSample(ctx, deepSeek{key: key}, f, continuation)
 	default:
 		return errAction
 	}
