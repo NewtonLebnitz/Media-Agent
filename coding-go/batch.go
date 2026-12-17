@@ -14,6 +14,8 @@ type budgetEvent struct {
 	Hold    charge
 	Request string
 	Use     receipt
+	Stage   string `json:",omitempty"`
+	Millis  int    `json:",omitempty"`
 }
 
 func (s *state) budgetTransition(e event) error {
@@ -40,10 +42,10 @@ func (s *state) budgetTransition(e event) error {
 				return err
 			}
 		case "batch-usage":
-			if *d != (budgetEvent{Request: d.Request, Use: d.Use}) {
+			if *d != (budgetEvent{Request: d.Request, Use: d.Use, Stage: d.Stage, Millis: d.Millis}) || d.Millis < 0 || d.Millis > 300000 {
 				return invalid
 			}
-			if err := s.Budget.record(d.Request, d.Use); err != nil {
+			if err := s.Budget.complete(d.Request, d.Use, d.Stage, d.Millis); err != nil {
 				return err
 			}
 		case "batch-close":
@@ -58,6 +60,37 @@ func (s *state) budgetTransition(e event) error {
 	}
 	s.Seq++
 	return nil
+}
+
+// Stage describes the transport or parser, before any tool or edit is
+// authorized. Neither raw provider errors nor model text belong in a batch.
+func (b *allowance) complete(request string, u receipt, stage string, millis int) error {
+	switch stage {
+	case "decoded":
+		if !u.valid() {
+			return invalid
+		}
+	case "connection", "timeout", "http", "cancelled", "invalid-response":
+	default:
+		return invalid
+	}
+	for n, c := range b.Requests {
+		if c.Request != request {
+			continue
+		}
+		if c.Stage != "" || c.Usage != (receipt{}) {
+			return invalid
+		}
+		if u != (receipt{}) {
+			if err := b.record(request, u); err != nil {
+				return err
+			}
+		}
+		b.Requests[n].Stage = stage
+		b.Requests[n].Millis = millis
+		return nil
+	}
+	return invalid
 }
 
 func openBatch(s *store, l limits) (state, error) {
@@ -97,7 +130,7 @@ func batchReport(v state) error {
 	if v.Budget == nil {
 		return errors.New("expected a batch ID")
 	}
-	return emit(map[string]any{"Batch": v.ID, "Head": v.Head, "Ledger": v.Budget, "Remaining": v.Budget.Left(), "Scope": "one workspace batch; unknown requests retain the full output reservation"})
+	return emit(map[string]any{"Batch": v.ID, "Head": v.Head, "Ledger": v.Budget, "Model": flash, "Endpoint": endpoint, "Remaining": v.Budget.Left(), "Scope": "one workspace batch; unknown requests retain the full output reservation"})
 }
 
 // Commit both chains or neither. SQLite serializes competing writers. No
@@ -140,7 +173,7 @@ func (s *store) reserveModel(v state, body []byte) (state, charge, error) {
 
 // Usage is a billing fact even if a response is stale or the chosen tool is
 // refused. Closing a batch stops new holds but permits outstanding receipts.
-func (s *store) settle(batch, request string, u receipt) error {
+func (s *store) settle(batch, request string, u receipt, stage string, millis int) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -150,7 +183,7 @@ func (s *store) settle(batch, request string, u receipt) error {
 	if err != nil || b.Budget == nil {
 		return invalid
 	}
-	_, err = s.appendTx(tx, batch, b.Head, event{Kind: "batch-usage", Budget: &budgetEvent{Request: request, Use: u}})
+	_, err = s.appendTx(tx, batch, b.Head, event{Kind: "batch-usage", Budget: &budgetEvent{Request: request, Use: u, Stage: stage, Millis: millis}})
 	if err != nil {
 		return err
 	}

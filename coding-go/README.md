@@ -1,10 +1,12 @@
-# Coding Agent 0.2.0-alpha.3
+# Coding Agent 0.2.0-alpha.3.1
 
 This is an early Go runtime for reviewing one code change at a time. It runs on Linux, including WSL. It is separate from the Windows media tools.
 
 You choose an existing Go file and give the exact text to replace. The program checks the input and shows a proposal. You decide whether to create a separate candidate. You can inspect the evidence later, including after an interruption.
 
-**New in alpha.3** - [Repair a single timing expression](REPAIR.md). Reproduce the bug, check a suggested change against independent expectations and review the exact expression before creating a copy. The offline solver uses a few built-in rules. An optional DeepSeek experiment can propose an expression only for the built-in public example.
+**New in alpha.3.1** - [Try the offline rehearsal or share a request budget](BUDGET.md). Public tasks created without a batch are preview only. Existing tasks keep their history. To send a request, start a public trial in a batch, inspect its preview and use the task-specific approval.
+
+**Timing repairs** - [Repair a single timing expression](REPAIR.md). Reproduce the bug, check a suggested change against independent expectations and review the exact expression before creating a copy. The offline solver uses a few built-in rules. An optional DeepSeek experiment can propose an expression only for the built-in public example.
 
 [Investigate a small Go problem](INVESTIGATE.md) for read-only analysis. Local investigations use manual tool choices. The earlier scripted exercises and literal edits remain offline.
 

@@ -16,6 +16,8 @@ type charge struct {
 	Task, Request, Kind, BodyHash string
 	Bytes                         int
 	Usage                         receipt
+	Stage                         string `json:",omitempty"`
+	Millis                        int    `json:",omitempty"`
 }
 type allowance struct {
 	Limit                                       limits
@@ -38,7 +40,7 @@ func (b *allowance) hold(c charge) error {
 	if !b.permits(c.Bytes) {
 		return errBudget
 	}
-	if !hexID(c.Task, 32) || !hexID(c.Request, 32) || !hexID(c.BodyHash, 64) || c.Usage != (receipt{}) || c.Kind != "investigate" && c.Kind != "repair" {
+	if !hexID(c.Task, 32) || !hexID(c.Request, 32) || !hexID(c.BodyHash, 64) || c.Usage != (receipt{}) || c.Stage != "" || c.Millis != 0 || c.Kind != "investigate" && c.Kind != "repair" {
 		return errMeter
 	}
 	for _, q := range b.Requests {

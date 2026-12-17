@@ -58,6 +58,26 @@ func previewCall(s *store, v state, body []byte, taskLeft int) error {
 	return emit(out)
 }
 
+func exchangeStage(err error, u receipt) string {
+	if err == nil && u.valid() {
+		return "decoded"
+	}
+	if errors.Is(err, context.Canceled) {
+		return "cancelled"
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "timeout"
+	}
+	var cause *providerFailure
+	if errors.As(err, &cause) {
+		switch cause.Stage {
+		case "connection", "timeout", "http", "cancelled":
+			return cause.Stage
+		}
+	}
+	return "invalid-response"
+}
+
 // The adapter does not receive a file handle, ledger, approval or task ID.
 // Only this host path may spend a workspace request.
 func modelTurn(ctx context.Context, s *store, v state, p liveProvider, approval string) (state, decision, error) {
@@ -99,6 +119,7 @@ func modelTurn(ctx context.Context, s *store, v state, p liveProvider, approval 
 	}
 	work, stop := context.WithTimeout(ctx, 20*time.Second)
 	defer stop()
+	started := time.Now()
 	var d decision
 	err = run.watch(work, v, func(call context.Context) error {
 		var e error
@@ -113,10 +134,9 @@ func modelTurn(ctx context.Context, s *store, v state, p liveProvider, approval 
 	if errors.As(err, &failure) {
 		u = failure.Tokens
 	}
-	if u.valid() {
-		if e := s.settle(v.BatchID, c.Request, u); e != nil {
-			return v, decision{}, errors.New("unconfirmed or duplicate usage; reservation retained")
-		}
+	stage := exchangeStage(err, u)
+	if e := s.settle(v.BatchID, c.Request, u, stage, int(time.Since(started).Milliseconds())); e != nil {
+		return v, decision{}, errors.New("unconfirmed or duplicate usage; reservation retained")
 	}
 	if err != nil || !u.valid() {
 		return v, decision{}, errProvider
