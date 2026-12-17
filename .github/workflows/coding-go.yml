@@ -47,6 +47,8 @@ jobs:
         run: go test -count=1 -v -timeout=30s -run '^TestReviewSnapshot$' .
       - name: Check atomic batches and evidence before the full suite
         run: go test -count=1 -v -timeout=30s -run '^TestReview(Batch|Search)$' .
+      - name: Exercise the new review without network credentials
+        run: go test -count=1 -v -timeout=30s -run '^TestReview(Session|Recovery|Interrupted|Final)$' .
       - name: Gate one model decision, evidence and loop limits first
         run: go test -count=1 -v -timeout=30s -run '^TestAgent(FirstGate|ArgumentGate|LoopSmall|Closing|LegacyReplayOnly|RecheckAfterRead|Limits|Context|RealPathWithoutNetwork|ProviderBoundaries|AdaptedView)$' .
       - name: Check local refusals, pipe ownership and repository scope first
@@ -68,6 +70,9 @@ jobs:
           CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -modfile=probe.mod -mod=readonly -trimpath -ldflags="-s -w" -o "$RUNNER_TEMP/public-probe.exe" $files
           loop="agent_probe.go agent_cli.go agent_loop.go agent_provider.go agent_tools.go research_core.go research_tools.go deepseek.go budget.go"
           CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -modfile=probe.mod -mod=readonly -trimpath -ldflags="-s -w" -o "$RUNNER_TEMP/agent-public.exe" $loop
+          review="review_probe.go review_cli.go review_provider.go review_store.go review_scope.go review_tools.go ${loop#agent_probe.go }"
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -modfile=probe.mod -mod=readonly -trimpath -ldflags="-s -w" -o "$RUNNER_TEMP/review.exe" $review
+          sha256sum "$RUNNER_TEMP/review.exe"
           sha256sum "$RUNNER_TEMP/agent-public.exe"
           go mod verify -modfile=probe.mod
           git diff --exit-code -- probe.mod probe.sum
@@ -83,7 +88,7 @@ jobs:
       - name: Mutate the model function input without network access
         run: go test -run '^$' -fuzz '^FuzzAgentProposal$' -fuzztime=2s -parallel=1 -timeout=30s .
       - name: Check concurrent controls with the race detector
-        run: go test -count=1 -race -parallel=1 -v -timeout=2m -run '^Test(ControlWhileVerifying|ControllerDuringFirstRequest|ResearchControls|RepairControls|RepairTrial|GatewayRace|GatewayAccounting|ReplyDoesNotBlockWorkspace|SurveyControls|SurveyRecovery|TraceAcrossFiles|AgentRealPathWithoutNetwork|AgentLimits|AgentProviderBoundaries)$' .
+        run: go test -count=1 -race -parallel=1 -v -timeout=2m -run '^Test(ControlWhileVerifying|ControllerDuringFirstRequest|ResearchControls|RepairControls|RepairTrial|GatewayRace|GatewayAccounting|ReplyDoesNotBlockWorkspace|SurveyControls|SurveyRecovery|TraceAcrossFiles|AgentRealPathWithoutNetwork|AgentLimits|AgentProviderBoundaries|ReviewSession|ReviewRecovery|ReviewInterrupted)$' .
       - name: Build and check the public CLI
         run: |
           go build -tags netgo,osusergo,sqlite_omit_load_extension -trimpath -ldflags="-s -w -linkmode external -extldflags -static" -o "$RUNNER_TEMP/media-code" .
@@ -110,5 +115,6 @@ jobs:
             ${{ runner.temp }}/media-code
             ${{ runner.temp }}/public-probe.exe
             ${{ runner.temp }}/agent-public.exe
+            ${{ runner.temp }}/review.exe
           if-no-files-found: error
           retention-days: 1
