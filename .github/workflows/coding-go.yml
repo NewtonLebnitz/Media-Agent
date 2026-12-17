@@ -45,6 +45,12 @@ jobs:
           go vet ./...
       - name: Check a small read-only example before running the suite
         run: go test -count=1 -v -timeout=30s -run '^TestReadOnlySurface$' .
+      - name: Test the isolated public sample without credentials
+        run: |
+          files="sample_probe.go research_core.go research_tools.go deepseek.go"
+          go test -count=1 -v $files sample_probe_test.go
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o "$RUNNER_TEMP/public-probe.exe" $files
+          sha256sum "$RUNNER_TEMP/public-probe.exe"
       - name: Run uncached tests and reject skipped cases
         shell: bash
         run: |
@@ -58,11 +64,13 @@ jobs:
           go build -tags netgo,osusergo,sqlite_omit_load_extension -trimpath -ldflags="-s -w -linkmode external -extldflags -static" -o "$RUNNER_TEMP/media-code" .
           python3 -IBS check_cli.py "$RUNNER_TEMP/media-code"
           sha256sum "$RUNNER_TEMP/media-code"
-      - name: Save the tested Linux binary for a short local smoke test
+      - name: Save the Linux CLI and Windows probe for a short local smoke test
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: media-code-linux-amd64
-          path: ${{ runner.temp }}/media-code
+          name: media-code-samples
+          path: |
+            ${{ runner.temp }}/media-code
+            ${{ runner.temp }}/public-probe.exe
           if-no-files-found: error
           retention-days: 1

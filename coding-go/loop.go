@@ -13,11 +13,6 @@ import (
 	"strings"
 )
 
-const maxSources = 8
-const dispatchLimit = 12
-const toolLimit = 30
-
-type input struct{ File, Hash string }
 type recipe struct{ Old, New, Reason string }
 
 func lesson(goal string) recipe {
