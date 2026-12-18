@@ -120,6 +120,7 @@ func (w *Workspace) start(id string, once bool) error {
 		if _, e = hex.DecodeString(id); e != nil {
 			return errors.New("invalid session ID")
 		}
+		s = &Session{} // Never unmarshal into the live snapshot maps.
 		if e = loadState(filepath.Join(w.folder, id+".json"), s); e != nil {
 			return e
 		}

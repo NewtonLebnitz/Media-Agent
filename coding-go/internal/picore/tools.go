@@ -1,0 +1,193 @@
+package picore
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+)
+
+type ToolArgs struct {
+	Path    string `json:"path"`
+	Offset  int    `json:"offset,omitempty"`
+	Limit   int    `json:"limit,omitempty"`
+	Content string `json:"content,omitempty"`
+	Old     string `json:"oldText,omitempty"`
+	New     string `json:"newText,omitempty"`
+	Command string `json:"command,omitempty"`
+}
+type Permit struct{ Edit, Commands bool }
+
+func toolset(permissions Permit) []any {
+	var list []any
+	makeTool := func(name, desc string, required []string, optional ...string) {
+		fields := map[string]any{}
+		for _, n := range append(required, optional...) {
+			typ := "string"
+			if n == "offset" || n == "limit" {
+				typ = "integer"
+			}
+			fields[n] = map[string]any{"type": typ}
+		}
+		list = append(list, map[string]any{"type": "function", "function": map[string]any{"name": name, "description": desc, "parameters": map[string]any{"type": "object", "properties": fields, "required": required, "additionalProperties": false}}})
+	}
+	makeTool("read", "Read a relative text file. Lines start at 1. Follow the next offset.", []string{"path"}, "offset", "limit")
+	if permissions.Edit {
+		makeTool("write", "Create a new text file in the copy. Never overwrite.", []string{"path", "content"})
+		makeTool("edit", "Replace one unique literal in an existing file you have read. Re-read after edits.", []string{"path", "oldText", "newText"})
+	}
+	commands := "ls, cat PATH, grep LITERAL, git diff. No operators."
+	if permissions.Commands {
+		commands += " Also go test ./..., go test ., go build ./... in the Linux sandbox."
+	}
+	makeTool("bash", commands, []string{"command"})
+	return list
+}
+func parseArgs(c Call) (ToolArgs, error) {
+	var a ToolArgs
+	allowed := map[string][]string{"read": {"path", "offset", "limit"}, "edit": {"path", "oldText", "newText"}, "write": {"path", "content"}, "bash": {"command"}}[c.Function.Name]
+	bad := errors.New("invalid tool arguments")
+	d := json.NewDecoder(strings.NewReader(c.Function.Arguments))
+	if t, e := d.Token(); e != nil || t != json.Delim('{') {
+		return a, bad
+	}
+	used := map[string]bool{}
+	for d.More() {
+		tok, e := d.Token()
+		name, _ := tok.(string)
+		if e != nil || used[name] {
+			return a, bad
+		}
+		var found bool
+		for _, key := range allowed {
+			if key == name {
+				found = true
+			}
+		}
+		var v json.RawMessage
+		if !found || d.Decode(&v) != nil || bytes.Equal(v, []byte("null")) {
+			return a, bad
+		}
+		used[name] = true
+	}
+	if _, e := d.Token(); e != nil {
+		return a, bad
+	}
+	if _, e := d.Token(); e != io.EOF || json.Unmarshal([]byte(c.Function.Arguments), &a) != nil || len(allowed) == 0 || !used[allowed[0]] {
+		return a, bad
+	}
+	if c.Function.Name != "read" && len(used) != len(allowed) {
+		return a, bad
+	}
+	return a, nil
+}
+func short(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && s[n]&0xc0 == 0x80 {
+		n--
+	}
+	return s[:n] + "\n[truncated]"
+}
+func shellRead(view files, base files, cmd string) (string, error) {
+	switch {
+	case cmd == "ls" || cmd == "find ." || cmd == "ls -la":
+		return short(strings.Join(view.sorted(), "\n"), 4096), nil
+	case cmd == "git diff" || cmd == "git status" || cmd == "git status --short":
+		w := Workspace{Session: &Session{Base: base, View: view}}
+		d, e := w.diff(nil)
+		return short(d, 4096), e
+	case strings.HasPrefix(cmd, "cat "):
+		return read(view, strings.TrimSpace(cmd[4:]), 1, 100)
+	case strings.HasPrefix(cmd, "grep "):
+		term := strings.Trim(strings.TrimSpace(cmd[5:]), "'\"")
+		if term == "" {
+			return "", errors.New("grep requires a literal")
+		}
+		var result strings.Builder
+		for _, n := range view.sorted() {
+			for i, l := range strings.Split(view[n], "\n") {
+				if strings.Contains(l, term) {
+					fmt.Fprintf(&result, "%s:%d %s\n", n, i+1, short(l, 200))
+					if result.Len() > 3800 {
+						return short(result.String(), 3800) + "\n[refine search]", nil
+					}
+				}
+			}
+		}
+		if result.Len() == 0 {
+			return "No matches in this copy.", nil
+		}
+		return result.String(), nil
+	}
+	return "", errors.New("unsupported command. Use ls, grep LITERAL, cat PATH, git diff, go test ./..., go test . or go build ./...")
+}
+func isRun(c string) bool { return c == "go test ./..." || c == "go test ." || c == "go build ./..." }
+
+type Check struct {
+	Output string
+	Pass   bool
+}
+
+func (w *Workspace) check(ctx context.Context, f files, cmd string) (string, error) {
+	if !isRun(cmd) {
+		return "", errScope
+	}
+	if strings.HasPrefix(cmd, "go test") {
+		w.Test = cmd
+		w.Tested = ""
+	}
+	report, e := sandbox(ctx, w.folder, f, cmd)
+	if e != nil {
+		return "", e
+	}
+	if report.Pass && ctx.Err() == nil && strings.HasPrefix(cmd, "go test") {
+		w.Tested = fingerprint(f)
+	}
+	return report.Output, ctx.Err()
+}
+func (w *Workspace) execute(ctx context.Context, c Call, p Permit) (string, error) {
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	a, e := parseArgs(c)
+	if e != nil {
+		return "", e
+	}
+	switch c.Function.Name {
+	case "read":
+		result, e := read(w.View, a.Path, a.Offset, a.Limit)
+		if e == nil {
+			w.seen[a.Path] = hash([]byte(w.View[a.Path]))
+		}
+		return result, e
+	case "edit", "write":
+		if !p.Edit {
+			return "", errors.New("read-only request")
+		}
+		v, e := change(w.View, w.seen, c.Function.Name, a.Path, a.Old, a.New)
+		if e != nil {
+			return "", e
+		}
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		w.View = v
+		w.clearSelection()
+		delete(w.seen, a.Path)
+		return "Changed copy: " + a.Path + " · " + fingerprint(v)[:12] + ". Original untouched.", nil
+	case "bash":
+		if !isRun(a.Command) {
+			return shellRead(w.View, w.Base, a.Command)
+		}
+		if !p.Commands {
+			return "", errors.New("build and test permission required")
+		}
+		return w.check(ctx, w.View, a.Command)
+	}
+	return "", errScope
+}
