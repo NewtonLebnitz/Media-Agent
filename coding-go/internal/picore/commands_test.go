@@ -84,6 +84,11 @@ func TestCopyNavigationAndFormatting(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+func TestSilentBuildIsNotTestEvidence(t *testing.T) {
+	if !testReport(nil, "go build ./internal/repository", true).Pass || testReport(nil, "go build ./...", false).Pass || testReport(nil, fullTest, true).Pass || testReport(nil, "go test ./pkg", true).Pass {
+		t.Fatal("bad empty result")
+	}
+}
 func TestKeepFirstFailure(t *testing.T) {
 	var b strings.Builder
 	enc := json.NewEncoder(&b)

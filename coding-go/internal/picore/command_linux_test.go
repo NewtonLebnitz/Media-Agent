@@ -115,17 +115,22 @@ func TestReviewedGoFixture(t *testing.T) {
 		t.Fatal(e)
 	}
 	t.Log("real sandbox test passed: failing test, read, edit, write, passing test and apply")
-	focus := files{"go.mod": view["go.mod"], "checks/focus_test.go": "package focused\nimport \"testing\"\nfunc TestA(t *testing.T){}\nfunc TestAB(t *testing.T){t.Fatal(\"wrong selection\")}\n"}
+	focus := files{"go.mod": view["go.mod"], "checks/lib.go": "package focused\nfunc N()int{return 7}\n", "checks/focus_test.go": "package focused\nimport \"testing\"\nfunc TestA(t *testing.T){}\nfunc TestAB(t *testing.T){t.Fatal(\"wrong selection\")}\n"}
 	for _, c := range []struct {
 		name string
 		want bool
-	}{{"go test ./checks -run TestA", true}, {"go test -run TestMissing ./checks", false}, {"go test ./checks", false}} {
+	}{{"go test ./checks -run TestA", true}, {"go test -run TestMissing ./checks", false}, {"go test ./checks", false}, {"go build ./checks", true}} {
 		got, err := sandbox(context.Background(), t.TempDir(), focus, c.name)
 		if err != nil || got.Pass != c.want {
 			t.Fatalf("%s: %v %s", c.name, err, got.Output)
 		}
 	}
-	t.Log("focused checks: exact pass, empty selection rejected, package failure")
+	focus["checks/lib.go"] = "package focused\nfunc N() int {return unknownName}\n"
+	broken, err := sandbox(context.Background(), t.TempDir(), focus, "go build ./checks")
+	if err != nil || broken.Pass || broken.Exit == 0 || !strings.Contains(broken.Output, "unknownName") {
+		t.Fatalf("invalid library build: %v %s", err, broken.Output)
+	}
+	t.Log("focused checks: exact pass, empty selection rejected, package failure, valid and broken library builds")
 }
 
 // A pipe reader need not implement io.WriterTo. Do not let io.Copy bypass Write.

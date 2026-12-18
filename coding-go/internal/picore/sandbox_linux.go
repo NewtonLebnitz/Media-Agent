@@ -25,7 +25,7 @@ func prepareCache(context.Context, string, io.Writer) error {
 func commandScript(p goPlan) string {
 	pre := "ulimit -c 0; ulimit -n 128; ulimit -t 25; ulimit -u 96; ulimit -f 65536; "
 	if p.Op == "build" {
-		return pre + "exec /sdk/bin/go build -p=1 -o /tmp/out/ \"$1\""
+		return pre + "exec /sdk/bin/go build -p=1 -o /dev/null \"$1\""
 	}
 	pre += "exec /sdk/bin/go test -json -count=1 -p=1 -timeout=12s "
 	if p.Focus != "-" {

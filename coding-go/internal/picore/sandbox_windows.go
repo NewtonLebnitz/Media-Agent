@@ -105,7 +105,7 @@ func (r *windowsRunner) receive(ctx context.Context, phase string) (Check, error
 		}
 		var exit, size int
 		n, parse := fmt.Sscanf(line, "RESULT %d %d", &exit, &size)
-		if e != nil || parse != nil || n != 2 || size < 1 || size > 256<<10 || exit < 0 || exit > 1 {
+		if e != nil || parse != nil || n != 2 || size < 0 || size > 256<<10 || exit < 0 || exit > 1 {
 			ready <- response{err: errors.New("isolated command interrupted, unavailable or timed out")}
 			return
 		}

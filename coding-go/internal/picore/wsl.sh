@@ -57,7 +57,7 @@ execute() {
    args=(test -json -vet=off -count=1 -p=1 -timeout=8s)
    if [[ "$focus" != - ]]; then args+=(-run "^$focus$"); fi
    args+=("$target");;
-  build) [[ "$focus" = - ]] || exit 3; args=(build -p=1 -o /tmp/out/ "$target");;
+  build) [[ "$focus" = - ]] || exit 3; args=(build -p=1 -o /dev/null "$target");;
   *) exit 3;;
  esac
  mount -n -t tmpfs -o size=232m,nosuid,nodev tmpfs ram/job

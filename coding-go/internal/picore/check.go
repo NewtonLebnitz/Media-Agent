@@ -29,6 +29,7 @@ func testReport(data []byte, command string, success bool) Check {
 	if success {
 		status = "BUILD OK"
 	}
+	// Only a successful build can be silent. Tests still need JSON test events.
 	if strings.HasPrefix(command, "go build ") {
 		return Check{Output: status + "\n" + short(string(data), 3200), Pass: success}
 	}
