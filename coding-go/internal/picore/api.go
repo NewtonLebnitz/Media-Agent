@@ -119,7 +119,7 @@ func (a *Agent) Prompt(ctx context.Context, text string, permit Permit) (string,
 		return validateCompletion(v, reason)
 	}
 	r := turn{a.w, permit, fn, func(string) {}, nil}
-	if e = r.run(ctx, s); e != nil {
+	if e = r.runInput(ctx, s, text); e != nil {
 		return "", e
 	}
 	last := a.w.History[len(a.w.History)-1]

@@ -228,6 +228,7 @@ func Run(ctx context.Context, args []string) error {
 		return e
 	}
 	if live && once != "" {
+		w.initialInput = once
 		if once, e = w.expand(once); e != nil {
 			return e
 		}

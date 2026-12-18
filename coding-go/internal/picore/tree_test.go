@@ -110,3 +110,64 @@ func TestSessionPortability(t *testing.T) {
 		t.Fatal("duplicate IDs")
 	}
 }
+
+func TestDraftReference(t *testing.T) {
+	w, _, _ := fixture(t)
+	id := w.ID
+	w.View["x.md"] = "old @missing"
+	const raw = "/check @x.md"
+	install := func() { w.resources.Templates = []resource{{Name: "check", Body: "Review $1"}} }
+	install()
+	expanded, e := w.expand(raw)
+	if e != nil || !strings.Contains(expanded, "old @missing") {
+		t.Fatal(e)
+	}
+	w.addPrompt(expanded, raw)
+	w.History = append(w.History, Message{Role: "assistant", Content: "done"})
+	w.addPrompt("discard", "dropped")
+	w.History = append(w.History, Message{Role: "assistant", Content: "end"})
+	if w.save() != nil || w.start(id, false) != nil {
+		t.Fatal("reload")
+	}
+	install()
+	var ed editor
+	ed.restore(w)
+	if len(ed.history) != 2 || ed.history[0] != raw || !strings.Contains(w.tree(false), raw) {
+		t.Fatal("lost editor input", ed.history)
+	}
+	if _, e = w.navigate("/tree", "2", true); e != nil {
+		t.Fatal(e)
+	}
+	w.addPrompt(expanded, "Review @x.md")
+	w.History = append(w.History, Message{Role: "assistant", Content: "ok"})
+	if w.save() != nil {
+		t.Fatal("alternate")
+	}
+	if _, e = w.navigate("/clone", "", true); e != nil || w.Inputs[3] != "Review @x.md" || len(w.Inputs) != 2 {
+		t.Fatal("remap", e, w.Inputs)
+	}
+	if _, e = w.navigate("/fork", "3", true); e != nil || w.draft != "Review @x.md" || len(w.Inputs) != 1 {
+		t.Fatal("fork", e, w.draft)
+	}
+	w.View["x.md"] = "updated"
+	if _, e = w.navigate("/tree", "1", true); e != nil || w.draft != raw || !w.editableInput(w.draft) {
+		t.Fatal("draft", w.draft, e)
+	}
+	next, e := w.expand(w.draft)
+	if e != nil || strings.Count(next, "Attached project text") != 1 || !strings.Contains(next, "updated") || strings.Contains(next, "old @missing") {
+		t.Fatal(e, next)
+	}
+	w.resources = catalog{}
+	for _, x := range []string{raw, "   /apply", "  /rollback abc", "  应用", "!!ls", " !ls", "/trust on"} {
+		if w.editableInput(x) {
+			t.Fatal("untrusted command recalled", x)
+		}
+	}
+	if w.start(id, false) != nil || w.Inputs[3] != "dropped" || w.Inputs[5] != "Review @x.md" {
+		t.Fatal("edited parent")
+	}
+	w.Inputs[2] = "bad"
+	if w.validTree() {
+		t.Fatal("input assigned to assistant")
+	}
+}

@@ -32,7 +32,9 @@ type Call struct {
 	Function Function `json:"function"`
 }
 type Session struct {
-	EstimatedUSD float64 `json:",omitempty"`
+	// Keys are stable node IDs. Never put original editor input into provider messages.
+	Inputs       map[int]string `json:",omitempty"`
+	EstimatedUSD float64        `json:",omitempty"`
 
 	Name                             string      `json:",omitempty"`
 	Path                             []int       `json:",omitempty"`
@@ -68,7 +70,8 @@ type Workspace struct {
 	options   preferences
 	pinEffort bool
 
-	draft string
+	draft        string
+	initialInput string
 
 	previewUndo  string
 	follow       <-chan string
@@ -314,7 +317,7 @@ func persist(name string, v any) error {
 	if ce != nil {
 		return ce
 	}
-	return os.Rename(tmp, name)
+	return publishState(tmp, name)
 }
 func (w *Workspace) save() error {
 	if !w.number() {

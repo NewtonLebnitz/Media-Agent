@@ -74,12 +74,9 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 	var ed editor
 	theme := w.options.Theme
 	w.verbose.Store(false)
-	for _, m := range w.History {
-		if m.Role == "user" {
-			ed.remember(m.Content)
-		}
-	}
+	ed.restore(w)
 	waiting := ""
+	typed := ""
 	var queued []string
 	var stop context.CancelFunc
 	var steering, follow chan string
@@ -115,6 +112,7 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 	}
 	limit := w.limit()
 	confirm := func(s string) {
+		typed = ""
 		waiting = s
 		show(w.statusLine())
 		if once != "" {
@@ -133,6 +131,7 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 		}
 	} else {
 		confirm(once)
+		typed = w.initialInput
 	}
 	prompt()
 	for {
@@ -293,15 +292,15 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 					steering = nil
 					follow = nil
 				}
-				go func(q string) {
+				go func(q, original string) {
 					var err error
 					if manual {
 						err = t.summarize(live, strings.TrimSpace(strings.TrimPrefix(q, "/compact")))
 					} else {
-						err = t.run(live, q)
+						err = t.runInput(live, q, original)
 					}
 					output <- update{done: true, err: err}
-				}(waiting)
+				}(waiting, typed)
 				waiting = ""
 			} else if tty && (strings.HasPrefix(s, "!") || strings.Fields(s)[0] == "/test" || strings.Fields(s)[0] == "/bash") {
 				var localCtx context.Context
@@ -343,7 +342,7 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 				}
 				theme = w.options.Theme
 				if e == nil && w.draft != "" {
-					if strings.HasPrefix(w.draft, "/") || strings.HasPrefix(w.draft, "!") || strings.HasPrefix(w.draft, "应用") {
+					if !w.editableInput(w.draft) {
 						show("Prior text: " + short(w.draft, 512))
 					} else {
 						ed.set(w.draft)
@@ -352,12 +351,7 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 					w.draft = ""
 				}
 				if e == nil && (s == "/new" || strings.HasPrefix(s, "/resume ") || strings.HasPrefix(s, "/import ") || s == "/clone" || strings.HasPrefix(s, "/tree ") || strings.HasPrefix(s, "/fork ")) {
-					ed.history = nil
-					for _, m := range w.History {
-						if m.Role == "user" {
-							ed.remember(m.Content)
-						}
-					}
+					ed.restore(w)
 				}
 			} else if expanded, e := w.expand(s); e != nil {
 				show(e.Error())
@@ -366,6 +360,7 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 					show("Expanded input: " + short(expanded, 800))
 				}
 				confirm(expanded)
+				typed = s
 			}
 		case u := <-output:
 			if !u.done {
@@ -437,5 +432,31 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 			}
 		}
 		prompt()
+	}
+}
+
+// A transcript can come from a text import. Never recall local commands
+// (including application and shell commands) as editable imported history.
+func (w *Workspace) editableInput(text string) bool {
+	s := strings.TrimSpace(text)
+	if s == "" || strings.HasPrefix(s, "!") || strings.HasPrefix(s, "应用") {
+		return false
+	}
+	if strings.HasPrefix(s, "/") {
+		_, ok := w.projectCommand(s)
+		return ok
+	}
+	return true
+}
+func (ed *editor) restore(w *Workspace) {
+	ed.history = nil
+	ed.back = 0
+	for i, m := range w.History {
+		if m.Role == "user" && i < len(w.Path) {
+			text := w.inputText(w.Path[i], m)
+			if w.editableInput(text) {
+				ed.remember(text)
+			}
+		}
 	}
 }

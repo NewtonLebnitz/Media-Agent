@@ -195,3 +195,27 @@ func TestFormatMultiple(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
+func TestRPCDraft(t *testing.T) {
+	w, _, _ := fixture(t)
+	w.View["x.md"] = "body as data"
+	w.resources.Templates = []resource{{Name: "inspect", Body: "review $1"}}
+	const typed = "/inspect @x.md"
+	fn := func(_ context.Context, b []byte, emit func(string)) (answer, error) {
+		if !bytes.Contains(b, []byte("body as data")) || bytes.Contains(b, []byte(typed)) {
+			return answer{}, errors.New("input leak or missing attachment")
+		}
+		return answer{Message{Role: "assistant", Content: "ok"}, 9, 2}, nil
+	}
+	var out bytes.Buffer
+	in := strings.NewReader(`{"type":"prompt","message":"/inspect @x.md"}` + "\n")
+	if e := wire(context.Background(), w, fn, Permit{}, "rpc", "", in, &out); e != nil {
+		t.Fatal(e)
+	}
+	if w.Inputs[1] != typed || len(w.History) != 2 || !strings.Contains(w.History[0].Content, "body as data") {
+		t.Fatal("missing editor input")
+	}
+	if _, e := w.navigate("/fork", "1", true); e != nil || w.draft != typed {
+		t.Fatal("rpc draft", e)
+	}
+}

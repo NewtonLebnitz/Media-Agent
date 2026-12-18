@@ -51,7 +51,7 @@ func (w *Workspace) inspect(ctx context.Context, c command) (record, error) {
 		messages := []record{}
 		for i, m := range w.History {
 			if m.Role == "user" {
-				messages = append(messages, record{"entryId": strconv.Itoa(w.Path[i]), "text": m.Content})
+				messages = append(messages, record{"entryId": strconv.Itoa(w.Path[i]), "text": w.inputText(w.Path[i], m)})
 			}
 		}
 		return record{"messages": messages}, nil
@@ -150,7 +150,7 @@ func wire(ctx context.Context, w *Workspace, provider Provider, p Permit, mode, 
 			send(record{"type": "result", "text": text})
 			return failed
 		}
-		if e := (turn{w, p, provider, func(string) {}, nil}).run(ctx, prompt); e != nil {
+		if e := (turn{w, p, provider, func(string) {}, nil}).runInput(ctx, prompt, w.initialInput); e != nil {
 			return e
 		}
 		return failed
@@ -289,7 +289,7 @@ func wire(ctx context.Context, w *Workspace, provider Provider, p Permit, mode, 
 					if manual {
 						ch <- t.summarize(work, msg)
 					} else {
-						ch <- t.run(work, msg)
+						ch <- t.runInput(work, msg, c.Message)
 					}
 				}(done)
 				continue

@@ -41,7 +41,10 @@ func (w *Workspace) limit() int {
 
 // The request ceiling controls admissions. A response already paid for can
 // still use the same tools, even when no more requests may follow.
-func (t turn) run(parent context.Context, prompt string) (result error) {
+func (t turn) run(parent context.Context, prompt string) error {
+	return t.runInput(parent, prompt, "")
+}
+func (t turn) runInput(parent context.Context, prompt, typed string) (result error) {
 	w := t.w
 	defer w.endCommands()
 	if e := userMessage(prompt); e != nil {
@@ -71,7 +74,7 @@ func (t turn) run(parent context.Context, prompt string) (result error) {
 		prompt = "Continue the previous task from the current copy. Inspect existing changes and check results first. Do not replay completed work."
 	}
 	w.Task = &TaskState{Start: start, Status: "running"}
-	w.History = append(w.History, Message{Role: "user", Content: prompt})
+	w.addPrompt(prompt, typed)
 	initialChecks := len(w.Checks)
 	w.event("agent_start", nil)
 	cursor := len(w.History) - 1

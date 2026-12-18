@@ -47,7 +47,45 @@ func (s *Session) validTree() bool {
 	if !s.number() {
 		return false
 	}
-	return s.nodes() != nil && validName(s.Name)
+	nodes := s.nodes()
+	if nodes == nil || !validName(s.Name) {
+		return false
+	}
+	for id, text := range s.Inputs {
+		if id < 1 || id >= len(nodes) || nodes[id].Message.Role != "user" || userMessage(text) != nil {
+			return false
+		}
+	}
+	return true
+}
+
+// Editor text is distinct from what the model saw. In particular, editing a
+// past @mention must never re-attach a stale copy of a file or parse its body.
+func (s *Session) inputText(id int, m Message) string {
+	if text, ok := s.Inputs[id]; ok && m.Role == "user" {
+		return text
+	}
+	return m.Content
+}
+func (s *Session) addPrompt(prompt, typed string) {
+	id := len(s.History) + len(s.Other) + 1
+	s.History = append(s.History, Message{Role: "user", Content: prompt})
+	if typed != "" && typed != prompt {
+		if s.Inputs == nil {
+			s.Inputs = map[int]string{}
+		}
+		s.Inputs[id] = typed
+	}
+}
+func (s *Session) reindexInputs() {
+	inputs := map[int]string{}
+	for i, id := range s.Path {
+		if text, ok := s.Inputs[id]; ok {
+			inputs[i+1] = text
+		}
+	}
+	s.Inputs = inputs
+	s.Path = nil
 }
 func validName(name string) bool {
 	return len(name) <= 160 && !strings.ContainsAny(name, "\r\n\t") && textOK(name)
@@ -60,9 +98,9 @@ func (w *Workspace) findSessions(word string) string {
 			continue
 		}
 		title := s.Name
-		for _, m := range s.History {
-			if m.Role == "user" {
-				title += "  " + short(strings.Join(strings.Fields(m.Content), " "), 86)
+		for i, m := range s.History {
+			if m.Role == "user" && i < len(s.Path) {
+				title += "  " + short(strings.Join(strings.Fields(s.inputText(s.Path[i], m)), " "), 86)
 				break
 			}
 		}
@@ -90,7 +128,7 @@ func (w *Workspace) tree(fork bool) string {
 		if active[n.ID] {
 			mark = "*"
 		}
-		label := strings.Join(strings.Fields(m.Content), " ")
+		label := strings.Join(strings.Fields(w.inputText(n.ID, m)), " ")
 		if len(m.Calls) > 0 {
 			label = "tool batch (select its last result)"
 		}
@@ -150,7 +188,6 @@ func (w *Workspace) navigate(cmd, arg string, interactive bool) (string, error) 
 			return "", errScope
 		}
 		s.History = append([]Message(nil), w.History...)
-		s.Path = nil
 		s.Other = nil
 	} else {
 		nodes := w.nodes()
@@ -171,7 +208,7 @@ func (w *Workspace) navigate(cmd, arg string, interactive bool) (string, error) 
 			}
 		}
 		if m.Role == "user" {
-			draft = m.Content
+			draft = w.inputText(id, m)
 			id = nodes[id].Parent
 		} else if len(m.Calls) > 0 {
 			return "", errors.New("choose the last result of this batch")
@@ -219,7 +256,7 @@ func (w *Workspace) navigate(cmd, arg string, interactive bool) (string, error) 
 	}
 	if cmd != "/tree" {
 		s.ID = nonce()
-		s.Path = nil
+		s.reindexInputs()
 		s.LastApply = ""
 		s.BackupDigest = ""
 		s.Name = ""

@@ -4,7 +4,7 @@ Use [the terminal guide](../PI.md) for setup and [the original decision record](
 
 ## Try two approaches
 
-Open a small trusted project. Name the session with `/name subtitles`. Ask a question. Type `/tree` to see message IDs and their parents. An asterisk marks the active path. Enter `/tree ID` to navigate. Selecting a user message puts its text back into the editor. Edit and submit it to start another path. Revisit the other answer by ID. Use `/fork USER_ID` to start a **separate session** before a previous question or `/clone` to copy the active path into a separate session.
+Open a small trusted project. Name the session with `/name subtitles`. Ask a question. Type `/tree` to see message IDs and their parents. An asterisk marks the active path. Enter `/tree ID` to navigate. Selecting a user message puts its text back into the editor. For newly recorded prompts this restores the original template, skill or `@file` reference. Resubmitting reads the current copy once. Earlier or imported transcripts have only the stored text. Edit and submit it to start another path. Revisit the other answer by ID. Use `/fork USER_ID` to start a **separate session** before a previous question or `/clone` to copy the active path into a separate session.
 
 Changing history keeps the current candidate files. A fork or clone gets an independent copy of those files. Neither action rewinds the disk. Inspect `/diff`. Switching branches invalidates the previous review. Interrupted tool groups stay together. Unknown usage blocks branching and resending.
 
