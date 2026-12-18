@@ -17,7 +17,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 16
     defaults:
       run:
         working-directory: coding-go
@@ -50,6 +50,7 @@ jobs:
           go test -count=1 -v ./internal/picore
           CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$RUNNER_TEMP/pi-linux" ./cmd/media-code
           "$RUNNER_TEMP/pi-linux" --demo --home "$RUNNER_TEMP/pi-demo"
+          python3 -IBS check_pi.py "$RUNNER_TEMP/pi-linux"
           CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o "$RUNNER_TEMP/media-code.exe" ./cmd/media-code
           sha256sum "$RUNNER_TEMP/pi-linux" "$RUNNER_TEMP/media-code.exe"
       - name: Save both standalone terminals for offline verification
