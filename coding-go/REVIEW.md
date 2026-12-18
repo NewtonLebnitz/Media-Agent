@@ -83,4 +83,4 @@ Replay checks consistency of available records. It cannot detect a full rollback
 
 ## How we check this
 
-[CLI tests](check_review.py) use scripted steps on small fixtures and the repository itself. [Session tests](review_session_test.go) drive the actual transport parser with simulated HTTP. [Limit tests](review_limits_test.go) cover competing starts, large observations and cancellation. These checks measure host behavior. Live model quality must be measured separately.
+[CLI tests](checks/check_review.py) use scripted steps on small fixtures and the repository itself. [Session tests](review_session_test.go) drive the actual transport parser with simulated HTTP. [Limit tests](review_limits_test.go) cover competing starts, large observations and cancellation. These checks measure host behavior. Live model quality must be measured separately.

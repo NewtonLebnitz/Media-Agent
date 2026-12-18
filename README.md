@@ -6,9 +6,11 @@
 
 **v2.1.7** runs on Windows. Codex handles the conversation. Local tools edit your files. You can also run the media commands directly from PowerShell.
 
-**For developers** - [Coding Agent 0.2.0-alpha.9](coding-go/README.md) includes a [Pi-inspired terminal](coding-go/PI.md) for Windows and Linux. Explore a project, edit a working copy, resume a conversation and apply selected files after review. Start offline or opt into DeepSeek. Run isolated Go tests on Linux or use the optional Windows WSL bridge.
+**For developers** - [Coding Agent 0.2.0-alpha.10](coding-go/README.md) includes a [Pi-inspired terminal](coding-go/PI.md) for Windows and Linux. Explore a project, edit a working copy, resume a conversation and apply selected files after review. Start offline or opt into DeepSeek. Run isolated Go tests on Linux or use the optional Windows WSL bridge.
 
-[Watch a model investigate a caption bug](coding-go/AGENT.md) with five public Go samples, also available as a small Windows demo. [Trace an error across a Go directory offline](coding-go/EXPLORE.md). [Try a timing repair offline](coding-go/REPAIR.md) or [inspect Go code](coding-go/INVESTIGATE.md). [Replay a public action offline or set a shared request budget](coding-go/BUDGET.md). [Investigate a Git commit](coding-go/REVIEW.md) offline or let DeepSeek inspect a selection of committed Go files after reviewing the full sharing scope. Media editing requires neither Go nor a model API key.
+[Project layout and build](coding-go/README.md) · [How the test worker works](coding-go/docs/alpha10.md) · [Earlier Linux tools](coding-go/docs/linux-workflows.md)
+
+Media editing requires neither Go nor a model API key.
 
 ## What a conversation looks like
 

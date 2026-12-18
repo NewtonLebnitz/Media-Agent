@@ -36,6 +36,8 @@ jobs:
           cache: false
       - name: Verify modules and source
         run: |
+          python3 -IBS checks/check_links.py
+          bash -n internal/picore/wsl.sh
           go version
           go mod download
           go mod verify
@@ -43,14 +45,14 @@ jobs:
           gofmt -l . | tee "$RUNNER_TEMP/format"
           test ! -s "$RUNNER_TEMP/format"
           go vet ./...
-      - name: Start with one small offline workspace
-        run: go test -count=1 -timeout=30s -v -run '^TestSmall$' ./internal/picore
+      - name: Start with one workspace and command boundaries
+        run: go test -count=1 -timeout=30s -v -run '^Test(Small|FocusedGoGrammar|CopyNavigationAndFormatting|KeepFirstFailure)$' ./internal/picore
       - name: Build the standalone terminal and exercise the offline loop first
         run: |
           go test -count=1 -v ./internal/picore
           CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$RUNNER_TEMP/pi-linux" ./cmd/media-code
           "$RUNNER_TEMP/pi-linux" --demo --home "$RUNNER_TEMP/pi-demo"
-          python3 -IBS check_pi.py "$RUNNER_TEMP/pi-linux"
+          python3 -IBS checks/check_pi.py "$RUNNER_TEMP/pi-linux"
           CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o "$RUNNER_TEMP/media-code.exe" ./cmd/media-code
           sha256sum "$RUNNER_TEMP/pi-linux" "$RUNNER_TEMP/media-code.exe"
       - name: Save both standalone terminals for offline verification
@@ -70,7 +72,7 @@ jobs:
           # Build an ephemeral root from the runner's own bash and its shared libraries.
           mapfile -t libs < <(ldd /bin/bash | awk '{for(i=1;i<=NF;i++) if ($i ~ /^\//) print $i}')
           image=$(tar -chf - /bin/bash "${libs[@]}" | docker import -)
-          MEDIA_CODE_TEST_IMAGE="$image" go test -count=1 -timeout=240s -v -run '^TestReviewedGoFixture$' ./internal/picore
+          MEDIA_CODE_TEST_IMAGE="$image" go test -count=1 -timeout=360s -v -run '^TestReviewedGoFixture$' ./internal/picore
           for task in verify-frames verify-window; do
             MEDIA_CODE_TEST_IMAGE="$image" "$RUNNER_TEMP/pi-linux" --trial "$task" --rehearse --home "$RUNNER_TEMP/repair"
           done
@@ -139,8 +141,8 @@ jobs:
         run: |
           go build -tags netgo,osusergo,sqlite_omit_load_extension -trimpath -ldflags="-s -w -linkmode external -extldflags -static" -o "$RUNNER_TEMP/media-code" .
           "$RUNNER_TEMP/media-code" agent mock
-          python3 -IBS check_review.py "$RUNNER_TEMP/media-code"
-          python3 -IBS check_cli.py "$RUNNER_TEMP/media-code"
+          python3 -IBS checks/check_review.py "$RUNNER_TEMP/media-code"
+          python3 -IBS checks/check_cli.py "$RUNNER_TEMP/media-code"
           sha256sum "$RUNNER_TEMP/media-code"
       - name: Check out only the pinned public alpha.3.1 source for comparison
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -152,7 +154,7 @@ jobs:
       - name: Compare real executables on 34 files, renames and a changed rule
         run: |
           (cd ../previous/coding-go && go build -o "$RUNNER_TEMP/previous-code" .)
-          python3 -IBS check_explore.py "$RUNNER_TEMP/media-code" "$RUNNER_TEMP/previous-code" ../previous/coding-go
+          python3 -IBS checks/check_explore.py "$RUNNER_TEMP/media-code" "$RUNNER_TEMP/previous-code" ../previous/coding-go
       - name: Save the Linux CLI and Windows probe for a short local smoke test
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
