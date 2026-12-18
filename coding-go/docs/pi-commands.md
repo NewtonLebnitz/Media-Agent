@@ -49,6 +49,8 @@ Inspect a project's Markdown before trusting it. The host reads the root instruc
 
 Use Tab to complete commands or files, arrows for editing and input history, Ctrl+J for a new line and Ctrl+O to switch the detail of subsequent tool output. Pasted newlines inside a bracketed paste do not submit commands. Ctrl+P cycles models. Shift+Tab cycles supported thinking levels. Use `/theme dark`, `light` or `plain` for basic output colors. This is a line editor, without Pi's full-screen layouts, image input or complete Markdown rendering.
 
+The [edit tool](https://github.com/earendil-works/pi/blob/23b38e60d3506a7fefc2b31db65e680f4d7a8350/packages/coding-agent/src/core/tools/edit.ts) now takes `path` and an `edits` array. Group up to 128 non-overlapping replacements for one file. Each `oldText` must match exactly once in the same read snapshot. The whole file stays unchanged if a match fails. Re-read after a successful edit. Legacy single replacements remain accepted. The guarantee applies to one file at a time.
+
 The default tools remain read, bash, edit and write. Select `--tools read,grep,find,ls` for optional read-only tools, or `--no-tools` for none. The selected set is intersected with the task permission. Listing, regular expression search and file glob matching are also available locally as `/ls`, `/grep` and `/find`. `!ls` saves an observation for the next prompt. `!!ls` does not append it. Both use the existing command allowlist. `gofmt -w a.go b.go` validates all candidates before replacing any. No unrestricted shell or network access is granted to the model.
 
 ## Automation

@@ -11,16 +11,17 @@ import (
 )
 
 type ToolArgs struct {
-	Pattern    string `json:"pattern,omitempty"`
-	IgnoreCase bool   `json:"ignoreCase,omitempty"`
-	Literal    bool   `json:"literal,omitempty"`
-	Path       string `json:"path"`
-	Offset     int    `json:"offset,omitempty"`
-	Limit      int    `json:"limit,omitempty"`
-	Content    string `json:"content,omitempty"`
-	Old        string `json:"oldText,omitempty"`
-	New        string `json:"newText,omitempty"`
-	Command    string `json:"command,omitempty"`
+	Edits      []replacement `json:"edits,omitempty"`
+	Pattern    string        `json:"pattern,omitempty"`
+	IgnoreCase bool          `json:"ignoreCase,omitempty"`
+	Literal    bool          `json:"literal,omitempty"`
+	Path       string        `json:"path"`
+	Offset     int           `json:"offset,omitempty"`
+	Limit      int           `json:"limit,omitempty"`
+	Content    string        `json:"content,omitempty"`
+	Old        string        `json:"oldText,omitempty"`
+	New        string        `json:"newText,omitempty"`
+	Command    string        `json:"command,omitempty"`
 }
 type Permit struct{ Edit, Commands bool }
 
@@ -34,13 +35,16 @@ func toolset(permissions Permit) []any {
 				typ = "integer"
 			}
 			fields[n] = map[string]any{"type": typ}
+			if n == "edits" {
+				fields[n] = record{"type": "array", "minItems": 1, "maxItems": maxEdits, "items": record{"type": "object", "required": []string{"oldText", "newText"}, "properties": record{"oldText": record{"type": "string", "minLength": 1}, "newText": record{"type": "string"}}, "additionalProperties": false}}
+			}
 		}
 		list = append(list, map[string]any{"type": "function", "function": map[string]any{"name": name, "description": desc, "parameters": map[string]any{"type": "object", "properties": fields, "required": required, "additionalProperties": false}}})
 	}
 	makeTool("read", "Read a relative text file. Lines start at 1. Follow the next offset.", []string{"path"}, "offset", "limit")
 	if permissions.Edit {
 		makeTool("write", "Create a new text file in the copy. Never overwrite.", []string{"path", "content"})
-		makeTool("edit", "Replace one unique literal in an existing file you have read. Re-read after edits.", []string{"path", "oldText", "newText"})
+		makeTool("edit", "Use one edit call per file. Group every change to that file in edits. Each oldText must match exactly once in the original read, with no overlapping ranges. Re-read before any later edit call.", []string{"path", "edits"})
 	}
 	commands := "ls [DIR], find . -name *.go, cat PATH, grep [-rn] LITERAL [FILE ...], git status, git diff [--name-only] (copy only). Quote phrases. No shell or pipes."
 	if permissions.Commands {
@@ -51,7 +55,7 @@ func toolset(permissions Permit) []any {
 }
 func parseArgs(c Call) (ToolArgs, error) {
 	var a ToolArgs
-	allowed := map[string][]string{"ls": {"path", "limit"}, "grep": {"pattern", "path", "ignoreCase", "literal", "limit"}, "find": {"pattern", "path", "limit"}, "read": {"path", "offset", "limit"}, "edit": {"path", "oldText", "newText"}, "write": {"path", "content"}, "bash": {"command"}}[c.Function.Name]
+	allowed := map[string][]string{"ls": {"path", "limit"}, "grep": {"pattern", "path", "ignoreCase", "literal", "limit"}, "find": {"pattern", "path", "limit"}, "read": {"path", "offset", "limit"}, "edit": {"path", "edits", "oldText", "newText"}, "write": {"path", "content"}, "bash": {"command"}}[c.Function.Name]
 	bad := errors.New("invalid tool arguments")
 	d := json.NewDecoder(strings.NewReader(c.Function.Arguments))
 	if t, e := d.Token(); e != nil || t != json.Delim('{') {
@@ -81,6 +85,16 @@ func parseArgs(c Call) (ToolArgs, error) {
 	}
 	if _, e := d.Token(); e != io.EOF || json.Unmarshal([]byte(c.Function.Arguments), &a) != nil || len(allowed) == 0 || !used[allowed[0]] && c.Function.Name != "ls" {
 		return a, bad
+	}
+	if c.Function.Name == "edit" {
+		if used["edits"] {
+			if len(used) != 2 || len(a.Edits) < 1 || len(a.Edits) > maxEdits {
+				return a, bad
+			}
+		} else if !used["oldText"] || !used["newText"] {
+			return a, bad
+		}
+		return a, nil
 	}
 	if !strings.Contains(" read ls find grep ", " "+c.Function.Name+" ") && len(used) != len(allowed) {
 		return a, bad
@@ -186,7 +200,7 @@ func (w *Workspace) execute(ctx context.Context, c Call, p Permit) (string, erro
 		if c.Function.Name == "write" {
 			a.New = a.Content
 		}
-		v, e := change(w.View, w.seen, c.Function.Name, a.Path, a.Old, a.New)
+		v, e := changeFile(w.View, w.seen, c.Function.Name, a.Path, a.Old, a.New, a.Edits)
 		if e != nil {
 			return "", e
 		}
