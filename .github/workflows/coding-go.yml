@@ -17,7 +17,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 16
     defaults:
       run:
         working-directory: coding-go
@@ -43,6 +43,36 @@ jobs:
           gofmt -l . | tee "$RUNNER_TEMP/format"
           test ! -s "$RUNNER_TEMP/format"
           go vet ./...
+      - name: Start with one small offline workspace
+        run: go test -count=1 -timeout=30s -v -run '^TestSmall$' ./internal/picore
+      - name: Build the standalone terminal and exercise the offline loop first
+        run: |
+          go test -count=1 -v ./internal/picore
+          CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$RUNNER_TEMP/pi-linux" ./cmd/media-code
+          "$RUNNER_TEMP/pi-linux" --demo --home "$RUNNER_TEMP/pi-demo"
+          python3 -IBS check_pi.py "$RUNNER_TEMP/pi-linux"
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o "$RUNNER_TEMP/media-code.exe" ./cmd/media-code
+          sha256sum "$RUNNER_TEMP/pi-linux" "$RUNNER_TEMP/media-code.exe"
+      - name: Save both standalone terminals for offline verification
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pi-terminal
+          path: |
+            ${{ runner.temp }}/media-code.exe
+            ${{ runner.temp }}/pi-linux
+          if-no-files-found: error
+          retention-days: 1
+      - name: Verify the real sandbox with a reviewed fixture and no external image
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Build an ephemeral root from the runner's own bash and its shared libraries.
+          mapfile -t libs < <(ldd /bin/bash | awk '{for(i=1;i<=NF;i++) if ($i ~ /^\//) print $i}')
+          image=$(tar -chf - /bin/bash "${libs[@]}" | docker import -)
+          MEDIA_CODE_TEST_IMAGE="$image" go test -count=1 -timeout=240s -v -run '^TestReviewedGoFixture$' ./internal/picore
+      - name: Check the Pi loop, workspace and recovery offline
+        run: go test -count=1 -race -parallel=1 -timeout=150s -v ./internal/picore
       - name: Verify one immutable source selection first
         run: go test -count=1 -v -timeout=30s -run '^TestReviewSnapshot$' .
       - name: Check atomic batches and evidence before the full suite

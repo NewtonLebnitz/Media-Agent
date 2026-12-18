@@ -1,0 +1,312 @@
+package picore
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+)
+
+type Message struct {
+	Role    string `json:"role"`
+	Content string `json:"content,omitempty"`
+	Calls   []Call `json:"tool_calls,omitempty"`
+	ID      string `json:"tool_call_id,omitempty"`
+}
+type Function struct {
+	Name      string `json:"name"`
+	Arguments string `json:"arguments"`
+}
+type Call struct {
+	ID       string   `json:"id"`
+	Type     string   `json:"type"`
+	Function Function `json:"function"`
+}
+type Session struct {
+	ID, Project                      string
+	Base, View                       files
+	History                          []Message
+	Requests, Input, Output, Unknown int
+	Pending                          bool
+	Test, Tested                     string
+	When                             int64
+}
+type Workspace struct {
+	*Session
+	dir, folder string
+	lockFile    *os.File
+	skip        int
+	seen        map[string]string
+	selected    files
+	reviewed    string
+}
+
+var conflict = errors.New("source changed since the snapshot; nothing else will be written. Inspect /diff and start a fresh session")
+
+func nonce() string { var b [12]byte; _, _ = rand.Read(b[:]); return hex.EncodeToString(b[:]) }
+func resolve(dir string) (string, error) {
+	a, e := filepath.Abs(dir)
+	if e != nil {
+		return "", e
+	}
+	return filepath.EvalSymlinks(a)
+}
+func openWorkspace(dir, home string) (*Workspace, error) {
+	root, e := resolve(dir)
+	if e != nil {
+		return nil, e
+	}
+	if home == "" {
+		return nil, errors.New("set a private session directory outside the project")
+	}
+	if e = os.MkdirAll(home, 0700); e != nil {
+		return nil, e
+	}
+	home, e = resolve(home)
+	if e != nil {
+		return nil, e
+	}
+	for _, pair := range [][2]string{{root, home}, {home, root}} {
+		s, err := filepath.Rel(pair[0], pair[1])
+		if err == nil && (s == "." || filepath.IsLocal(s)) {
+			return nil, errors.New("keep session storage and source directories separate")
+		}
+	}
+	key := hash([]byte(strings.ToLower(filepath.Clean(root))))
+	folder := filepath.Join(home, key)
+	if e = os.MkdirAll(folder, 0700); e != nil {
+		return nil, e
+	}
+	f, e := os.OpenFile(filepath.Join(folder, "active.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	if e != nil {
+		return nil, e
+	}
+	if lock(f) != nil {
+		f.Close()
+		return nil, errors.New("project in use or file locks unavailable")
+	}
+	w := &Workspace{dir: root, folder: folder, lockFile: f}
+	return w, nil
+}
+func (w *Workspace) close() { w.lockFile.Close() }
+func (w *Workspace) start(id string, once bool) error {
+	if id == "latest" {
+		list := w.list()
+		if len(list) == 0 {
+			return errors.New("no saved interactive session in this project")
+		}
+		id = list[0]
+	}
+	base, skip, e := snapshot(w.dir)
+	if e != nil {
+		return e
+	}
+	w.skip = skip
+	s := &Session{Project: w.dir, ID: nonce(), Base: base, View: base.clone()}
+	if once {
+		s.ID = "print-" + s.ID
+	}
+	if id != "" {
+		if len(id) != 24 || strings.ToLower(id) != id {
+			return errors.New("invalid session ID")
+		}
+		if _, e = hex.DecodeString(id); e != nil {
+			return errors.New("invalid session ID")
+		}
+		s = &Session{} // Never unmarshal into the live snapshot maps.
+		if e = loadState(filepath.Join(w.folder, id+".json"), s); e != nil {
+			return e
+		}
+		if s.ID != id || s.Project != w.dir || s.Base == nil || s.View == nil || s.Base.validate() != nil || s.View.validate() != nil {
+			return errors.New("inconsistent session")
+		}
+		for n := range s.Base {
+			if _, ok := s.View[n]; !ok {
+				return errScope
+			}
+		}
+		// Keep external edits, but never merge conflicting edits silently.
+		closeCalls(s)
+		if fingerprint(base) != fingerprint(s.Base) {
+			merged := base.clone()
+			for _, n := range changes(s.Base, s.View) {
+				if !equalAt(base, s.Base, n) && !equalAt(base, s.View, n) {
+					return conflict
+				}
+				merged[n] = s.View[n]
+			}
+			if e = merged.validate(); e != nil {
+				return e
+			}
+			s.Base = base
+			s.View = merged
+			s.Tested = ""
+			s.History = append(s.History, Message{Role: "user", Content: "[Host] Source changed while away. Re-read before editing."})
+		}
+		if s.Pending {
+			s.Pending = false
+			s.Unknown++
+		}
+	}
+	w.Session = s
+	w.seen = map[string]string{}
+	w.clearSelection()
+	return w.save()
+}
+func closeCalls(s *Session) {
+	// Pair any calls left unfinished by interruption, without replaying them.
+	i := len(s.History) - 1
+	done := map[string]bool{}
+	for i >= 0 && s.History[i].Role == "tool" {
+		done[s.History[i].ID] = true
+		i--
+	}
+	if i >= 0 {
+		for _, c := range s.History[i].Calls {
+			if !done[c.ID] {
+				s.History = append(s.History, Message{Role: "tool", ID: c.ID, Content: "Interrupted. Inspect current state before retrying."})
+			}
+		}
+	}
+}
+func (w *Workspace) clearSelection() { w.selected = nil; w.reviewed = "" }
+func (w *Workspace) list() []string {
+	type item struct {
+		id   string
+		when time.Time
+	}
+	var entries []item
+	list, _ := os.ReadDir(w.folder)
+	for _, a := range list {
+		n := a.Name()
+		if !strings.HasSuffix(n, ".json") || len(n) != 29 {
+			continue
+		}
+		if _, e := hex.DecodeString(n[:24]); e != nil {
+			continue
+		}
+		if fi, e := a.Info(); e == nil {
+			entries = append(entries, item{n[:24], fi.ModTime()})
+		}
+	}
+	sort.Slice(entries, func(i, j int) bool { return entries[i].when.After(entries[j].when) })
+	var ids []string
+	for _, e := range entries {
+		ids = append(ids, e.id)
+	}
+	return ids
+}
+
+type envelope struct {
+	Version int
+	Sum     string
+	Data    json.RawMessage
+}
+
+func loadState(name string, v any) error {
+	f, e := os.Open(name)
+	if e != nil {
+		return e
+	}
+	defer f.Close()
+	b, e := io.ReadAll(io.LimitReader(f, maxState+1))
+	var env envelope
+	if e != nil || len(b) > maxState || json.Unmarshal(b, &env) != nil || env.Version != 1 || hash(env.Data) != env.Sum || json.Unmarshal(env.Data, v) != nil {
+		return errors.New("damaged record; keep the original and inspect it")
+	}
+	return nil
+}
+func persist(name string, v any) error {
+	b, e := json.Marshal(v)
+	if e != nil {
+		return e
+	}
+	raw, e := json.Marshal(envelope{1, hash(b), b})
+	if e != nil || len(raw) > maxState {
+		return errors.New("session full; no further action")
+	}
+	f, e := os.CreateTemp(filepath.Dir(name), ".pending-")
+	if e != nil {
+		return e
+	}
+	tmp := f.Name()
+	defer os.Remove(tmp)
+	if _, e = f.Write(raw); e == nil {
+		e = f.Sync()
+	}
+	ce := f.Close()
+	if e != nil {
+		return e
+	}
+	if ce != nil {
+		return ce
+	}
+	return os.Rename(tmp, name)
+}
+func (w *Workspace) save() error {
+	w.When = time.Now().UnixNano()
+	return persist(filepath.Join(w.folder, w.ID+".json"), w.Session)
+}
+func equalAt(a, b files, n string) bool {
+	x, ok := a[n]
+	y, exists := b[n]
+	return ok == exists && x == y
+}
+func (w *Workspace) diff(choices []int) (string, error) {
+	w.clearSelection()
+	names := changes(w.Base, w.View)
+	if len(names) == 0 {
+		return "No changes.", nil
+	}
+	subset := w.Base.clone()
+	if len(choices) == 0 {
+		for i := range names {
+			choices = append(choices, i+1)
+		}
+	}
+	var b strings.Builder
+	for _, v := range choices {
+		if v < 1 || v > len(names) {
+			return "", errors.New("select file numbers shown by /diff")
+		}
+		n := names[v-1]
+		if !equalAt(subset, w.Base, n) {
+			return "", errors.New("duplicate file")
+		}
+		subset[n] = w.View[n]
+		fmt.Fprintf(&b, "\n[%d] %s\n", v, n)
+		a, z := strings.Split(w.Base[n], "\n"), strings.Split(w.View[n], "\n")
+		first := 0
+		for first < min(len(a), len(z)) && a[first] == z[first] {
+			first++
+		}
+		for min(len(a), len(z)) > first && a[len(a)-1] == z[len(z)-1] {
+			a = a[:len(a)-1]
+			z = z[:len(z)-1]
+		}
+		fmt.Fprintf(&b, "@@ line %d @@\n", first+1)
+		for _, s := range a[first:] {
+			fmt.Fprintf(&b, "- %q\n", s)
+		}
+		for _, s := range z[first:] {
+			fmt.Fprintf(&b, "+ %q\n", s)
+		}
+	}
+	if w.Test != "" && w.Tested == fingerprint(subset) {
+		fmt.Fprintln(&b, "Tests passed on selection:", w.Test)
+	} else if w.Test != "" {
+		fmt.Fprintln(&b, "Selection needs /test before apply.")
+	} else {
+		fmt.Fprintln(&b, "No passing project test on record. /apply checks selected Go and JSON syntax only.")
+	}
+	w.selected = subset
+	w.reviewed = fingerprint([]files{w.Base, w.View, subset})
+	return b.String(), nil
+}
