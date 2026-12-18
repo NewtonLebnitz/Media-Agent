@@ -129,8 +129,10 @@ func shellRead(view files, base files, cmd string) (string, error) {
 func isRun(c string) bool { return c == "go test ./..." || c == "go test ." || c == "go build ./..." }
 
 type Check struct {
-	Output string
-	Pass   bool
+	Output     string
+	Pass       bool
+	FailedTest string
+	Exit       int
 }
 
 func (w *Workspace) execute(ctx context.Context, c Call, p Permit) (string, error) {

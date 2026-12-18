@@ -39,7 +39,10 @@ func TestChecksProtectEvidence(t *testing.T) {
 		t.Fatal("protection policy")
 	}
 	w.runner = &stubRunner{fn: func(_ context.Context, v files, cmd string) (Check, error) {
-		return Check{Output: "done", Pass: !strings.Contains(v["frames.go"], "ms / 1000")}, nil
+		if strings.Contains(v["frames.go"], "ms / 1000") {
+			return Check{Output: "failed", Exit: 1, FailedTest: "TestFrameCounts"}, nil
+		}
+		return Check{Output: "ok", Pass: true}, nil
 	}}
 	if _, e := w.check(context.Background(), w.View, fullTest); e != nil || w.Tested != "" {
 		t.Fatal(e)
@@ -112,7 +115,7 @@ func TestTrialGuard(t *testing.T) {
 			t.Fatal("unsafe exercise")
 		}
 	}
-	if startAllowed(0, 8000) || startAllowed(3000, 900) || !startAllowed(3000, 5000) || !unsafePressure(20, 4000) || !unsafePressure(1200, 1000) || unsafePressure(1400, 2700) {
+	if canCompile(500, 3000) || canCompile(900, 1000) || !canCompile(1000, 2100) || startAllowed(0, 8000) || startAllowed(3000, 900) || !startAllowed(3000, 5000) || !unsafePressure(20, 4000) || !unsafePressure(1200, 1000) || unsafePressure(1400, 2700) {
 		t.Fatal("headroom guard")
 	}
 }

@@ -5,6 +5,9 @@ umask 077
 wrap=$1
 archive=$2
 test "$(id -u)" = 0
+printf 'BOOT\n'
+read -r -t 20 stage
+[[ "$stage" = prepare ]]
 test "$(sha256sum < "$wrap")" = 'af662c55cd85178a58da083220a9348c4a7d3c24333fd0bc7badb18c93392987  -'
 test "$(sha256sum < "$archive")" = '7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840  -'
 mount -n -t tmpfs -o size=256m,nosuid,nodev tmpfs ram

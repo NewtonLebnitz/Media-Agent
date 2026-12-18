@@ -30,12 +30,13 @@ func testReport(data []byte, command string, success bool) Check {
 		status = "BUILD OK"
 	}
 	if command == "go build ./..." {
-		return Check{status + "\n" + short(string(data), 3200), success}
+		return Check{Output: status + "\n" + short(string(data), 3200), Pass: success}
 	}
 	var logs strings.Builder
 	tests, packages := 0, 0
 	bad := !success
 	skipped := false
+	failedTest := ""
 	started := map[string]bool{}
 	ran := map[string]bool{}
 	for _, line := range bytes.Split(bytes.TrimSpace(data), []byte("\n")) {
@@ -80,6 +81,9 @@ func testReport(data []byte, command string, success bool) Check {
 				packages++
 			}
 		case "fail", "build-fail":
+			if failedTest == "" && ev.Test != "" && ran[ev.Package+"\x00"+ev.Test] {
+				failedTest = ev.Test
+			}
 			bad = true
 		case "output":
 			logs.WriteString(ev.Output)
@@ -96,7 +100,10 @@ func testReport(data []byte, command string, success bool) Check {
 	} else {
 		status = "NO PASSING TESTS"
 	}
-	return Check{fmt.Sprintf("%s (%d passed)\n%s", status, tests, short(logs.String(), 3200)), pass}
+	if failedTest != "" {
+		status += " · " + short(failedTest, 160)
+	}
+	return Check{Output: fmt.Sprintf("%s (%d passed)\n%s", status, tests, short(logs.String(), 3200)), Pass: pass, FailedTest: failedTest}
 }
 
 type commandRunner interface {
@@ -104,6 +111,8 @@ type commandRunner interface {
 	close()
 }
 type CheckRecord struct {
+	Exit                               int
+	FailedTest                         string
 	Command, Snapshot, Status, Summary string
 	DurationMS                         int64
 }
@@ -150,7 +159,7 @@ func (w *Workspace) check(ctx context.Context, f files, cmd string) (text string
 		return "", errScope
 	}
 	started := time.Now()
-	rec := CheckRecord{Command: cmd, Snapshot: fingerprint(f), Status: "unverified"}
+	rec := CheckRecord{Exit: -1, Command: cmd, Snapshot: fingerprint(f), Status: "unverified"}
 	defer func() {
 		rec.DurationMS = time.Since(started).Milliseconds()
 		if err != nil {
@@ -185,11 +194,13 @@ func (w *Workspace) check(ctx context.Context, f files, cmd string) (text string
 		return "", errors.New("copy changed while checking")
 	}
 	rec.Status = "failed"
+	rec.Exit = result.Exit
+	rec.FailedTest = short(safeNotice(result.FailedTest), 160)
 	if result.Pass {
 		rec.Status = "passed"
 		if cmd == fullTest {
 			w.Tested = rec.Snapshot
 		}
 	}
-	return fmt.Sprintf("Snapshot %s · %s\n%s", rec.Snapshot[:12], cmd, result.Output), nil
+	return fmt.Sprintf("Snapshot %s · %s · exit %d · %d ms\n%s", rec.Snapshot[:12], cmd, rec.Exit, time.Since(started).Milliseconds(), result.Output), nil
 }

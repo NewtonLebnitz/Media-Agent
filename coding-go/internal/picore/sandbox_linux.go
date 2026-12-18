@@ -128,7 +128,9 @@ func sandbox(ctx context.Context, dir string, view files, cmd string) (Check, er
 	if p.ProcessState == nil || p.ProcessState.ExitCode() == 125 || strings.HasPrefix(b.data.String(), "bwrap:") {
 		return Check{}, noSandbox
 	}
-	return testReport(b.data.Bytes(), cmd, e == nil), nil
+	result := testReport(b.data.Bytes(), cmd, e == nil)
+	result.Exit = p.ProcessState.ExitCode()
+	return result, nil
 }
 
 type localRunner struct{ folder string }

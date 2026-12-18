@@ -73,7 +73,7 @@ func (r *windowsRunner) close() {
 	}
 }
 
-func (r *windowsRunner) receive(ctx context.Context, first bool) (Check, error) {
+func (r *windowsRunner) receive(ctx context.Context, phase string) (Check, error) {
 	type response struct {
 		c   Check
 		err error
@@ -81,8 +81,8 @@ func (r *windowsRunner) receive(ctx context.Context, first bool) (Check, error) 
 	ready := make(chan response, 1)
 	go func() {
 		line, e := r.out.ReadString('\n')
-		if first {
-			if e != nil || line != "READY\n" {
+		if phase != "" {
+			if e != nil || line != phase+"\n" {
 				e = errors.New("WSL boundary or pinned tool check failed. No project command ran")
 			}
 			ready <- response{err: e}
@@ -99,7 +99,7 @@ func (r *windowsRunner) receive(ctx context.Context, first bool) (Check, error) 
 			ready <- response{err: errors.New("truncated runner output")}
 			return
 		}
-		ready <- response{c: Check{string(data), exit == 0}}
+		ready <- response{c: Check{Output: string(data), Pass: exit == 0, Exit: exit}}
 	}()
 	poll := time.NewTicker(350 * time.Millisecond)
 	defer poll.Stop()
@@ -201,7 +201,28 @@ func newRunner(ctx context.Context, folder string) (commandRunner, error) {
 	}
 	r.done = make(chan error, 1)
 	go func() { r.done <- p.Wait() }()
-	_, e = r.receive(ctx, true)
+	if _, e = r.receive(ctx, "BOOT"); e != nil {
+		return nil, e
+	}
+	// Sample memory again after the guest starts, before unpacking any tools.
+	for i := 0; ; i++ {
+		ram, commit = headroom()
+		if canCompile(ram, commit) {
+			break
+		}
+		if i >= 40 || unsafePressure(ram, commit) {
+			return nil, fmt.Errorf("WSL started but Go deferred: %d MiB free and %d MiB commit headroom", ram, commit)
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(350 * time.Millisecond):
+		}
+	}
+	if _, e = io.WriteString(r.in, "prepare\n"); e != nil {
+		return nil, e
+	}
+	_, e = r.receive(ctx, "READY")
 	if e != nil {
 		return nil, e
 	}
@@ -241,12 +262,14 @@ func (r *windowsRunner) run(ctx context.Context, view files, cmd string) (Check,
 	if _, e := fmt.Fprintf(r.in, "%s %s\n", id, op); e != nil {
 		return Check{}, errors.New("WSL session ended")
 	}
-	result, e := r.receive(ctx, false)
+	result, e := r.receive(ctx, "")
 	if e != nil {
 		return Check{}, e
 	}
 	if !verify() {
 		return Check{}, errors.New("snapshot changed during execution")
 	}
-	return testReport([]byte(result.Output), cmd, result.Pass), nil
+	report := testReport([]byte(result.Output), cmd, result.Pass)
+	report.Exit = result.Exit
+	return report, nil
 }

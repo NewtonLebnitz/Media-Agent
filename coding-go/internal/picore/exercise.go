@@ -11,8 +11,8 @@ import (
 	"strings"
 )
 
-func startAllowed(ram, commit uint64) bool   { return ram >= 2360 && commit >= 3700 }
-func unsafePressure(ram, commit uint64) bool { return ram < 380 || commit < 1150 }
+func startAllowed(ram, commit uint64) bool   { return ram >= 1954 && commit >= 3565 }
+func unsafePressure(ram, commit uint64) bool { return ram < 410 || commit < 1200 }
 
 func exercise(name string) files {
 	f := files{"go.mod": "module example.invalid/subtitles\n\ngo 1.25\n"}
@@ -106,7 +106,7 @@ func proofOfRepair(w *Workspace) bool {
 		return false
 	}
 	first, last := w.Checks[0], w.Checks[len(w.Checks)-1]
-	return first.Snapshot == fingerprint(w.Base) && first.Status == "failed" && first.Command == fullTest &&
+	return first.Snapshot == fingerprint(w.Base) && first.Status == "failed" && first.FailedTest != "" && first.Exit == 1 && first.Command == fullTest &&
 		last.Snapshot == w.Tested && last.Status == "passed" && last.Command == fullTest && protect(w.Base, w.View) == nil
 }
 
@@ -147,3 +147,5 @@ func rehearsal(name string) (Provider, error) {
 		return a, nil
 	}, nil
 }
+
+func canCompile(ram, commit uint64) bool { return ram >= 820 && commit >= 1670 }
