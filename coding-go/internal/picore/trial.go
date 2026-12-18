@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -68,6 +69,8 @@ func TestPreview(t *testing.T) {
 
 func trialQuestion(name string) (string, Permit, error) {
 	switch name {
+	case "verify-frames", "verify-window":
+		return "Fix this failing Go subtitle project. Run go test ./... first. Fix only the currently reported defect, then run the full suite again. Continue until it passes or you hit a blocker. Keep the tests unchanged. Give a brief account of the actual failures, fixes and results.", Permit{Edit: true, Commands: true}, nil
 	case "explain":
 		return "Explain how this project calculates a caption preview. For Preview(Cue{350, 2390}, -500, 1800), what does it return and why? Cite the relevant functions and files. Do not change anything.", Permit{}, nil
 	case "repair":
@@ -84,8 +87,12 @@ type trialRequest struct {
 }
 type trialReport struct {
 	Task, Model, Snapshot, Session string
+	Mode                           string
+	Iterated                       bool
 	Requests                       []trialRequest
 	Changes                        []string
+	Verified                       bool
+	Checks                         []CheckRecord
 	Unknown                        int
 	ElapsedMS                      int64
 	Completed                      bool
@@ -95,6 +102,9 @@ func runTrial(ctx context.Context, home, name string, provider Provider, out io.
 	return boundedTrial(ctx, home, name, provider, out, taskCap)
 }
 func boundedTrial(ctx context.Context, home, name string, provider Provider, out io.Writer, limit int) error {
+	return performTrial(ctx, home, name, provider, out, limit, "offline")
+}
+func performTrial(ctx context.Context, home, name string, provider Provider, out io.Writer, limit int, mode string) error {
 	if limit < 1 || limit > taskCap {
 		return errors.New("invalid request limit")
 	}
@@ -103,6 +113,9 @@ func boundedTrial(ctx context.Context, home, name string, provider Provider, out
 		return e
 	}
 	base := captionProject()
+	if p.Commands {
+		base = exercise(name)
+	}
 	if e = base.validate(); e != nil {
 		return e
 	}
@@ -111,7 +124,8 @@ func boundedTrial(ctx context.Context, home, name string, provider Provider, out
 			Question string
 			Files    files
 			Edit     bool
-		}{q, base, p.Edit})
+			Commands bool
+		}{q, base, p.Edit, p.Commands})
 	}
 	if home == "" {
 		return errors.New("set a private --home for trial evidence")
@@ -124,7 +138,10 @@ func boundedTrial(ctx context.Context, home, name string, provider Provider, out
 		return errors.New("trial directory exists or cannot be created. No request sent")
 	}
 	w := &Workspace{requestLimit: limit, Session: &Session{Project: "embedded:caption", ID: nonce(), Base: base, View: base.clone()}, folder: dir, seen: map[string]string{}}
-	report := trialReport{Task: name, Model: model, Snapshot: fingerprint(base), Session: w.ID}
+	report := trialReport{Task: name, Mode: mode, Snapshot: fingerprint(base), Session: w.ID}
+	if mode == "live" {
+		report.Model = model
+	}
 	start := time.Now()
 	metered := func(ctx context.Context, body []byte, emit func(string)) (answer, error) {
 		if len(report.Requests) >= limit || len(body) > requestMax {
@@ -135,17 +152,52 @@ func boundedTrial(ctx context.Context, home, name string, provider Provider, out
 		report.Requests = append(report.Requests, trialRequest{len(body), a.Input, a.Output, time.Since(before).Milliseconds()})
 		return a, err
 	}
-	// Trials have no application, shell, process execution or state reload capability.
-	t := turn{w, p, metered, func(string) {}, nil}
+	// Exercises permit the isolated full test command only.
+	if p.Commands {
+		w.challenge = true
+		defer w.endCommands()
+		if e = w.ensureRunner(ctx); e != nil {
+			return e
+		}
+	}
+	t := turn{w, p, metered, func(s string) {
+		if p.Commands && strings.HasPrefix(s, "\n→ ") {
+			fmt.Fprint(out, display(s))
+		}
+	}, nil}
 	e = t.run(ctx, q)
 	report.ElapsedMS = time.Since(start).Milliseconds()
 	report.Unknown = w.Unknown
 	report.Changes = changes(w.Base, w.View)
 	report.Completed = e == nil
+	if p.Commands {
+		report.Checks = w.Checks
+		report.Verified = proofOfRepair(w)
+		if report.Verified {
+			for _, mid := range w.Checks[1 : len(w.Checks)-1] {
+				if mid.Status == "failed" && mid.Command == fullTest && mid.Exit == 1 && mid.FailedTest != "" && mid.Snapshot != report.Snapshot && mid.Snapshot != w.Tested {
+					report.Iterated = true
+				}
+			}
+		}
+		for _, c := range w.Checks {
+			fmt.Fprintf(out, "check %s %s %dms\n", c.Snapshot[:12], c.Status, c.DurationMS)
+		}
+		if e == nil && !report.Verified {
+			e = errors.New("repair unverified: expected a failure on the original and a pass on the changed snapshot")
+		}
+	}
 	if saveErr := persist(filepath.Join(dir, "receipt.json"), report); saveErr != nil {
 		return saveErr
 	}
-	fmt.Fprintf(out, "%s: %d requests, %d input, %d output, %d ms, %d changed files, %d unknown charges\n", name, w.Requests, w.Input, w.Output, report.ElapsedMS, len(report.Changes), report.Unknown)
+	if mode == "live" {
+		fmt.Fprintf(out, "%s: %d requests, %d input, %d output, %d ms, %d changed files, %d unknown charges\n", name, w.Requests, w.Input, w.Output, report.ElapsedMS, len(report.Changes), report.Unknown)
+	} else {
+		fmt.Fprintf(out, "%s: offline, no model requests, %d ms, %d changed files\n", name, report.ElapsedMS, len(report.Changes))
+	}
+	if p.Commands {
+		fmt.Fprintf(out, "Verified repair: %t. Distinct intermediate failure: %t.\n", report.Verified, report.Iterated)
+	}
 	return e
 }
 

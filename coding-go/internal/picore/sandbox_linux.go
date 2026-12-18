@@ -1,9 +1,7 @@
 package picore
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -17,61 +15,6 @@ import (
 
 var noSandbox = errors.New("no usable Linux sandbox or Go SDK; no host fallback")
 
-type capped struct {
-	data     bytes.Buffer
-	overflow bool
-}
-
-func (b *capped) Write(p []byte) (int, error) {
-	n := len(p)
-	if b.data.Len()+n > 256<<10 {
-		b.overflow = true
-		return 0, errors.New("command output limit")
-	}
-	return b.data.Write(p)
-}
-func testReport(data []byte, command string, success bool) Check {
-	status := "FAILED"
-	if success {
-		status = "BUILD OK"
-	}
-	if command == "go build ./..." {
-		return Check{status + "\n" + short(string(data), 3200), success}
-	}
-	var logs strings.Builder
-	tests, packages := 0, 0
-	bad := !success
-	for _, line := range bytes.Split(bytes.TrimSpace(data), []byte("\n")) {
-		var ev struct{ Action, Test, Output, Package string }
-		if json.Unmarshal(line, &ev) != nil {
-			bad = true
-			logs.Write(line)
-			logs.WriteString("\n")
-			continue
-		}
-		switch ev.Action {
-		case "pass":
-			if ev.Test != "" {
-				tests++
-			} else if ev.Package != "" {
-				packages++
-			}
-		case "fail", "build-fail":
-			bad = true
-		case "output":
-			logs.WriteString(ev.Output)
-		}
-	}
-	pass := !bad && tests > 0 && packages > 0
-	if pass {
-		status = "TESTS PASSED"
-	} else if !success || bad {
-		status = "FAILED OR INCOMPLETE"
-	} else {
-		status = "NO PASSING TESTS"
-	}
-	return Check{fmt.Sprintf("%s (%d passed)\n%s", status, tests, short(logs.String(), 3200)), pass}
-}
 func commandScript(cmd string) string {
 	// All shell input is fixed by the host. No model strings are interpolated.
 	pre := "ulimit -c 0; ulimit -n 128; ulimit -t 25; ulimit -u 96; ulimit -f 65536; "
@@ -185,5 +128,17 @@ func sandbox(ctx context.Context, dir string, view files, cmd string) (Check, er
 	if p.ProcessState == nil || p.ProcessState.ExitCode() == 125 || strings.HasPrefix(b.data.String(), "bwrap:") {
 		return Check{}, noSandbox
 	}
-	return testReport(b.data.Bytes(), cmd, e == nil), nil
+	result := testReport(b.data.Bytes(), cmd, e == nil)
+	result.Exit = p.ProcessState.ExitCode()
+	return result, nil
+}
+
+type localRunner struct{ folder string }
+
+func newRunner(_ context.Context, folder string) (commandRunner, error) {
+	return &localRunner{folder}, nil
+}
+func (r *localRunner) close() {}
+func (r *localRunner) run(ctx context.Context, f files, cmd string) (Check, error) {
+	return sandbox(ctx, r.folder, f, cmd)
 }

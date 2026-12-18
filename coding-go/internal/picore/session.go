@@ -30,6 +30,7 @@ type Call struct {
 	Function Function `json:"function"`
 }
 type Session struct {
+	Checks                           []CheckRecord
 	ID, Project                      string
 	Base, View                       files
 	History                          []Message
@@ -39,6 +40,8 @@ type Session struct {
 	When                             int64
 }
 type Workspace struct {
+	runner       commandRunner
+	challenge    bool
 	stream       bool
 	requestLimit int
 	*Session
@@ -97,7 +100,7 @@ func openWorkspace(dir, home string) (*Workspace, error) {
 	w := &Workspace{dir: root, folder: folder, lockFile: f}
 	return w, nil
 }
-func (w *Workspace) close() { w.lockFile.Close() }
+func (w *Workspace) close() { w.endCommands(); w.lockFile.Close() }
 func (w *Workspace) start(id string, once bool) error {
 	if id == "latest" {
 		list := w.list()
