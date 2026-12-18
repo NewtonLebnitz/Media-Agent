@@ -43,6 +43,8 @@ jobs:
           gofmt -l . | tee "$RUNNER_TEMP/format"
           test ! -s "$RUNNER_TEMP/format"
           go vet ./...
+      - name: Start with one small offline workspace
+        run: go test -count=1 -timeout=30s -v -run '^TestSmall$' ./internal/picore
       - name: Verify one immutable source selection first
         run: go test -count=1 -v -timeout=30s -run '^TestReviewSnapshot$' .
       - name: Check atomic batches and evidence before the full suite
