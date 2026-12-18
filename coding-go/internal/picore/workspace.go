@@ -212,7 +212,7 @@ func read(f files, n string, offset, limit int) (string, error) {
 	end := offset - 1
 	for end < len(lines) && end-offset+1 < limit {
 		line := fmt.Sprintf("%d %s\n", end+1, lines[end])
-		if out.Len()+len(line) > 4096 {
+		if out.Len()+len(line) > 4096 || end+1 < len(lines) && out.Len()+len(line) > 4056 {
 			break
 		}
 		out.WriteString(line)
@@ -236,8 +236,19 @@ func change(view files, seen map[string]string, op, name, old, next string) (fil
 	}
 	switch op {
 	case "edit":
-		if !exists || old == "" || strings.Index(src, old) < 0 || strings.Index(src, old) != strings.LastIndex(src, old) {
-			return nil, errors.New("oldText must occur exactly once in the current file")
+		if !exists || old == "" {
+			return nil, errors.New("use non-empty oldText in an existing file")
+		}
+		// Match LF supplied by the model against a consistently CRLF file.
+		if strings.Contains(src, "\r\n") && !strings.Contains(strings.ReplaceAll(src, "\r\n", ""), "\n") {
+			crlf := func(s string) string { return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\n", "\r\n") }
+			old, next = crlf(old), crlf(next)
+		}
+		if !strings.Contains(src, old) {
+			return nil, errors.New("oldText not found. Read the current file and include exact spacing")
+		}
+		if strings.Index(src, old) != strings.LastIndex(src, old) {
+			return nil, errors.New("oldText matches more than once. Include surrounding lines")
 		}
 		next = strings.Replace(src, old, next, 1)
 	case "write":

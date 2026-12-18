@@ -1,6 +1,8 @@
-# Coding terminal · 0.2.0-alpha.10
+# Coding terminal · 0.3.0-rc.1
 
 Start in a small, trusted project. Ask questions, inspect files and change a separate working copy. Review the exact files you want to keep. Only a command you type in the interactive terminal can write those changes back.
+
+[Reference, decisions and tests](docs/pi-core.md)
 
 ## Try it offline
 
@@ -46,7 +48,7 @@ Run `media-code --live` from the target directory and enter a fresh DeepSeek key
 Each new task asks once. Type **1** for reading and searching, **2** to also edit the copy or **3** to also allow isolated Go checks on Linux or WSL. Permission ends with that task. Press Esc to decline. A model cannot approve its own actions, apply changes, install packages, delete files or push code.
 
 - A live task can send the prompt, file names, requested text, previous messages and tool output to `api.deepseek.com`. The model is `deepseek-flash`. Inspect what you share. Prior history can include text from earlier versions of files.
-- Each task gets at most eight requests, five minutes, 16 KiB per request body and 512 output tokens per response. Old exchanges may drop out of the request. These limits do not guarantee a price. A new task gets a fresh allowance.
+- Each task gets at most eight requests, five minutes, 16 KiB per request body and 512 output tokens per response. The last request can use tools. Active instructions survive history reduction or the host stops before sending. Use `--max-output 128` to lower the interactive response ceiling. These limits do not guarantee a price. A new task gets a fresh allowance.
 - Interrupted streams never execute partial calls. Unknown usage blocks further live requests in that session. Check `/session` and your provider account before starting another one.
 - `-p "/files"` runs one offline command. `--live -p "Explain this project"` is a single read-only question. It still requires a terminal and consent. Neither replaces the latest interactive session.
 
@@ -144,6 +146,10 @@ These exercises allow only the full test command and edits to existing small int
 
 ## Everyday controls
 
+Use `/continue` in a live terminal to resume a task with new approval. In a Go module, `--live --require-new-tests` adds a requirement at permission 3. A full suite must run a test declared in a new file. Inspect `/checks` to see which test ran. This requirement stays with the copy until application.
+
+The built-in command tool also accepts `git diff --name-only`, recursive literal search such as `grep -rn "foo" .` and the exact sequence `gofmt -w PATH && go test ./...`. It validates the sequence before changing the copy. A format error stops the test.
+
 | What you want | What to use |
 | --- | --- |
 | See the sharing scope, history or usage | `/scope`, `/history`, `/session` |
@@ -168,6 +174,6 @@ Session snapshots, conversation logs and backups are **plain text**. Use a priva
 
 ## Reference and verification
 
-This Go implementation follows Pi's [agent loop](https://github.com/earendil-works/pi/blob/7eb1b9f8f5d25d458a2e1bedb8bebd1e0dc6d81f/packages/agent/src/agent-loop.ts), [four tools](https://github.com/earendil-works/pi/blob/7eb1b9f8f5d25d458a2e1bedb8bebd1e0dc6d81f/packages/coding-agent/src/core/tools/index.ts) and [CLI](https://github.com/earendil-works/pi/blob/7eb1b9f8f5d25d458a2e1bedb8bebd1e0dc6d81f/packages/coding-agent/docs/cli.md). The separate copy, limited commands, per-task permission and reviewed application are local choices. Pi's extension system, full terminal UI and other providers are outside this release.
+This Go implementation follows Pi's [agent loop](https://github.com/earendil-works/pi/blob/5586a86d29fe24354db4ec52afe99b649f467697/packages/agent/src/agent-loop.ts), [four tools](https://github.com/earendil-works/pi/blob/5586a86d29fe24354db4ec52afe99b649f467697/packages/coding-agent/src/core/tools/index.ts) and [CLI](https://github.com/earendil-works/pi/blob/5586a86d29fe24354db4ec52afe99b649f467697/packages/coding-agent/docs/cli.md). The separate copy, limited commands, per-task permission and reviewed application are local choices. Pi's extension system, full terminal UI and other providers are outside this release.
 
 [Tests](internal/picore) cover model protocol handling with simulated responses, session recovery, tool permissions and application. [CI](../.github/workflows/coding-go.yml) also drives a Linux terminal, cross-builds Windows and runs real Go tests in an isolated sample. Offline checks do not measure a live model's ability to choose the right fix.

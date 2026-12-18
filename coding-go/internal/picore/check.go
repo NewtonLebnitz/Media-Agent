@@ -41,6 +41,7 @@ func testReport(data []byte, command string, success bool) Check {
 	failedTest := ""
 	started := map[string]bool{}
 	ran := map[string]bool{}
+	passed := map[string]bool{}
 	for _, line := range bytes.Split(bytes.TrimSpace(data), []byte("\n")) {
 		var ev struct{ Action, Test, Output, Package string }
 		if json.Unmarshal(line, &ev) != nil {
@@ -76,6 +77,7 @@ func testReport(data []byte, command string, success bool) Check {
 				bad = true
 			}
 			if ev.Test != "" {
+				passed[ev.Package+"\x00"+ev.Test] = true
 				delete(ran, ev.Package+"\x00"+ev.Test)
 				delete(lines, ev.Package+"\x00"+ev.Test)
 				tests++
@@ -118,7 +120,7 @@ func testReport(data []byte, command string, success bool) Check {
 			detail = "First failure:\n" + failure.String() + "\n" + detail
 		}
 	}
-	return Check{Output: fmt.Sprintf("%s (%d passed)\n%s", status, tests, detail), Pass: pass, FailedTest: failedTest}
+	return Check{Output: fmt.Sprintf("%s (%d passed)\n%s", status, tests, detail), Pass: pass, FailedTest: failedTest, PassedTests: passed}
 }
 
 func tail(s string, n int) string {
@@ -137,6 +139,7 @@ type commandRunner interface {
 	close()
 }
 type CheckRecord struct {
+	NewTest                            string `json:",omitempty"`
 	Exit                               int
 	FailedTest                         string
 	Command, Snapshot, Status, Summary string
@@ -226,6 +229,11 @@ func (w *Workspace) check(ctx context.Context, f files, cmd string) (text string
 	if result.Pass {
 		rec.Status = "passed"
 		if cmd == fullTest {
+			rec.NewTest = newPassingTest(w.Base, f, result.PassedTests)
+			if w.NeedsNewTest && rec.NewTest == "" {
+				rec.Status = "unverified"
+				return "", errors.New("suite passed but no new regression test was observed. Write a new _test.go file and run go test ./...")
+			}
 			w.Tested = rec.Snapshot
 		}
 	}

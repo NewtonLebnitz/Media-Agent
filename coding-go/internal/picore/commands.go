@@ -167,5 +167,40 @@ func (w *Workspace) formatGo(ctx context.Context, cmd string, p Permit) (string,
 	w.Tested = ""
 	delete(w.seen, n)
 	w.clearSelection()
-	return "Formatted copy: " + n + ". Run the full suite again.", nil
+	return "Formatted copy: " + n, nil
+}
+
+// Accept one dependency the model commonly needs. Validate the entire plan
+// before changing anything. Neither operand is ever passed to a shell.
+func (w *Workspace) formatAndCheck(ctx context.Context, cmd string, p Permit) (string, error) {
+	format, next, chain := strings.Cut(cmd, " && ")
+	if !strings.HasPrefix(format, "gofmt -w ") || strings.ContainsAny(format, ";&|\r\n") || (chain && next != fullTest) {
+		return "", errors.New("use gofmt -w PATH or gofmt -w PATH && go test ./...")
+	}
+	first, e := w.formatGo(ctx, format, p)
+	if e != nil || !chain {
+		return first, e
+	}
+	if e = w.save(); e != nil {
+		return "", e
+	}
+	result, e := w.check(ctx, w.View, fullTest)
+	if e != nil {
+		return "", fmt.Errorf("copy formatted, check unavailable: %w", e)
+	}
+	return first + "\n" + result, nil
+}
+
+// Recursive literal grep over the approved snapshot only.
+func searchArgs(view files, arg string) (string, []string, error) {
+	flag, rest, _ := strings.Cut(arg, " ")
+	switch flag {
+	case "-rn", "-nr", "-r", "-n":
+		arg = strings.TrimSpace(rest)
+		if strings.HasSuffix(arg, " .") {
+			arg = strings.TrimSuffix(arg, " .")
+		}
+	default:
+	}
+	return grepTargets(view, arg)
 }

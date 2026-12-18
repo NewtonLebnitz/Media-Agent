@@ -39,9 +39,9 @@ func toolset(permissions Permit) []any {
 		makeTool("write", "Create a new text file in the copy. Never overwrite.", []string{"path", "content"})
 		makeTool("edit", "Replace one unique literal in an existing file you have read. Re-read after edits.", []string{"path", "oldText", "newText"})
 	}
-	commands := "ls [DIR], find . -name *.go, cat PATH, grep LITERAL [FILE ...], git status (session changes), git diff. Quote multiword search text. No operators."
+	commands := "ls [DIR], find . -name *.go, cat PATH, grep [-rn] LITERAL [FILE ...], git status, git diff [--name-only] (copy only). Quote phrases. No shell or pipes."
 	if permissions.Commands {
-		commands += " Also go test ./..., go test ./pkg [-run TestName], go build ./... or ./pkg. gofmt -w PATH formats a changed Go file in the copy."
+		commands += " Also go test ./..., go test ./pkg [-run TestName], go build ./... or ./pkg. gofmt -w PATH formats a changed Go file. Only allowed chain: gofmt -w PATH && go test ./... ."
 	}
 	makeTool("bash", commands, []string{"command"})
 	return list
@@ -107,6 +107,8 @@ func shellRead(view files, base files, cmd string) (string, error) {
 		return listPaths(view, cmd)
 	case cmd == "git status" || cmd == "git status --short":
 		return statusOf(view, base), nil
+	case cmd == "git diff --name-only":
+		return short(strings.Join(changes(base, view), "\n"), 4096), nil
 	case cmd == "git diff":
 		w := Workspace{Session: &Session{Base: base, View: view}}
 		d, e := w.diff(nil)
@@ -114,7 +116,7 @@ func shellRead(view files, base files, cmd string) (string, error) {
 	case strings.HasPrefix(cmd, "cat "):
 		return read(view, strings.TrimSpace(cmd[4:]), 1, 100)
 	case strings.HasPrefix(cmd, "grep "):
-		term, names, e := grepTargets(view, strings.TrimSpace(cmd[5:]))
+		term, names, e := searchArgs(view, strings.TrimSpace(cmd[5:]))
 		if e != nil {
 			return "", e
 		}
@@ -138,10 +140,11 @@ func shellRead(view files, base files, cmd string) (string, error) {
 }
 
 type Check struct {
-	Output     string
-	Pass       bool
-	FailedTest string
-	Exit       int
+	Output      string
+	Pass        bool
+	PassedTests map[string]bool
+	FailedTest  string
+	Exit        int
 }
 
 func (w *Workspace) execute(ctx context.Context, c Call, p Permit) (string, error) {
@@ -192,7 +195,7 @@ func (w *Workspace) execute(ctx context.Context, c Call, p Permit) (string, erro
 		return "Changed copy: " + a.Path + " · " + fingerprint(v)[:12] + ". Original untouched.", nil
 	case "bash":
 		if strings.HasPrefix(a.Command, "gofmt -w ") {
-			return w.formatGo(ctx, a.Command, p)
+			return w.formatAndCheck(ctx, a.Command, p)
 		}
 		if !isRun(a.Command) {
 			return shellRead(w.View, w.Base, a.Command)

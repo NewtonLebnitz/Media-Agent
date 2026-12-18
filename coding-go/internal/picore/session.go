@@ -30,6 +30,9 @@ type Call struct {
 	Function Function `json:"function"`
 }
 type Session struct {
+	Task                             *TaskState `json:",omitempty"`
+	NeedsNewTest                     bool       `json:",omitempty"`
+	SourceChanged                    bool       `json:",omitempty"`
 	Checks                           []CheckRecord
 	ID, Project                      string
 	Base, View                       files
@@ -41,6 +44,9 @@ type Session struct {
 }
 type Workspace struct {
 	runner       commandRunner
+	recovering   bool
+	requireNew   bool
+	outputLimit  int
 	challenge    bool
 	stream       bool
 	requestLimit int
@@ -139,6 +145,14 @@ func (w *Workspace) start(id string, once bool) error {
 		}
 		// Keep external edits, but never merge conflicting edits silently.
 		closeCalls(s)
+		if s.Task != nil {
+			if s.Task.Start < 0 || s.Task.Start >= len(s.History) || s.History[s.Task.Start].Role != "user" {
+				return errors.New("invalid task boundary")
+			}
+			if s.Task.Status == "running" {
+				s.Task.Status = "interrupted"
+			}
+		}
 		if fingerprint(base) != fingerprint(s.Base) {
 			merged := base.clone()
 			for _, n := range changes(s.Base, s.View) {
@@ -153,7 +167,7 @@ func (w *Workspace) start(id string, once bool) error {
 			s.Base = base
 			s.View = merged
 			s.Tested = ""
-			s.History = append(s.History, Message{Role: "user", Content: "[Host] Source changed while away. Re-read before editing."})
+			s.SourceChanged = true
 		}
 		if s.Pending {
 			s.Pending = false

@@ -52,8 +52,8 @@ func TestLowerLimit(t *testing.T) {
 	count := 0
 	run := turn{w, Permit{}, func(_ context.Context, b []byte, _ func(string)) (answer, error) {
 		count++
-		if strings.Contains(string(b), `"tools":`) {
-			t.Fatal("tools on last request")
+		if !strings.Contains(string(b), `"tools":`) || strings.Contains(string(b), `"name":"edit"`) {
+			t.Fatal("read-only tools missing or elevated")
 		}
 		return answer{Message: Message{Role: "assistant", Content: "ok"}, Input: 10, Output: 1}, nil
 	}, func(string) {}, nil}

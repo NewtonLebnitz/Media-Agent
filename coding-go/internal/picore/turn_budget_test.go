@@ -24,14 +24,13 @@ func TestLastTurnAfterTruncation(t *testing.T) {
 		a := answer{Input: 8, Output: answerMax, Message: Message{Role: "assistant"}}
 		instructions := request.Messages[0].Content
 		if count == 1 {
-			if len(request.Tools) != 4 || !strings.Contains(instructions, "Last turn with tools") {
+			if len(request.Tools) != 4 || strings.Contains(instructions, "Last request.") {
 				t.Fatal("tool budget not visible")
 			}
 			return a, truncatedReply
 		}
-		msg := request.Messages[len(request.Messages)-1].Content
-		if count != 2 || len(request.Tools) != 0 || !strings.Contains(instructions, "Tools are disabled") || !strings.Contains(msg, "No tools") || strings.Contains(msg, "small tool call") {
-			t.Fatal("incorrect recovery instructions", msg)
+		if count != 2 || len(request.Tools) != 4 || !strings.Contains(instructions, "truncated") || !strings.Contains(instructions, "Last request.") || request.Messages[1].Content != "Add a test" {
+			t.Fatal("lost task or tools on recovery")
 		}
 		a.Message.Content = "I could not finish the change."
 		return a, nil

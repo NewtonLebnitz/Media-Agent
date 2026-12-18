@@ -75,6 +75,7 @@ func (w *Workspace) apply() (string, error) {
 		return "", fmt.Errorf("%w; inspect backup %s before proceeding", e, path)
 	}
 	w.Base = w.selected
+	w.NeedsNewTest = false
 	w.clearSelection()
 	if e = w.save(); e != nil {
 		return "", fmt.Errorf("applied but session save failed; inspect %s", path)

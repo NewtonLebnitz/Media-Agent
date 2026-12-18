@@ -165,20 +165,17 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 		}
 		write("\r\x1b[2K" + label + display(current))
 	}
-	limit := w.requestLimit
-	if limit == 0 {
-		limit = taskCap
-	}
+	limit := w.limit()
 	confirm := func(s string) {
 		waiting = s
 		if once != "" {
-			show(fmt.Sprintf("DeepSeek · read-only · up to %d requests, 16 KiB / 512 output tokens each. The text copy may be shared. /scope to inspect. 1 read/search, Esc cancels", limit))
+			show(fmt.Sprintf("DeepSeek · read-only · up to %d requests, 16 KiB / %d output tokens each. The text copy may be shared. /scope to inspect. 1 read/search, Esc cancels", limit, w.outputCap()))
 			return
 		}
-		show(fmt.Sprintf("DeepSeek · up to %d requests, 16 KiB / 512 output tokens each. The entire text copy, history and tool results are eligible. /scope to inspect.\n1 read/search   2 + edit copy   3 + run Go tests/build   Esc cancels", limit))
+		show(fmt.Sprintf("DeepSeek · up to %d requests, 16 KiB / %d output tokens each. The entire text copy, history and tool results are eligible. /scope to inspect.\n1 read/search   2 + edit copy   3 + run Go tests/build   Esc cancels", limit, w.outputCap()))
 	}
 	if once == "" {
-		show("media-code · alpha.10   /help   /diff   /session   /quit")
+		show("media-code · 0.3.0-rc.1   /help   /diff   /session   /quit")
 		show(w.info())
 		if provider == nil {
 			show("Offline · local commands only. Use --live for DeepSeek.")
@@ -307,6 +304,13 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 					}
 					output <- update{done: true, err: e}
 				}(s)
+			} else if s == "/continue" && provider != nil && once == "" {
+				if w.Task == nil {
+					show("No recorded task to continue. Send a new instruction.")
+				} else {
+					show("Continue with prior instructions: " + display(short(w.History[w.Task.Start].Content, 220)))
+					confirm("/continue")
+				}
 			} else if provider == nil || strings.HasPrefix(s, "/") || s == "应用" || s == "应用。" {
 				if s == "/new" || strings.HasPrefix(s, "/resume ") {
 					queued = nil
@@ -353,9 +357,15 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 				fmt.Println(display(w.History[len(w.History)-1].Content))
 				return nil
 			}
+			if steering != nil && w.Task != nil {
+				show(fmt.Sprintf("Task: %s · %d/%d requests", w.Task.Status, w.Task.Requests, limit))
+			}
 			if u.err != nil {
 				show("! " + u.err.Error())
 				queued = nil
+				if len(steering) > 0 {
+					show("Some guidance was not processed. Review /history before continuing.")
+				}
 			} else {
 				var extra []string
 				for len(steering) > 0 {

@@ -17,8 +17,8 @@ const help = "media-code [chat] [-c | -r ID] [--live] [--key-file DPAPI_PATH] [-
 const commands = `/files  /read FILE  /bash grep TEXT  /bash git diff  /scope
 /write FILE :: CONTENT     /edit FILE :: OLD :: NEW   (read first)
 /diff   /select 1 3   /test   /checks   /apply or 应用   /recovery
-/bash ls DIR   /bash git status   /bash go test ./pkg -run TestName   /bash gofmt -w PATH
-/history   /session   /new   /resume [ID]   /quit
+/bash ls DIR   /bash git status   /bash go test ./pkg -run TestName   /bash gofmt -w PATH [&& go test ./...]
+/history   /session   /new   /resume [ID]   /continue (live, new consent)   /quit
 Esc cancels running work. Enter steers. Alt+Enter queues the next prompt.
 Offline by default. Start with --live to ask DeepSeek. Local changes stay in the copy until reviewed.`
 
@@ -27,7 +27,7 @@ func IsCommand(args []string) bool {
 		return term.IsTerminal(int(os.Stdin.Fd()))
 	}
 	switch args[0] {
-	case "chat", "--prepare-cache", "--rehearse", "--trial", "--key-file", "--live", "--demo", "-c", "--continue", "-r", "--resume", "-p", "--print", "--home":
+	case "chat", "--requests", "--stream", "--max-output", "--require-new-tests", "--prepare-cache", "--rehearse", "--trial", "--key-file", "--live", "--demo", "-c", "--continue", "-r", "--resume", "-p", "--print", "--home":
 		return true
 	}
 	return false
@@ -50,7 +50,10 @@ func Run(ctx context.Context, args []string) error {
 	var live, demo, cont, stream, rehearse, prepare bool
 	flags.BoolVar(&prepare, "prepare-cache", false, "Windows only. Export the trusted WSL probe cache into an existing private --home directory")
 	flags.BoolVar(&rehearse, "rehearse", false, "exercise the offline test runner on a fixed public repair")
-	var limit int
+	var limit, outputLimit int
+	var requireNew bool
+	flags.IntVar(&outputLimit, "max-output", answerMax, "lower interactive completion limit (64-512)")
+	flags.BoolVar(&requireNew, "require-new-tests", false, "require a passing Go test from a new file for permission 3")
 	flags.IntVar(&limit, "requests", taskCap, "lower per-task request limit (1-8)")
 	flags.BoolVar(&stream, "stream", false, "use experimental streaming in interactive live mode")
 	var home, once, id, keyFile, trial string
@@ -77,6 +80,9 @@ func Run(ctx context.Context, args []string) error {
 	}
 	if flags.NArg() != 0 || cont && id != "" || once != "" && (id != "" || cont) || demo && (cont || live || id != "" || once != "") {
 		return errors.New(help)
+	}
+	if outputLimit < 64 || outputLimit > answerMax || (requireNew || outputLimit != answerMax) && (!live || trial != "" || once != "") {
+		return errors.New("test requirement and output limit are for interactive --live sessions only")
 	}
 	if limit < 1 || limit > taskCap || stream && (!live || trial != "") {
 		return errors.New("invalid request limit or streaming mode")
@@ -148,6 +154,8 @@ func Run(ctx context.Context, args []string) error {
 	defer w.close()
 	w.stream = stream
 	w.requestLimit = limit
+	w.requireNew = requireNew
+	w.outputLimit = outputLimit
 	if e = w.start(id, once != ""); e != nil {
 		return e
 	}
@@ -194,7 +202,14 @@ func (w *Workspace) info() string {
 	if w.Tested != "" && w.Tested == fingerprint(w.View) {
 		tested = "passed " + w.Test
 	}
-	return fmt.Sprintf("Project %s\nSession %s · %d files · %d excluded entries · %d changed · %s\nRequests %d · input %d · output %d · unknown charges %d · pending %t", w.dir, w.ID, len(w.View), w.skip, len(changes(w.Base, w.View)), tested, w.Requests, w.Input, w.Output, w.Unknown, w.Pending)
+	task := ""
+	if w.Task != nil {
+		task = fmt.Sprintf("\nLast task: %s · %d requests · %d shortened contexts", w.Task.Status, w.Task.Requests, w.Task.Compactions)
+	}
+	if w.NeedsNewTest || w.requireNew {
+		task += "\nNew passing regression test required for checked work."
+	}
+	return fmt.Sprintf("Project %s\nSession %s · %d files · %d excluded entries · %d changed · %s\nRequests %d · input %d · output %d · unknown charges %d · pending %t", w.dir, w.ID, len(w.View), w.skip, len(changes(w.Base, w.View)), tested, w.Requests, w.Input, w.Output, w.Unknown, w.Pending) + task
 }
 func (w *Workspace) scope() string {
 	return w.info() + "\nPermitted names and text in this copy, prior chat and tool results may be shared in live mode:\n" + strings.Join(w.View.sorted(), "\n")
@@ -228,6 +243,9 @@ func (w *Workspace) local(ctx context.Context, line string, interactive bool) (s
 		var b strings.Builder
 		for _, v := range w.Checks {
 			fmt.Fprintf(&b, "%s %s %s %d ms\n%s\n", v.Snapshot[:min(12, len(v.Snapshot))], v.Command, v.Status, v.DurationMS, v.Summary)
+			if v.NewTest != "" {
+				fmt.Fprintln(&b, "Observed new test:", v.NewTest)
+			}
 		}
 		return b.String(), nil
 	case "/session":
@@ -321,7 +339,8 @@ func (w *Workspace) local(ctx context.Context, line string, interactive bool) (s
 			if !interactive {
 				return "", errScope
 			}
-			result, e := w.formatGo(ctx, arg, Permit{Edit: true, Commands: true})
+			defer w.endCommands()
+			result, e := w.formatAndCheck(ctx, arg, Permit{Edit: true, Commands: true})
 			if e != nil {
 				return "", e
 			}
