@@ -81,5 +81,12 @@ func TestTruncationNeverExecutesPartialCalls(t *testing.T) {
 		if run.run(context.Background(), "work") == nil || len(w.View) != 1 || calls != map[bool]int{true: 2, false: 1}[known] {
 			t.Fatal(known, calls)
 		}
+		want := "usage unresolved"
+		if known {
+			want = "output limit reached"
+		}
+		if err := w.start(w.ID, false); err != nil || w.Task.Status != want {
+			t.Fatalf("expected %q after restart, got %q (%v)", want, w.Task.Status, err)
+		}
 	}
 }

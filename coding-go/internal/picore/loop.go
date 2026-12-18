@@ -119,7 +119,7 @@ func (t turn) run(parent context.Context, prompt string) (result error) {
 			// belongs to the next request only, never to the user's task history.
 			shortened = true
 			w.recovering = true
-			t.emit("\n[Truncated output discarded. No calls ran. Retrying within budget.]\n")
+			t.emit("\n[Output limit reached. No calls ran. Asking for a smaller response within budget.]\n")
 			if _, e = t.guide(); e != nil {
 				return e
 			}
@@ -191,6 +191,8 @@ func (w *Workspace) outcome(e error, initialChecks int) string {
 		return "timed out"
 	case errors.Is(e, errNotSent):
 		return "not sent"
+	case errors.Is(e, truncatedReply):
+		return "output limit reached"
 	case errors.Is(e, errBudget):
 		return "budget exhausted"
 	case errors.Is(e, contextFull):

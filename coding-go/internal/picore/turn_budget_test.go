@@ -32,6 +32,9 @@ func TestLastTurnAfterTruncation(t *testing.T) {
 		if count != 2 || len(request.Tools) != 4 || !strings.Contains(instructions, "truncated") || !strings.Contains(instructions, "Last request.") || request.Messages[1].Content != "Add a test" {
 			t.Fatal("lost task or tools on recovery")
 		}
+		if strings.Contains(instructions, "Batch") || strings.Contains(instructions, "Group independent") || strings.Contains(instructions, "up to four") || !strings.Contains(instructions, "single small complete action") {
+			t.Fatal("conflicting instructions after the output limit")
+		}
 		a.Message.Content = "I could not finish the change."
 		return a, nil
 	}, func(string) {}, nil}
@@ -59,5 +62,33 @@ func TestUnsupportedCompoundFeedback(t *testing.T) {
 	}
 	if _, err := shellRead(view, view, "go version"); err == nil || !strings.Contains(err.Error(), "go.mod") {
 		t.Fatal(err)
+	}
+}
+
+func TestRecoveryGuidance(t *testing.T) {
+	w, _, _ := fixture(t)
+	w.History = []Message{{Role: "user", Content: "Check the file"}}
+	for _, perm := range []Permit{{}, {Edit: true}, {Edit: true, Commands: true}} {
+		for _, challenge := range []bool{false, true} {
+			w.challenge = challenge
+			for _, recovering := range []bool{false, true, false} {
+				w.recovering = recovering
+				b, err := packet(w, perm, 4)
+				if err != nil {
+					t.Fatal(err)
+				}
+				s := string(b)
+				single := strings.Contains(s, "single small complete action")
+				if single != recovering || strings.Contains(s, "up to four") == recovering {
+					t.Fatal("lost or stale guidance")
+				}
+				if recovering && (strings.Contains(s, "Group independent") || strings.Contains(s, "Batch") || strings.Contains(s, "in one response")) {
+					t.Fatal("contradictory batch guidance")
+				}
+				if challenge && perm.Commands && !strings.Contains(s, "No write, imports") {
+					t.Fatal("lost exercise restrictions")
+				}
+			}
+		}
 	}
 }
