@@ -74,6 +74,9 @@ func TestActiveTerminal(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer slave.Close()
+	if e := unix.IoctlSetWinsize(int(slave.Fd()), unix.TIOCSWINSZ, &unix.Winsize{Col: 100, Row: 30}); e != nil {
+		t.Fatal(e)
+	}
 	gate, release, e := os.Pipe()
 	if e != nil {
 		t.Fatal(e)
@@ -85,7 +88,7 @@ func TestActiveTerminal(t *testing.T) {
 	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestActiveTerminal$")
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, slave, slave
 	cmd.ExtraFiles = []*os.File{gate}
-	cmd.Env = append(os.Environ(), "MEDIA_TEST_PTY=child")
+	cmd.Env = append(os.Environ(), "MEDIA_TEST_PTY=child", "TERM=xterm-256color")
 	if e = cmd.Start(); e != nil {
 		t.Fatal(e)
 	}
@@ -115,7 +118,16 @@ func TestActiveTerminal(t *testing.T) {
 		}
 		_, data, _ = strings.Cut(data, s)
 	}
+	wait("\x1b[?1049h")
 	wait("media-code")
+	send("\x1b[200~first line\nsecond line\x1b[201~")
+	wait("second line▏")
+	if e := unix.IoctlSetWinsize(int(master.Fd()), unix.TIOCSWINSZ, &unix.Winsize{Col: 88, Row: 26}); e != nil {
+		t.Fatal(e)
+	}
+	wait("second line▏")
+	send("\x03")
+	wait("Stopped.")
 	send("first\r")
 	wait("1 read/search")
 	send("1\r")

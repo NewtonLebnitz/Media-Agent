@@ -1,4 +1,4 @@
-# Coding terminal 0.6.0-rc.1
+# Coding terminal 0.7.0-rc.1
 
 Use [the terminal guide](../PI.md) for setup and [the original decision record](pi-stage-one.md) for the model loop. This revision compares the [24 built-ins](https://github.com/earendil-works/pi/blob/23b38e60d3506a7fefc2b31db65e680f4d7a8350/packages/coding-agent/src/core/slash-commands.ts) of Pi v1.10.0 with what you can run today. It does not claim file, SDK or extension compatibility.
 
@@ -47,7 +47,33 @@ Inspect a project's Markdown before trusting it. The host reads the root instruc
 
 ## Terminal and tools
 
-Use Tab to complete commands or files, arrows for editing and input history, Ctrl+J for a new line and Ctrl+O to switch the detail of subsequent tool output. Pasted newlines inside a bracketed paste do not submit commands. Ctrl+P cycles models. Shift+Tab cycles supported thinking levels. Use `/theme dark`, `light` or `plain` for basic output colors. This is a line editor, without Pi's full-screen layouts, image input or complete Markdown rendering.
+### Terminal display and input
+
+Open an interactive terminal at least 17 columns wide and six rows tall. Use a wider window for the whole status line. `--plain`, `TERM=dumb` or missing dimensions select the scrolling interface. JSON, RPC and print output do not use the full-screen view.
+
+| Key | Action |
+| --- | --- |
+| Page Up / Page Down | Scroll half a screen or page through a picker. Submit to return to the latest entry. |
+| Ctrl+O | Expand or fold tool output, including the current session's earlier results in view. |
+| Arrows, Ctrl+B / Ctrl+F | Move by visible character. Up and Down move between wrapped lines, then recall history. |
+| Alt+B / Alt+F, Ctrl+Left / Ctrl+Right | Move by word in terminals that forward these keys. |
+| Home / End or Ctrl+A / Ctrl+E | Jump to the start or end of the current logical line. |
+| Ctrl+U / Ctrl+K | Cut to the beginning or end of the line. |
+| Ctrl+W / Alt+D, Ctrl+Y | Cut a word to the left or right. Insert the last cut. |
+| Ctrl+- | Undo an input edit. Submit or cancel clears undo. History is separate. |
+| Ctrl+D | Delete at the cursor. Exit when the draft is empty. |
+| Ctrl+J | Insert a newline. Shift+Enter also works when the terminal sends an extended key code. |
+| Enter / Alt+Enter | Submit, or guide a running task. Alt+Enter during work queues a follow-up. |
+| Tab / Shift+Tab / Ctrl+P | Complete a command or file, cycle thinking effort, or cycle models. |
+| Esc / Ctrl+C | Cancel the current input or action. |
+
+Use `/theme dark`, `/theme light` or `/theme plain` for color. Bracketed paste inserts text without executing embedded newlines. The host keeps login input out of the view and history. Permissions still require confirmation.
+
+The terminal follows Pi's [editor](https://github.com/earendil-works/pi/blob/23b38e60d3506a7fefc2b31db65e680f4d7a8350/packages/tui/src/components/editor.ts), [bindings](https://github.com/earendil-works/pi/blob/23b38e60d3506a7fefc2b31db65e680f4d7a8350/packages/tui/src/keybindings.ts) and [Markdown component](https://github.com/earendil-works/pi/blob/23b38e60d3506a7fefc2b31db65e680f4d7a8350/packages/tui/src/components/markdown.ts). [Goldmark](https://github.com/yuin/goldmark) parses completed replies. [Uniseg](https://github.com/rivo/uniseg) measures grapheme clusters and cell widths. The view shows headings, lists, quotes, code and tables. Narrow tables stack their cells. Inline emphasis keeps text markers. Links and HTML remain inert. Streaming text is plain until completion. There is no syntax highlighting, image input, image rendering or full Pi extension UI.
+
+For small machines the view retains up to 256 blocks and 512 KiB, with a 128 KiB limit per block and a 2,400-row scroll window. Very large replies use plain text. The screen shows a tail during streaming and rebuilds from the final public message. View limits do not shorten saved messages or provider inputs. Use `/export` for the recorded conversation. An oversized diff disables apply. Use `/select` with fewer files or reopen with `--plain` for review.
+
+### Editing files
 
 The [edit tool](https://github.com/earendil-works/pi/blob/23b38e60d3506a7fefc2b31db65e680f4d7a8350/packages/coding-agent/src/core/tools/edit.ts) now takes `path` and an `edits` array. Group up to 128 non-overlapping replacements for one file. Each `oldText` must match exactly once in the same read snapshot. The whole file stays unchanged if a match fails. Re-read after a successful edit. Legacy single replacements remain accepted. The guarantee applies to one file at a time.
 

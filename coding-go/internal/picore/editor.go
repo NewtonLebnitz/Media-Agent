@@ -3,7 +3,6 @@ package picore
 import (
 	"bufio"
 	"io"
-	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -29,8 +28,19 @@ func lines(in io.Reader, tty bool, out chan<- input) {
 		case 3:
 			ev.cancel = true
 		case 4:
-			out <- input{quit: true}
-			return
+			ev.key = "eof"
+		case 2:
+			ev.key = "left"
+		case 6:
+			ev.key = "right"
+		case 23:
+			ev.key = "kill-left"
+		case 11:
+			ev.key = "kill-end"
+		case 25:
+			ev.key = "yank"
+		case 31:
+			ev.key = "undo"
 		case 13:
 			ev.key = "submit"
 		case 10:
@@ -59,12 +69,23 @@ func lines(in io.Reader, tty bool, out chan<- input) {
 				if next == '\r' || next == '\n' {
 					ev.key = "submit"
 					ev.queue = true
+				} else if key := map[rune]string{'b': "word-left", 'f': "word-right", 'd': "kill-right", 127: "kill-left", 8: "kill-left"}[next]; key != "" {
+					ev.key = key
 				} else if next == '[' || next == 'O' {
 					var seq string
 					for len(seq) < 16 {
-						k, ok := <-ch
-						if !ok {
-							return
+						var k rune
+						select {
+						case k, ok = <-ch:
+							if !ok {
+								return
+							}
+						case <-time.After(200 * time.Millisecond):
+							seq = ""
+							break
+						}
+						if k == 0 {
+							break
 						}
 						seq += string(k)
 						if k >= 64 && k <= 126 {
@@ -103,7 +124,11 @@ func lines(in io.Reader, tty bool, out chan<- input) {
 							ev.text = display(strings.ReplaceAll(strings.ReplaceAll(strings.TrimSuffix(buf.String(), end), "\r\n", "\n"), "\r", "\n"))
 						}
 					} else {
-						ev.key = map[string]string{"A": "up", "B": "down", "C": "right", "D": "left", "H": "home", "F": "end", "3~": "delete", "Z": "cycle"}[seq]
+						ev.key = map[string]string{"A": "up", "B": "down", "C": "right", "D": "left", "H": "home", "F": "end", "3~": "delete", "Z": "cycle", "1;5D": "word-left", "1;5C": "word-right", "1;3D": "word-left", "1;3C": "word-right", "5~": "page-up", "6~": "page-down", "13;2u": "newline", "27;2;13~": "newline"}[seq]
+						if ev.key == "newline" {
+							ev.key = "add"
+							ev.text = "\n"
+						}
 						if ev.key == "" {
 							continue
 						}
@@ -126,11 +151,14 @@ func lines(in io.Reader, tty bool, out chan<- input) {
 }
 
 type editor struct {
-	line    []rune
-	pos     int
-	history []string
-	back    int
-	saved   string
+	width      int
+	undo       []savedLine
+	last, kill string
+	line       []rune
+	pos        int
+	history    []string
+	back       int
+	saved      string
 }
 
 func (ed *editor) set(s string) { ed.line = []rune(s); ed.pos = len(ed.line) }
@@ -145,45 +173,15 @@ func (ed *editor) remember(s string) {
 		ed.history = ed.history[1:]
 	}
 }
-func (ed *editor) edit(ev input) {
-	switch ev.key {
-	case "add":
-		ed.line = slices.Insert(ed.line, ed.pos, []rune(ev.text)...)
-		ed.pos += len([]rune(ev.text))
-	case "left":
-		ed.pos = max(0, ed.pos-1)
-	case "right":
-		ed.pos = min(len(ed.line), ed.pos+1)
-	case "home":
-		ed.pos = 0
-	case "end":
-		ed.pos = len(ed.line)
-	case "del":
-		if ed.pos > 0 {
-			ed.pos--
-			ed.line = slices.Delete(ed.line, ed.pos, ed.pos+1)
-		}
-	case "delete":
-		if ed.pos < len(ed.line) {
-			ed.line = slices.Delete(ed.line, ed.pos, ed.pos+1)
-		}
-	case "clear":
-		ed.set("")
-		ed.back = 0
-	case "up", "down":
-		if ed.back == 0 {
-			ed.saved = string(ed.line)
-		}
-		if ev.key == "up" {
-			ed.back = min(len(ed.history), ed.back+1)
-		} else {
-			ed.back = max(0, ed.back-1)
-		}
-		if ed.back == 0 {
-			ed.set(ed.saved)
-		} else {
-			ed.set(ed.history[len(ed.history)-ed.back])
-		}
+func (ed *editor) historyStep(d int) {
+	if ed.back == 0 {
+		ed.saved = string(ed.line)
+	}
+	ed.back = min(len(ed.history), max(0, ed.back-d))
+	if ed.back == 0 {
+		ed.set(ed.saved)
+	} else {
+		ed.set(ed.history[len(ed.history)-ed.back])
 	}
 }
 func (ed *editor) render() string {

@@ -34,7 +34,7 @@ func IsCommand(args []string) bool {
 		return term.IsTerminal(int(os.Stdin.Fd()))
 	}
 	switch args[0] {
-	case "--tools", "-t", "--no-tools", "-nt", "--mode", "--rpc-commands", "--list-models", "--allow", "--model", "--session-dir", "--name", "--session", "--thinking", "chat", "--requests", "--stream", "--max-output", "--require-new-tests", "--prepare-cache", "--rehearse", "--trial", "--key-file", "--live", "--demo", "-c", "--continue", "-r", "--resume", "-p", "--print", "--home":
+	case "--plain", "--tools", "-t", "--no-tools", "-nt", "--mode", "--rpc-commands", "--list-models", "--allow", "--model", "--session-dir", "--name", "--session", "--thinking", "chat", "--requests", "--stream", "--max-output", "--require-new-tests", "--prepare-cache", "--rehearse", "--trial", "--key-file", "--live", "--demo", "-c", "--continue", "-r", "--resume", "-p", "--print", "--home":
 		return true
 	}
 	return false
@@ -54,6 +54,7 @@ func Run(ctx context.Context, args []string) error {
 		args = args[1:]
 	}
 	flags := flag.NewFlagSet("media-code", flag.ContinueOnError)
+	plain := flags.Bool("plain", false, "use the scrolling terminal instead of the full-screen view")
 	var live, demo, cont, stream, rehearse, prepare bool
 	flags.BoolVar(&prepare, "prepare-cache", false, "Windows only. Export the trusted WSL probe cache into an existing private --home directory")
 	flags.BoolVar(&rehearse, "rehearse", false, "exercise the offline test runner on a fixed public repair")
@@ -294,6 +295,7 @@ func Run(ctx context.Context, args []string) error {
 			}
 		}
 	}
+	w.plain = *plain
 	return console(ctx, w, modelFn, interactive, once)
 }
 func (w *Workspace) info() string {

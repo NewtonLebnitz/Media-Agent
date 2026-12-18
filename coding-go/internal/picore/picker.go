@@ -2,10 +2,10 @@ package picore
 
 import (
 	"fmt"
+	"github.com/rivo/uniseg"
 	"os"
 	"runtime"
 	"strings"
-	"unicode"
 
 	"golang.org/x/term"
 )
@@ -154,6 +154,10 @@ func (m *picker) input(e input) (string, bool) {
 	case "clear":
 		m.filter = ""
 		m.index = 0
+	case "page-up":
+		m.index = max(0, m.index-m.page())
+	case "page-down":
+		m.index = max(0, min(len(m.matches())-1, m.index+m.page()))
 	case "up":
 		m.index = max(0, m.index-1)
 	case "down":
@@ -167,20 +171,30 @@ func (m *picker) input(e input) (string, bool) {
 	return "", false
 }
 func clipLine(s string, cols int) string {
-	size := 0
-	for i, r := range s {
-		if unicode.Is(unicode.Mn, r) {
-			continue
-		}
-		size++
-		if r >= 0x1100 {
-			size++
-		}
-		if size > cols-1 {
-			return s[:i] + "…"
-		}
+	if cols < 1 {
+		return ""
 	}
-	return s
+	s = strings.ReplaceAll(strings.ReplaceAll(display(s), "\t", "  "), "\n", " ")
+	if uniseg.StringWidth(s) <= cols {
+		return s
+	}
+	g := uniseg.NewGraphemes(s)
+	end := 0
+	for g.Next() {
+		cols -= g.Width()
+		if cols < 1 {
+			break
+		}
+		_, end = g.Positions()
+	}
+	return s[:end] + "…"
+}
+func (m *picker) page() int {
+	_, h, _ := term.GetSize(int(os.Stderr.Fd()))
+	if h < 1 {
+		h = 18
+	}
+	return max(1, min(h-6, 16))
 }
 func (m *picker) render() string {
 	width, height, e := term.GetSize(int(os.Stderr.Fd()))

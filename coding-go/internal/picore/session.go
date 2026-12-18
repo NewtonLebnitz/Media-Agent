@@ -58,7 +58,7 @@ type Session struct {
 type Workspace struct {
 	rpcShell, steerAll, followAll, noCompact, noRetry bool
 	retryWait                                         atomic.Pointer[chan struct{}]
-	online, managedLogin                              bool
+	plain, online, managedLogin                       bool
 	allowed                                           map[string]bool
 
 	selectedModel string

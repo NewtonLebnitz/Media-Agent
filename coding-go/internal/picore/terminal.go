@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -26,6 +27,7 @@ type input struct {
 	queue, cancel, quit bool
 }
 type update struct {
+	kind  string
 	chunk string
 	done  bool
 	err   error
@@ -58,6 +60,8 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 	ctx, cancelAll := context.WithCancel(parent)
 	defer cancelAll()
 	if tty {
+		restoreOutput := terminalOutput()
+		defer restoreOutput()
 		fd := int(os.Stdin.Fd())
 		old, e := term.MakeRaw(fd)
 		if e != nil {
@@ -73,9 +77,29 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 	current := ""
 	var ed editor
 	var menu *picker
+	var v *screen
+	var ticker *time.Ticker
+	var tick <-chan time.Time
+	if tty && once == "" && !w.plain && os.Getenv("TERM") != "dumb" {
+		width, height := terminalSize()
+		if width >= 17 && height >= 6 {
+			v = &screen{}
+			v.resize(width, height)
+			v.restore(w)
+			ticker = time.NewTicker(400 * time.Millisecond)
+			tick = ticker.C
+			defer ticker.Stop()
+			fmt.Fprint(os.Stderr, "\x1b[?1049h\x1b[?25l")
+			defer fmt.Fprint(os.Stderr, "\x1b[0m\x1b[?25h\x1b[?1049l")
+		}
+	}
 	leaveMenu := func() {
 		if menu != nil {
-			fmt.Fprint(os.Stderr, "\x1b[?25h\x1b[?1049l")
+			if v != nil {
+				v.previous = nil
+			} else {
+				fmt.Fprint(os.Stderr, "\x1b[?25h\x1b[?1049l")
+			}
 			menu = nil
 		}
 	}
@@ -99,6 +123,10 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 		fmt.Fprint(os.Stderr, s)
 	}
 	show := func(s string) {
+		if v != nil {
+			v.add("notice", s)
+			return
+		}
 		if tty {
 			write("\r\x1b[2K")
 		}
@@ -110,6 +138,23 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 	}
 	prompt := func() {
 		if !tty {
+			return
+		}
+		if v != nil {
+			mode := ""
+			switch {
+			case actions.capture != "":
+				mode = "hidden"
+			case stop != nil:
+				mode = "working"
+			case waiting == "/compact" || strings.HasPrefix(waiting, "/compact "):
+				mode = "compact"
+			case waiting != "":
+				mode = "allow"
+			}
+			if chunk := v.draw(&ed, mode); chunk != "" {
+				write(chunk)
+			}
 			return
 		}
 		label := "› "
@@ -132,7 +177,7 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 		show(fmt.Sprintf("DeepSeek · up to %d requests, up to %d output tokens each including reasoning. The entire text copy, history and tool results are eligible. /scope to inspect.\n1 read/search   2 + edit copy   3 + run Go tests/build   Esc cancels", limit, w.outputCap()))
 	}
 	if once == "" {
-		show("media-code · 0.6.0-rc.1   /help   /diff   /session   /quit")
+		show("media-code · 0.7.0-rc.1   /help   /diff   /session   /quit")
 		show(w.info())
 		show(w.resources.list())
 		show(w.statusLine())
@@ -157,6 +202,15 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 			prompt()
 		}
 		select {
+		case <-tick:
+			if menu == nil {
+				if width, height := terminalSize(); width > 0 && height > 0 {
+					v.resize(width, height)
+				}
+				if v.paint {
+					prompt()
+				}
+			}
 		case <-ctx.Done():
 			if stop != nil {
 				stop()
@@ -168,6 +222,33 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 			}
 			return ctx.Err()
 		case event, open := <-inputs:
+			if v != nil && menu == nil && actions.capture == "" {
+				switch event.key {
+				case "page-up":
+					v.scroll(1)
+					prompt()
+					continue
+				case "page-down":
+					v.scroll(-1)
+					prompt()
+					continue
+				case "submit":
+					if v.width < 16 || v.height < 6 {
+						continue
+					}
+					v.offset = 0
+				}
+			}
+			if event.key == "eof" && (actions.capture != "" || menu != nil) {
+				event = input{cancel: true}
+			}
+			if event.key == "eof" {
+				if len(ed.line) == 0 {
+					event.quit = true
+				} else {
+					event.key = "delete"
+				}
+			}
 			if !open || event.quit {
 				if stop == nil {
 					return nil
@@ -193,7 +274,9 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 			}
 			if tty && actions.capture != "" {
 				if msg := actions.input(w, event, &provider); msg != "" {
-					write("\n")
+					if v == nil {
+						write("\n")
+					}
 					show(msg)
 					prompt()
 				}
@@ -209,6 +292,10 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 					}
 				case "tools":
 					w.verbose.Store(!w.verbose.Load())
+					if v != nil {
+						v.expanded = w.verbose.Load()
+						v.dirty = true
+					}
 					show(fmt.Sprintf("Full tool output: %t", w.verbose.Load()))
 					prompt()
 					continue
@@ -232,12 +319,15 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 							show(out)
 						}
 					}
+					if v != nil && stop == nil {
+						v.snapshot(w)
+					}
 					current = ed.render()
 					prompt()
 					continue
 				default:
-					if event.key == "overflow" || event.key == "add" && len(ed.line)+len([]rune(event.text)) > promptLimit {
-						ed.set("")
+					if event.key == "overflow" || event.key == "add" && !ed.fits(event.text) {
+						ed.forget()
 						show("Input too long. Discarded.")
 					} else {
 						ed.edit(event)
@@ -247,7 +337,7 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 					continue
 				}
 			}
-			ed.set("")
+			ed.forget()
 			ed.back = 0
 			current = ""
 			if event.cancel {
@@ -268,7 +358,9 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 				continue
 			}
 			if tty {
-				write("\n")
+				if v == nil {
+					write("\n")
+				}
 			}
 			if strings.TrimSpace(s) == "" {
 				prompt()
@@ -277,9 +369,16 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 			if tty && stop == nil && waiting == "" && once == "" {
 				if next := w.choices(s); next != nil {
 					menu = next
-					write("\x1b[?1049h\x1b[?25l" + menu.render())
+					if v != nil {
+						write(menu.render())
+					} else {
+						write("\x1b[?1049h\x1b[?25l" + menu.render())
+					}
 					continue
 				}
+			}
+			if v != nil && waiting == "" && !deskCommand(s) && userMessage(s) == nil {
+				v.add("user", s)
 			}
 			if stop != nil {
 				if steering == nil || strings.HasPrefix(s, "!") || strings.HasPrefix(s, "/") || s == "应用" || s == "应用。" {
@@ -327,7 +426,14 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 				steering = make(chan string, 4)
 				follow = make(chan string, 8)
 				w.follow = follow
-				t := turn{w, permission, provider, func(text string) { output <- update{chunk: text} }, steering}
+				emit := func(text string) { output <- update{chunk: text} }
+				if v != nil {
+					view := &viewStream{output: output}
+					ticker.Reset(40 * time.Millisecond)
+					w.events = view.event
+					emit = view.emit
+				}
+				t := turn{w, permission, provider, emit, steering}
 				manual := strings.HasPrefix(waiting, "/compact ") || waiting == "/compact"
 				if manual {
 					steering = nil
@@ -351,7 +457,11 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 					show(msg)
 				}
 				if actions.capture != "" {
-					write("hidden › ")
+					if v != nil {
+						prompt()
+					} else {
+						write("hidden › ")
+					}
 					continue
 				}
 			} else if tty && (strings.HasPrefix(s, "!") || strings.Fields(s)[0] == "/test" || strings.Fields(s)[0] == "/bash") {
@@ -387,10 +497,14 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 					queued = nil
 				}
 				text, e := w.local(ctx, s, tty)
+
 				if e != nil {
 					show("! " + e.Error())
 				} else {
 					show(text)
+				}
+				if e == nil && v != nil {
+					v.checkReview(w, s, text)
 				}
 				theme = w.options.Theme
 				if e == nil && w.draft != "" {
@@ -404,6 +518,10 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 				}
 				if e == nil && (s == "/new" || strings.HasPrefix(s, "/resume ") || strings.HasPrefix(s, "/import ") || s == "/clone" || strings.HasPrefix(s, "/tree ") || strings.HasPrefix(s, "/fork ")) {
 					ed.restore(w)
+					if v != nil {
+						v.restore(w)
+						show(text)
+					}
 				}
 			} else if expanded, e := w.expand(s); e != nil {
 				show(e.Error())
@@ -414,8 +532,15 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 				confirm(expanded)
 				typed = s
 			}
+			if v != nil && stop == nil {
+				v.snapshot(w)
+			}
 		case u := <-output:
 			if !u.done {
+				if v != nil {
+					v.receive(u)
+					continue
+				}
 				if once == "" {
 					stream += display(u.chunk)
 					for strings.Contains(stream, "\n") {
@@ -438,7 +563,13 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 			}
 			stop()
 			stop = nil
-			show(w.statusLine())
+			if v != nil {
+				ticker.Reset(400 * time.Millisecond)
+				w.events = nil
+				v.snapshot(w)
+			} else {
+				show(w.statusLine())
+			}
 			if stream != "" {
 				show(stream)
 				stream = ""
@@ -501,6 +632,8 @@ func (w *Workspace) editableInput(text string) bool {
 	return true
 }
 func (ed *editor) restore(w *Workspace) {
+	ed.kill = ""
+	ed.undo = nil
 	ed.history = nil
 	ed.back = 0
 	for i, m := range w.History {

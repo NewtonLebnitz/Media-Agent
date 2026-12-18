@@ -31,7 +31,7 @@ type catalog struct {
 }
 
 const promptLimit = 128 << 10
-const shortcuts = "Enter submit/steer · Alt+Enter follow-up · Esc cancel · Tab complete · Shift+Tab thinking · ↑/↓ history · ←/→ move · Ctrl+A/E home/end · Ctrl+U clear · Ctrl+J newline · Ctrl+P model · Ctrl+O tool details · Ctrl+D quit"
+const shortcuts = "Enter submit/steer · Alt+Enter follow-up · Esc cancel · Tab complete · Shift+Tab thinking · ↑/↓ history · ←/→ move · Ctrl+A/E home/end · Ctrl+U/K cut before/after cursor · Ctrl+W/Alt+D cut word · Ctrl+Y paste cut · Ctrl+- undo · Ctrl+J newline · PgUp/PgDn scroll · Ctrl+P model · Ctrl+O tool details · Ctrl+D delete or exit when empty"
 
 var safeTitle = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$`)
 
@@ -155,7 +155,7 @@ func (w *Workspace) configureCommand(name, arg string, tty bool) (string, error)
 	case "/hotkeys":
 		return shortcuts, nil
 	case "/changelog":
-		return "0.6.0-rc.1 · interactive selectors, login, Gist preview, clipboard, Pi v3 text import, queue and command controls\n0.5.0-rc.1 · named sessions, conversation branches, project resources, editor keys and structured I/O", nil
+		return "0.7.0-rc.1 · full-screen transcript, Markdown, expandable tools, multiline editing and --plain\n0.6.0-rc.1 · interactive selectors, login, Gist preview, clipboard, Pi v3 text import, queue and command controls\n0.5.0-rc.1 · named sessions, conversation branches, project resources, editor keys and structured I/O", nil
 	case "/resources", "/skills", "/templates":
 		return w.resources.list(), nil
 	case "/settings":

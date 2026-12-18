@@ -1,8 +1,12 @@
-# Coding terminal · 0.6.0-rc.1
+# Coding terminal · 0.7.0-rc.1
 
 Start in a small, trusted project. Use `/hotkeys` for input controls and `/trust` for Markdown resources. Ask questions, inspect files and change a separate working copy. Review the exact files you want to keep. Only a command you type in the interactive terminal can write those changes back.
 
 [Commands, project resources and SDK](docs/pi-commands.md) · [Core loop decisions](docs/pi-stage-one.md)
+
+## Work in the terminal
+
+The interactive view keeps your draft and model status visible during replies. Page Up and Page Down scroll the conversation. Ctrl+O expands or folds tool results. Ctrl+J adds a line. Escape cancels. Use [the keyboard guide](docs/pi-commands.md#terminal-display-and-input) for editing, limits and fallback modes. Start with `media-code --plain` to keep the older scrolling interface.
 
 ## Try it offline
 
