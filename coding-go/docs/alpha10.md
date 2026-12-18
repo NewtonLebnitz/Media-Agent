@@ -12,6 +12,12 @@ The baseline is Pi commit [7eb1b9f](https://github.com/earendil-works/pi/tree/7e
 | A focused pass can miss another package. Formatting can change the tested bytes. | Require a full pass on the final selection in test mode. Format only changed Go files inside the copy. | Check that an earlier pass, an empty match, a selected subset or a format after testing cannot be reported as a fresh full pass. |
 | A fresh Windows worker used to recompile the same standard library code for each task. | Allow an explicit one-time cache export. Never run project code before exporting. Verify a private copy of the archive against a separately pinned digest on import. Run the boundary probe again on every worker startup. | Compare cold runs of the same exercise. Check that a wrong hash stops before any project command. Measure worker startup separately from actual tests. |
 
+## First live package check
+
+The task used only the public go.mod and internal/repository/scope.go from 94380af in the ordinary terminal. It asked for a directory query and regression tests. The model produced a working method but did not add a test or verify the final copy within eight requests. Its only full check ran before the change and found no tests. The host correctly blocked application. A separate test compared directory membership for 256 subsets and ten directory names. All 2,560 comparisons passed on the unmodified candidate.
+
+We changed the prompt to make the last tool turn explicit, give actionable feedback on compound commands and discourage oversized test writes. The final response after truncation no longer asks for a disabled tool. Plain-text tool markup is rejected and never executed. Regression tests cover these changes offline. A second live task has not been run. The proposed method is an evaluation artifact and is not part of the repository API.
+
 ## What stays private
 
 Windows keeps the credential and handles provider calls. A worker gets the selected text snapshot and an operation with validated arguments. A test receives read-only source, a private copy of the probe cache, and no network access. The worker never writes back a project cache. Existing memory checks and one-worker limits remain in place. No system-wide WSL settings are changed.

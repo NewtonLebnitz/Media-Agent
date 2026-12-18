@@ -46,7 +46,7 @@ jobs:
           test ! -s "$RUNNER_TEMP/format"
           go vet ./...
       - name: Start with one workspace and command boundaries
-        run: go test -count=1 -timeout=30s -v -run '^Test(Small|FocusedGoGrammar|CopyNavigationAndFormatting|KeepFirstFailure)$' ./internal/picore
+        run: go test -count=1 -timeout=30s -v -run '^Test(Small|FocusedGoGrammar|CopyNavigationAndFormatting|KeepFirstFailure|LastTurnAfterTruncation|PlainTextToolMarkupIsInert|UnsupportedCompoundFeedback|SilentBuildIsNotTestEvidence)$' ./internal/picore
       - name: Build the standalone terminal and exercise the offline loop first
         run: |
           go test -count=1 -v ./internal/picore

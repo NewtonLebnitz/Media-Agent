@@ -94,6 +94,12 @@ func short(s string, n int) string {
 	return s[:n] + "\n[truncated]"
 }
 func shellRead(view files, base files, cmd string) (string, error) {
+	if cmd == "go version" {
+		return "", errors.New("go version is unavailable. Read go.mod for the project language version")
+	}
+	if !strings.HasPrefix(cmd, "grep ") && strings.ContainsAny(cmd, ";|&\r\n") {
+		return "", errors.New("unsupported command. Send one command per bash call. Use separate tool calls in the same reply, in order")
+	}
 	switch {
 	case cmd == "ls" || cmd == "find ." || cmd == "ls -la":
 		return short(strings.Join(view.sorted(), "\n"), 4096), nil
