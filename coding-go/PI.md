@@ -1,8 +1,8 @@
-# Coding terminal · 0.3.0-rc.2
+# Coding terminal · 0.4.0-rc.1
 
 Start in a small, trusted project. Ask questions, inspect files and change a separate working copy. Review the exact files you want to keep. Only a command you type in the interactive terminal can write those changes back.
 
-[Reference, decisions and tests](docs/pi-core.md)
+[Reference, decisions and tests](docs/pi-stage-one.md)
 
 ## Try it offline
 
@@ -48,7 +48,9 @@ Run `media-code --live` from the target directory and enter a fresh DeepSeek key
 Each new task asks once. Type **1** for reading and searching, **2** to also edit the copy or **3** to also allow isolated Go checks on Linux or WSL. Permission ends with that task. Press Esc to decline. A model cannot approve its own actions, apply changes, install packages, delete files or push code.
 
 - A live task can send the prompt, file names, requested text, previous messages and tool output to `api.deepseek.com`. The model is `deepseek-flash`. Inspect what you share. Prior history can include text from earlier versions of files.
-- Each task gets at most eight requests, five minutes, 16 KiB per request body and 512 output tokens per response. The last request can use tools. Active instructions survive history reduction or the host stops before sending. Use `--max-output 128` to lower the interactive response ceiling. These limits do not guarantee a price. A new task gets a fresh allowance.
+- Interactive tasks allow 32 model requests by default. Change the allowance with `--requests N`. Each request has a ten-minute deadline. Press Esc to stop earlier. A new task gets a new allowance.
+- The default reasoning level is high. Use `--thinking off`, `low`, `high` or `max`. Output is bounded by available context and a ceiling of 384,000 tokens including reasoning. Use `--max-output 4096` for a smaller cap. Large tasks can cost more. These controls do not guarantee a price.
+- Long sessions can use one metered, tool-free request to summarize older history. The host keeps the current instructions, recent results and the original transcript. Check `/session` to see whether this happened.
 - Interrupted streams never execute partial calls. Unknown usage blocks further live requests in that session. Check `/session` and your provider account before starting another one.
 - `-p "/files"` runs one offline command. `--live -p "Explain this project"` is a single read-only question. It still requires a terminal and consent. Neither replaces the latest interactive session.
 
@@ -79,7 +81,7 @@ The following Windows command **starts a billable task immediately**. The explic
 
 The live trial uses the normal model loop, prompt and tools. It never loads your checkout or old conversations. The explain, repair and feature exercises cannot run a process or apply changes. A private session record keeps the proposed files and tool history. The receipt records request sizes, elapsed times, token counts and changed paths. Completion only means a final answer arrived. Inspect the result and verify code in isolation before using it.
 
-Complete JSON replies are the default. Use `--stream` for experimental streaming in an interactive live session. Only complete tool calls run. If a reply reaches the output limit and includes valid usage, the host can ask once for a shorter decision within the remaining allowance. Unknown charges stop that session. Lower the request cap with `--requests 1` through `--requests 8`.
+Streaming is the interactive default. Use `--stream=false` for complete JSON replies. A truncated answer with known usage can trigger one smaller request within the allowance. Calls in the truncated answer never run. The fixed `--trial` commands retain the original eight-request, 16 KiB, 512-token profile with reasoning disabled.
 
 ## Test, fix and test again
 
@@ -156,11 +158,12 @@ The built-in command tool also accepts `git diff --name-only`, recursive literal
 | --- | --- |
 | See the sharing scope, history or usage | `/scope`, `/history`, `/session` |
 | Start fresh or resume | `/new`, `/resume` to list IDs, `/resume ID`, `-c` or `-r ID` |
-| Guide a running task | Enter sends a follow-up at the next opportunity. Alt+Enter queues a separate task if your terminal sends that key combination. Esc stops work and clears the queue. Already completed edits stay in the copy. |
+| Guide a running task | Enter steers the next turn. Alt+Enter queues a follow-up after the answer, within the same permissions and allowance. Your terminal must send Escape followed by Enter. Late messages need new consent. Esc stops work and clears the queue. Already completed edits stay in the copy. |
 | Inspect text | `/files`, `/read NAME`, `/bash grep LITERAL` |
 | Edit manually | `/write NAME :: TEXT` creates a file. Read an existing file before `/edit NAME :: OLD :: NEW`. OLD must match exactly once. |
 | Review | `/diff` selects all changes. `/select 1 3` replaces that selection with the specified files. Review again after more edits. |
 | Verify and apply | `/test` checks the selection if present. `/apply` or the Chinese word for “apply” writes just the reviewed files. |
+| Undo the last application | Type `/rollback` and review its file list. Confirm with `/rollback ID`. This restores edited files and removes only files created by that application. A changed source or candidate blocks the rollback. Both versions stay in the backup. |
 | Inspect an interrupted write | `/recovery` reports each file's status. Keep the journal and backup until you have reconciled the files. |
 | Leave | `/quit` |
 
@@ -168,7 +171,7 @@ The built-in command tool also accepts `git diff --name-only`, recursive literal
 
 **Source and state.** The current directory is the project. The copy includes recognized UTF-8 text, including untracked and uncommitted work. Git ignore rules do not set the sharing scope. Hidden paths, links, common build directories and some suspected secrets are excluded. Detection is incomplete. Use a trusted, sanitized folder. Limits are 512 files, 256 KiB per file, 4 MiB of text and 4,096 directory entries. See [the filter](internal/picore/workspace.go).
 
-Session snapshots, conversation logs and backups are **plain text**. Use a private directory outside the project. The default is `.runtime/sessions` beside the executable. Override it with `--home` or `MEDIA_CODE_HOME`. Use one state directory per installation. Concurrent sessions for the same project and state directory are locked out. Print runs also save records. Resume checks the current source, preserves independent changes and refuses conflicts.
+Session snapshots, provider reasoning fields needed for tool history, conversation logs and backups are **plain text**. The terminal omits private reasoning from display and reports. Use a private directory outside the project. The default is `.runtime/sessions` beside the executable. Override it with `--home` or `MEDIA_CODE_HOME`. Use one state directory per installation. Concurrent sessions for the same project and state directory are locked out. Print runs also save records. Resume checks the current source, preserves independent changes and refuses conflicts.
 
 **Commands.** The four tools share the same copy. The `bash` tool understands a small set of commands. Listing, file name search, literal search, reading, Go formatting and Git-style diffs are built in. Only approved Go build and test forms can launch project commands. See [the argument parser](internal/picore/commands.go). These require a Linux Go SDK and working Bubblewrap, or an explicitly configured local Docker image ID in `MEDIA_CODE_TEST_IMAGE` (`sha256:` plus 64 lowercase hex digits, with Bash and its libraries). No image is pulled. Tests run without network or cgo, with read-only source and a fresh cache. Projects that need downloaded dependencies or excluded files may fail. Windows requires the optional WSL worker described above. Use trusted projects only.
 

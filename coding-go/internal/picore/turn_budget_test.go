@@ -32,7 +32,7 @@ func TestLastTurnAfterTruncation(t *testing.T) {
 		if count != 2 || len(request.Tools) != 4 || !strings.Contains(instructions, "truncated") || !strings.Contains(instructions, "Last request.") || request.Messages[1].Content != "Add a test" {
 			t.Fatal("lost task or tools on recovery")
 		}
-		if strings.Contains(instructions, "Batch") || strings.Contains(instructions, "Group independent") || strings.Contains(instructions, "up to four") || !strings.Contains(instructions, "single small complete action") {
+		if strings.Contains(instructions, "Batch") || strings.Contains(instructions, "Group independent") || strings.Contains(instructions, "32 ordered calls") || !strings.Contains(instructions, "single small complete action") {
 			t.Fatal("conflicting instructions after the output limit")
 		}
 		a.Message.Content = "I could not finish the change."
@@ -79,7 +79,7 @@ func TestRecoveryGuidance(t *testing.T) {
 				}
 				s := string(b)
 				single := strings.Contains(s, "single small complete action")
-				if single != recovering || strings.Contains(s, "up to four") == recovering {
+				if single != recovering || strings.Contains(s, "32 ordered calls") == recovering {
 					t.Fatal("lost or stale guidance")
 				}
 				if recovering && (strings.Contains(s, "Group independent") || strings.Contains(s, "Batch") || strings.Contains(s, "in one response")) {

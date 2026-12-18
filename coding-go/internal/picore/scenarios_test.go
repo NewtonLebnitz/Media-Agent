@@ -21,17 +21,26 @@ func TestUpstreamDecisions(t *testing.T) {
 		{"one", []string{"read", "done"}, 1, 2},
 		{"batch", []string{"read+edit+test", "done"}, 3, 2},
 		{"retry", []string{"fail", "read+edit+test", "done"}, 4, 3},
-		{"length", []string{"cut", "read+edit", "done"}, 2, 3},
+		{"length", []string{"cut", "read+edit", "done"}, 4, 3},
 		{"steer", []string{"done", "done"}, 0, 2},
 		{"follow", []string{"done", "done"}, 0, 2},
 		{"stop", []string{"stop"}, 0, 1},
 		{"badTool", []string{"unknown", "done"}, 1, 2},
 		{"abort", []string{"abort"}, 0, 1},
+		{"ten", strings.Fields(strings.Repeat("read ", 9) + "done"), 9, 10},
 		{"long", strings.Fields(strings.Repeat("read ", 9) + "done"), 8, 8},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w, _, _ := fixture(t)
 			steer := make(chan string, 1)
+			if tc.name == "long" {
+				w.requestLimit = 8
+			}
+			if tc.name == "follow" {
+				follow := make(chan string, 1)
+				follow <- "keep signature"
+				w.follow = follow
+			}
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			runs, count := 0, 0
@@ -58,7 +67,7 @@ func TestUpstreamDecisions(t *testing.T) {
 						if !strings.Contains(string(b), "test requires fixed") {
 							t.Fatal("failure missing")
 						}
-					case "steer":
+					case "steer", "follow":
 						if req.Messages[len(req.Messages)-1].Content != "keep signature" {
 							t.Fatal("lost steering")
 						}
@@ -104,12 +113,6 @@ func TestUpstreamDecisions(t *testing.T) {
 				return a, nil
 			}, func(string) {}, steer}
 			err := r.run(ctx, "fix")
-			if tc.name == "follow" {
-				if err != nil {
-					t.Fatal(err)
-				}
-				err = r.run(ctx, "keep signature")
-			}
 			expected := map[string]error{"long": errBudget, "abort": context.Canceled, "stop": broken, "length": errUnverified}[tc.name]
 			if !errors.Is(err, expected) || count != tc.requests || w.Requests != tc.requests {
 				t.Fatal(err, count, w.Requests)
@@ -140,12 +143,13 @@ func TestPacketBoundariesAndGuidance(t *testing.T) {
 	guide := "also test nested directories"
 	w.History = []Message{{Role: "user", Content: goal}, {Role: "assistant", Calls: []Call{{"old", "function", Function{"read", "{}"}}}}, {Role: "tool", ID: "old"}, {Role: "user", Content: guide}, {Role: "assistant", Calls: []Call{{"1", "function", Function{"read", "{}"}}, {"2", "function", Function{"read", "{}"}}}}, {Role: "tool", ID: "1", Content: strings.Repeat("x", 3550)}, {Role: "tool", ID: "2", Content: strings.Repeat("y", 3550)}}
 	w.recovering = true
+	w.trialProfile = true
 	w.outputLimit = 128
 	init, e := packet(w, Permit{true, true}, 1)
 	if e != nil {
 		t.Fatal(e)
 	}
-	pad := requestMax - len(init) - len(`,"content":""`)
+	pad := trialBytes - len(init) - len(`,"content":""`)
 	if pad <= 0 || pad > 4095 {
 		t.Fatal("unexpected baseline size", pad)
 	}
@@ -157,10 +161,10 @@ func TestPacketBoundariesAndGuidance(t *testing.T) {
 			Messages []Message
 			Limit    int `json:"max_tokens"`
 		}
-		if e != nil || len(b) > requestMax || json.Unmarshal(b, &req) != nil || req.Limit != 128 || fingerprint(w.History) != before {
+		if e != nil || len(b) > trialBytes || json.Unmarshal(b, &req) != nil || req.Limit != 128 || fingerprint(w.History) != before {
 			t.Fatal(delta, e, len(b))
 		}
-		if delta <= 0 && len(b) != requestMax+delta {
+		if delta <= 0 && len(b) != trialBytes+delta {
 			t.Fatal("unexpected size", len(b))
 		}
 		if !strings.Contains(string(b), goal) || !strings.Contains(string(b), guide) || !strings.Contains(string(b), "truncated") {
@@ -222,6 +226,7 @@ func TestGuideAndResume(t *testing.T) {
 	id := w.ID
 	w.requestLimit = 1
 	steer := make(chan string, 1)
+
 	r := turn{w, Permit{Edit: true}, func(context.Context, []byte, func(string)) (answer, error) {
 		steer <- "do not change interfaces"
 		return answer{Message{Role: "assistant", Calls: []Call{{"1", "function", Function{"write", `{"path":"x.go","content":"package x"}`}}}}, 4, 5}, nil

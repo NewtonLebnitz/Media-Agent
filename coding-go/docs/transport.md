@@ -1,4 +1,4 @@
-# Model connections in 0.3.0-rc.2
+# Model connections in the coding terminal
 
 The previous CLI discarded the cause of a failed HTTP exchange. We know the second call of one trial failed before the CLI obtained a usable HTTP response. The old record cannot tell us whether the failure was in DNS, TCP, TLS or the response path. It does not establish an outage at the provider.
 
@@ -18,7 +18,7 @@ For example, `#2.1 dns/temporary` followed by `#2.2 response/ok HTTP 200` means 
 ## Decisions
 
 - Use one HTTP/1.1 connection pool per provider instance with at most one connection at a time. Keep an idle connection for up to 90 seconds. Retain server certificate verification and TLS 1.2 or later. The direct route is unchanged. The CLI does not select a system proxy or switch paths on error.
-- Both connection attempts share the 48-second deadline. DNS and TCP share a 10-second dial timeout. TLS has a 10-second handshake timeout. A temporary failure before sending allows one cancellable 350 ms wait. The task limit remains eight model requests. A failed slot still counts.
+- Both connection attempts share the ten-minute request deadline. DNS and TCP share a 10-second dial timeout. TLS has a 10-second handshake timeout. A temporary failure before sending allows one cancellable 350 ms wait. The task limit remains eight model requests. A failed slot still counts.
 - An error label alone cannot authorize a second attempt. Require affirmative failure of the dial or handshake and no acquired connection. Unknown delivery, post-write resets, redirects, HTTP errors including 429 and 5xx, broken bodies and incomplete streams never trigger an automatic replay. Certificate validation errors, missing domains and refused connections stop immediately. No automatic redirect or fallback to a different endpoint.
 - A metered HTTP 200 with a finish reason of `length` can use one further request slot within the approved budget. The host drops the truncated calls, asks for one small action and removes conflicting batch guidance for that reply. A second truncation stops the task with `output limit reached`. This is a new model decision. It consumes a slot even on a reused connection. Partial tool arguments never run.
 - Only fixed classifications, counters, timing, status and reuse enter network diagnostics. Do not persist raw network errors, response headers, addresses, credentials or additional copies of message content. The existing session still contains the approved task history. Keep it private.

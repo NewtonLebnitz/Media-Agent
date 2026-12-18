@@ -16,10 +16,10 @@ import (
 const help = "media-code [chat] [-c | -r ID] [--live] [--key-file DPAPI_PATH] [--trial TASK] [-p prompt] [--home PRIVATE_DIRECTORY] [--demo]\nWithout --live the console is offline. /help lists local tools."
 const commands = `/files  /read FILE  /bash grep TEXT  /bash git diff  /scope
 /write FILE :: CONTENT     /edit FILE :: OLD :: NEW   (read first)
-/diff   /select 1 3   /test   /checks   /apply or 应用   /recovery
+/diff   /select 1 3   /test   /checks   /apply or 应用   /rollback   /recovery
 /bash ls DIR   /bash git status   /bash go test ./pkg -run TestName   /bash gofmt -w PATH [&& go test ./...]
 /history   /session   /network   /new   /resume [ID]   /continue (live, new consent)   /quit
-Esc cancels running work. Enter steers. Alt+Enter queues the next prompt.
+Esc cancels running work. Enter steers. Alt+Enter queues a follow-up under the same permissions and request allowance.
 Offline by default. Start with --live to ask DeepSeek. Local changes stay in the copy until reviewed.`
 
 func IsCommand(args []string) bool {
@@ -27,7 +27,7 @@ func IsCommand(args []string) bool {
 		return term.IsTerminal(int(os.Stdin.Fd()))
 	}
 	switch args[0] {
-	case "chat", "--requests", "--stream", "--max-output", "--require-new-tests", "--prepare-cache", "--rehearse", "--trial", "--key-file", "--live", "--demo", "-c", "--continue", "-r", "--resume", "-p", "--print", "--home":
+	case "--thinking", "chat", "--requests", "--stream", "--max-output", "--require-new-tests", "--prepare-cache", "--rehearse", "--trial", "--key-file", "--live", "--demo", "-c", "--continue", "-r", "--resume", "-p", "--print", "--home":
 		return true
 	}
 	return false
@@ -51,11 +51,13 @@ func Run(ctx context.Context, args []string) error {
 	flags.BoolVar(&prepare, "prepare-cache", false, "Windows only. Export the trusted WSL probe cache into an existing private --home directory")
 	flags.BoolVar(&rehearse, "rehearse", false, "exercise the offline test runner on a fixed public repair")
 	var limit, outputLimit int
+	var effort string
+	flags.StringVar(&effort, "thinking", "high", "DeepSeek reasoning effort: off, low, high or max")
 	var requireNew bool
-	flags.IntVar(&outputLimit, "max-output", answerMax, "lower interactive completion limit (64-512)")
+	flags.IntVar(&outputLimit, "max-output", answerMax, "lower interactive completion limit (64-384000)")
 	flags.BoolVar(&requireNew, "require-new-tests", false, "require a passing Go test from a new file for permission 3")
-	flags.IntVar(&limit, "requests", taskCap, "lower per-task request limit (1-8)")
-	flags.BoolVar(&stream, "stream", false, "use experimental streaming in interactive live mode")
+	flags.IntVar(&limit, "requests", defaultRequests, "request allowance per task including summaries (default 32, trial 8)")
+	flags.BoolVar(&stream, "stream", true, "stream interactive responses. Use --stream=false for JSON")
 	var home, once, id, keyFile, trial string
 	flags.StringVar(&keyFile, "key-file", "", "explicit Windows current-user DPAPI file for --live")
 	flags.StringVar(&trial, "trial", "", "public example: explain, repair or feature. Preview unless --live")
@@ -81,14 +83,25 @@ func Run(ctx context.Context, args []string) error {
 	if flags.NArg() != 0 || cont && id != "" || once != "" && (id != "" || cont) || demo && (cont || live || id != "" || once != "") {
 		return errors.New(help)
 	}
-	if outputLimit < 64 || outputLimit > answerMax || (requireNew || outputLimit != answerMax) && (!live || trial != "" || once != "") {
+	explicit := map[string]bool{}
+	flags.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
+	if trial != "" && !explicit["requests"] {
+		limit = trialRequests
+	}
+	if effort != "off" && effort != "low" && effort != "high" && effort != "max" {
+		return errors.New("invalid thinking level")
+	}
+	if (!live || trial != "") && (explicit["thinking"] || explicit["stream"]) {
+		return errors.New("provider options need a live, non-trial task")
+	}
+	if outputLimit < 64 || outputLimit > answerMax || requireNew && once != "" || (requireNew || outputLimit != answerMax) && (!live || trial != "") {
 		return errors.New("test requirement and output limit are for interactive --live sessions only")
 	}
-	if limit < 1 || limit > taskCap || stream && (!live || trial != "") {
+	if limit < 1 || trial != "" && limit > trialRequests {
 		return errors.New("invalid request limit or streaming mode")
 	}
 	if prepare {
-		if live || stream || demo || cont || id != "" || once != "" || keyFile != "" || trial != "" || rehearse || home == "" || limit != taskCap {
+		if live || demo || cont || id != "" || once != "" || keyFile != "" || trial != "" || rehearse || home == "" || limit != defaultRequests {
 			return errors.New("use --prepare-cache with --home only")
 		}
 		return prepareCache(ctx, home, os.Stdout)
@@ -153,6 +166,7 @@ func Run(ctx context.Context, args []string) error {
 	}
 	defer w.close()
 	w.stream = stream
+	w.effort = effort
 	w.requestLimit = limit
 	w.requireNew = requireNew
 	w.outputLimit = outputLimit
@@ -215,7 +229,7 @@ func (w *Workspace) info() string {
 	return fmt.Sprintf("Project %s\nSession %s · %d files · %d excluded entries · %d changed · %s\nRequests %d · input %d · output %d · unknown charges %d · pending %t", w.dir, w.ID, len(w.View), w.skip, len(changes(w.Base, w.View)), tested, w.Requests, w.Input, w.Output, w.Unknown, w.Pending) + task
 }
 func (w *Workspace) scope() string {
-	return w.info() + "\nPermitted names and text in this copy, prior chat and tool results may be shared in live mode:\n" + strings.Join(w.View.sorted(), "\n")
+	return w.info() + "\nPermitted names and text in this copy, prior chat, private reasoning history and tool results may be shared in live mode:\n" + strings.Join(w.View.sorted(), "\n")
 }
 func (w *Workspace) local(ctx context.Context, line string, interactive bool) (string, error) {
 	name, arg, _ := strings.Cut(strings.TrimSpace(line), " ")
@@ -293,6 +307,11 @@ func (w *Workspace) local(ctx context.Context, line string, interactive bool) (s
 			return "", errors.New("review /diff and explicitly apply in the terminal")
 		}
 		return w.apply()
+	case "/rollback":
+		if !interactive {
+			return "", errors.New("rollback requires an interactive terminal")
+		}
+		return w.rollback(arg)
 	case "/recovery":
 		return w.recovery()
 	case "/read":

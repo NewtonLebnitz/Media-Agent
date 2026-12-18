@@ -6,7 +6,7 @@
 
 **v2.1.7** runs on Windows. Codex handles the conversation. Local tools edit your files. You can also run the media commands directly from PowerShell.
 
-**For developers** - [Coding Agent 0.3.0-rc.2](coding-go/README.md) includes a [Pi-inspired terminal](coding-go/PI.md) for Windows and Linux. Explore a project, edit a working copy, resume a conversation and apply selected files after review. Start offline or opt into DeepSeek. Run isolated Go tests on Linux or use the optional Windows WSL bridge.
+**For developers** - [Coding Agent 0.4.0-rc.1](coding-go/README.md) includes a [Pi-style coding terminal](coding-go/PI.md) for Windows and Linux. Explore a project, edit a working copy, resume a conversation and apply selected files after review. Start offline or opt into DeepSeek. Run isolated Go tests on Linux or use the optional Windows WSL bridge.
 
 [Project layout and build](coding-go/README.md) · [How the test worker works](coding-go/docs/alpha10.md) · [Earlier Linux tools](coding-go/docs/linux-workflows.md)
 

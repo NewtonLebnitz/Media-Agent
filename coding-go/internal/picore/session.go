@@ -15,10 +15,11 @@ import (
 )
 
 type Message struct {
-	Role    string `json:"role"`
-	Content string `json:"content,omitempty"`
-	Calls   []Call `json:"tool_calls,omitempty"`
-	ID      string `json:"tool_call_id,omitempty"`
+	Reasoning string `json:"reasoning_content,omitempty"`
+	Role      string `json:"role"`
+	Content   string `json:"content,omitempty"`
+	Calls     []Call `json:"tool_calls,omitempty"`
+	ID        string `json:"tool_call_id,omitempty"`
 }
 type Function struct {
 	Name      string `json:"name"`
@@ -30,9 +31,13 @@ type Call struct {
 	Function Function `json:"function"`
 }
 type Session struct {
-	Task                             *TaskState `json:",omitempty"`
-	NeedsNewTest                     bool       `json:",omitempty"`
-	SourceChanged                    bool       `json:",omitempty"`
+	LastApply                        string      `json:",omitempty"`
+	BackupDigest                     string      `json:",omitempty"`
+	Memory                           *Checkpoint `json:",omitempty"`
+	Usage                            *UsageMark  `json:",omitempty"`
+	Task                             *TaskState  `json:",omitempty"`
+	NeedsNewTest                     bool        `json:",omitempty"`
+	SourceChanged                    bool        `json:",omitempty"`
 	Checks                           []CheckRecord
 	ID, Project                      string
 	Base, View                       files
@@ -43,6 +48,11 @@ type Session struct {
 	When                             int64
 }
 type Workspace struct {
+	previewUndo  string
+	follow       <-chan string
+	effort       string
+	trialProfile bool
+	window       int
 	runner       commandRunner
 	recovering   bool
 	requireNew   bool
@@ -145,6 +155,9 @@ func (w *Workspace) start(id string, once bool) error {
 		}
 		// Keep external edits, but never merge conflicting edits silently.
 		closeCalls(s)
+		if !s.validContext() {
+			return errors.New("invalid saved context boundary")
+		}
 		if s.Task != nil {
 			if s.Task.Start < 0 || s.Task.Start >= len(s.History) || s.History[s.Task.Start].Role != "user" {
 				return errors.New("invalid task boundary")
@@ -174,6 +187,7 @@ func (w *Workspace) start(id string, once bool) error {
 			s.Unknown++
 		}
 	}
+	w.previewUndo = ""
 	w.Session = s
 	w.seen = map[string]string{}
 	w.clearSelection()

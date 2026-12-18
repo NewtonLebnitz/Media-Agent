@@ -1,5 +1,7 @@
 # Pi core parity in 0.3.0-rc.1
 
+Historical notes. For the current terminal see the [v1.10.0 comparison](pi-stage-one.md).
+
 A task can now use the last paid response to run a check. The terminal tells you what happened to the copy even if there is no further model request. Review the diff before applying anything.
 
 ## Try a small task

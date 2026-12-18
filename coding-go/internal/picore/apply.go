@@ -13,6 +13,7 @@ import (
 )
 
 type backup struct {
+	Reversing            bool `json:",omitempty"`
 	Project, Session, ID string
 	Before, After        files
 	Created              []string
@@ -74,6 +75,8 @@ func (w *Workspace) apply() (string, error) {
 	if e = w.install(b); e != nil {
 		return "", fmt.Errorf("%w; inspect backup %s before proceeding", e, path)
 	}
+	w.LastApply, w.BackupDigest = b.ID, fingerprint(b)
+	w.previewUndo = ""
 	w.Base = w.selected
 	w.NeedsNewTest = false
 	w.clearSelection()
@@ -184,6 +187,9 @@ func (w *Workspace) recovery() (string, error) {
 	}
 	defer r.Close()
 	out := "Pending application " + b.ID + " (no automatic retry)\n"
+	if b.Reversing {
+		out += "Rollback in progress. Written means still applied. Original means restored.\n"
+	}
 	for _, n := range b.After.sorted() {
 		value, ok, e := original(r, n)
 		flag := "outside expected versions"

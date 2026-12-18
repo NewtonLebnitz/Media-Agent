@@ -41,3 +41,7 @@ Read [README.md](README.md) and the relevant [skills](.agents/skills). Use Codex
 - One heavy operation runs at a time across the workspace. Check `load` and `queue list`. Verify each batch item. Match the actual request before cancelling. Never stop processes by name or historical PID. A timed-out foreground request leaves no background queue entry.
 - On interruption, check `resume`, tasks, actual files and `recover inspect`. Use [diagnostics](docs/diagnostics.md) for probe, read or publication issues. Preserve evidence on disk or database failure. Only the original conversation may resume its interrupted registration.
 - Use `state backup` and `state verify` for managed snapshots. Preview recovery, cleanup or confirmation of a missing last revision. Explain the effect and obtain specific permission before applying the current token. Never treat an older backup as the newest record or manually edit managed state.
+
+## Coding terminal
+
+For the first Go implementation, use [Pi v1.10.0](https://github.com/earendil-works/pi/tree/23b38e60d3506a7fefc2b31db65e680f4d7a8350) as the sole behavioral reference for the single-user terminal loop. Read [the decision record](coding-go/docs/pi-stage-one.md). Compare model inputs and observed outcomes before changing behavior. Keep the reviewed-copy workflow, protected tests, explicit task permissions and isolated Go checks. Use offline fixtures first. Keep live credentials, provider transcripts and local sessions out of source control.

@@ -138,7 +138,7 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 	waiting := ""
 	var queued []string
 	var stop context.CancelFunc
-	var steering chan string
+	var steering, follow chan string
 	quitting := false
 	stream := ""
 	write := func(s string) {
@@ -169,13 +169,13 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 	confirm := func(s string) {
 		waiting = s
 		if once != "" {
-			show(fmt.Sprintf("DeepSeek · read-only · up to %d requests, 16 KiB / %d output tokens each. The text copy may be shared. /scope to inspect. 1 read/search, Esc cancels", limit, w.outputCap()))
+			show(fmt.Sprintf("DeepSeek · read-only · up to %d requests, up to %d output tokens each including reasoning. The text copy may be shared. /scope to inspect. 1 read/search, Esc cancels", limit, w.outputCap()))
 			return
 		}
-		show(fmt.Sprintf("DeepSeek · up to %d requests, 16 KiB / %d output tokens each. The entire text copy, history and tool results are eligible. /scope to inspect.\n1 read/search   2 + edit copy   3 + run Go tests/build   Esc cancels", limit, w.outputCap()))
+		show(fmt.Sprintf("DeepSeek · up to %d requests, up to %d output tokens each including reasoning. The entire text copy, history and tool results are eligible. /scope to inspect.\n1 read/search   2 + edit copy   3 + run Go tests/build   Esc cancels", limit, w.outputCap()))
 	}
 	if once == "" {
-		show("media-code · 0.3.0-rc.2   /help   /diff   /session   /quit")
+		show("media-code · 0.4.0-rc.1   /help   /diff   /session   /quit")
 		show(w.info())
 		if provider == nil {
 			show("Offline · local commands only. Use --live for DeepSeek.")
@@ -252,9 +252,9 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 				} else if userMessage(s) != nil {
 					show("Input refused.")
 				} else if event.queue {
-					if len(queued) < 8 {
-						queued = append(queued, s)
-						show("Queued for after this task.")
+					if len(follow) < cap(follow) {
+						follow <- s
+						show("Queued after the answer under this task’s permissions and budget.")
 					} else {
 						show("Queue full.")
 					}
@@ -290,6 +290,8 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 				var live context.Context
 				live, stop = context.WithCancel(ctx)
 				steering = make(chan string, 4)
+				follow = make(chan string, 8)
+				w.follow = follow
 				t := turn{w, permission, provider, func(text string) { output <- update{chunk: text} }, steering}
 				go func(q string) { err := t.run(live, q); output <- update{done: true, err: err} }(waiting)
 				waiting = ""
@@ -297,6 +299,7 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 				var localCtx context.Context
 				localCtx, stop = context.WithCancel(ctx)
 				steering = nil
+				follow = nil
 				go func(line string) {
 					response, e := w.local(localCtx, line, true)
 					if response != "" {
@@ -335,6 +338,10 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 						part, stream, _ = strings.Cut(stream, "\n")
 						show(part)
 					}
+					if len(stream) > 2048 {
+						show(stream)
+						stream = ""
+					}
 					if tty {
 						write("\r\x1b[2K" + stream)
 						if current != "" {
@@ -363,13 +370,19 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 			if u.err != nil {
 				show("! " + u.err.Error())
 				queued = nil
-				if len(steering) > 0 {
+				if len(steering)+len(follow) > 0 {
 					show("Some guidance was not processed. Review /history before continuing.")
 				}
 			} else {
 				var extra []string
 				for len(steering) > 0 {
 					extra = append(extra, <-steering)
+				}
+				for len(follow) > 0 {
+					extra = append(extra, <-follow)
+				}
+				if len(extra) > 0 {
+					show("Late messages require new consent.")
 				}
 				queued = append(extra, queued...)
 			}

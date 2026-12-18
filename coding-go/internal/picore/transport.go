@@ -223,7 +223,7 @@ func httpProvider(key string, transport http.RoundTripper) Provider {
 			return answer{}, fmt.Errorf("invalid provider input: %w", errNotSent)
 		}
 		// Both connection attempts share a single request deadline.
-		ctx, cancel := context.WithTimeout(parent, 48*time.Second)
+		ctx, cancel := context.WithTimeout(parent, 10*time.Minute)
 		defer cancel()
 		for attempt := 1; ; attempt++ {
 			if ctx.Err() != nil {

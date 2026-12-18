@@ -1,4 +1,4 @@
-# Coding Agent 0.3.0-rc.2
+# Coding Agent 0.4.0-rc.1
 
 Use the [coding terminal](PI.md) on Windows or Linux. Start in a small trusted folder, review the text the model can see and ask for a change. The agent edits a separate copy. Only your explicit approval in the terminal can apply it.
 
@@ -23,7 +23,7 @@ On Windows, use `..\media-code.exe` for both paths. The demo stays offline. See 
 | Follow one model turn | [Loop](internal/picore/loop.go), [provider](internal/picore/provider.go) and [tools](internal/picore/tools.go) |
 | Understand the copy and review | [Workspace](internal/picore/workspace.go), [session](internal/picore/session.go) and [application](internal/picore/apply.go) |
 | Check one package or the full project | [Command grammar](internal/picore/commands.go), [evidence](internal/picore/check.go), [Linux](internal/picore/sandbox_linux.go) and [Windows](internal/picore/sandbox_windows.go) |
-| Understand the design and tradeoffs | [Core decisions and differences from Pi](docs/pi-core.md) · [Prior notes](docs/alpha10.md) |
+| Understand the design and tradeoffs | [Scope and comparison with Pi v1.10.0](docs/pi-stage-one.md) · [Prior notes](docs/alpha10.md) |
 | Change or test the CLI | Tests sit beside the Go code. [End-to-end checks](checks/) run in [CI](../.github/workflows/coding-go.yml). |
 | Find an earlier command | [Linux workflows](docs/linux-workflows.md) and the full build below |
 

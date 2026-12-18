@@ -2,9 +2,9 @@ package picore
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
-	"time"
 )
 
 func safeNotice(s string) string {
@@ -33,10 +33,10 @@ var errUnverified = errors.New("unverified: no matching full test pass. Check /c
 var errCheckFailed = errors.New("checks failed. Inspect /checks before continuing")
 
 func (w *Workspace) limit() int {
-	if w.requestLimit > 0 && w.requestLimit < taskCap {
+	if w.requestLimit > 0 {
 		return w.requestLimit
 	}
-	return taskCap
+	return defaultRequests
 }
 
 // The request ceiling controls admissions. A response already paid for can
@@ -53,7 +53,7 @@ func (t turn) run(parent context.Context, prompt string) (result error) {
 	if e := parent.Err(); e != nil {
 		return e
 	}
-	ctx, cancel := context.WithTimeout(parent, 5*time.Minute)
+	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	w.clearSelection()
 	if w.challenge {
@@ -86,33 +86,21 @@ func (t turn) run(parent context.Context, prompt string) (result error) {
 		if e := ctx.Err(); e != nil {
 			return e
 		}
+		did, err := t.compact(ctx, left)
+		if err != nil {
+			return err
+		}
+		if did {
+			continue
+		}
 		b, e := packet(w, t.permissions, left)
 		if e != nil {
 			return e
 		}
 		w.recovering = false
-		w.Requests++
-		w.Task.Requests++
-		w.Pending = true
-		if e = w.save(); e != nil {
-			return e
-		}
-		a, issue := t.provider(context.WithValue(ctx, exchangeSink{}, w.Task), b, t.emit)
-		w.Pending = false
-		if a.Input > 0 && a.Output > 0 {
-			w.Input += a.Input
-			w.Output += a.Output
-		} else if !errors.Is(issue, errNotSent) {
-			w.Unknown++
-			if issue == nil {
-				issue = broken
-			}
-		}
-		if e := ctx.Err(); e != nil {
-			return e
-		}
-		if a.Output > w.outputCap() {
-			return broken
+		a, issue := t.exchange(ctx, b, t.emit)
+		if errors.Is(issue, truncatedReply) && w.Unknown == 0 {
+			w.recordCut(a.Message)
 		}
 		if errors.Is(issue, truncatedReply) && !shortened && left > 1 && w.Unknown == 0 && a.Output <= answerMax {
 			// No partial arguments are put on disk or replayed. A host diagnostic
@@ -129,6 +117,7 @@ func (t turn) run(parent context.Context, prompt string) (result error) {
 			return issue
 		}
 		w.History = append(w.History, a.Message)
+		w.Usage = &UsageMark{len(w.History), a.Input + a.Output}
 		if e = w.save(); e != nil {
 			return e
 		}
@@ -153,6 +142,15 @@ func (t turn) run(parent context.Context, prompt string) (result error) {
 					return errCheckFailed
 				}
 				return errUnverified
+			}
+			if left > 1 {
+				again, e := t.take(w.follow, "Follow-up started.")
+				if e != nil {
+					return e
+				}
+				if again {
+					continue
+				}
 			}
 			return nil
 		}
@@ -212,25 +210,82 @@ func (w *Workspace) outcome(e error, initialChecks int) string {
 	}
 }
 
-func (t turn) guide() (bool, error) {
-	guided := false
-	for i := 0; i < 4; i++ {
-		select {
-		case msg, ok := <-t.steer:
-			if !ok {
-				return guided, nil
-			}
-			if e := userMessage(msg); e != nil {
-				return guided, e
-			}
-			t.w.History = append(t.w.History, Message{Role: "user", Content: msg})
-			guided = true
-			t.emit("\n[Additional instruction recorded.]\n")
-		default:
-			return guided, nil
+// Every paid operation, including compaction, gets the same durable pre-send
+// marker, receipt checks and cancellation handling. Never retry an unknown POST.
+func (t turn) exchange(ctx context.Context, b []byte, emit func(string)) (answer, error) {
+	w := t.w
+	var meta struct {
+		Max int `json:"max_tokens"`
+	}
+	if json.Unmarshal(b, &meta) != nil || meta.Max < 1 || meta.Max > w.outputCap() || w.Task.Requests >= w.limit() {
+		return answer{}, errBudget
+	}
+	if err := ctx.Err(); err != nil {
+		return answer{}, err
+	}
+	w.Requests++
+	w.Task.Requests++
+	w.Pending = true
+	if e := w.save(); e != nil {
+		return answer{}, e
+	}
+	a, issue := t.provider(context.WithValue(ctx, exchangeSink{}, w.Task), b, emit)
+	w.Pending = false
+	if a.Input > 0 && a.Output > 0 {
+		w.Input += a.Input
+		w.Output += a.Output
+	} else if !errors.Is(issue, errNotSent) {
+		w.Unknown++
+		if issue == nil {
+			issue = broken
 		}
 	}
-	return guided, nil
+	if e := ctx.Err(); e != nil {
+		return answer{}, e
+	}
+	if a.Output > meta.Max {
+		return answer{}, broken
+	}
+
+	return a, issue
+}
+
+// Preserve pairing without persisting or executing even syntactically valid
+// arguments from an unfinished batch. Missing IDs cannot be safely linked.
+func (w *Workspace) recordCut(m Message) {
+	if len(m.Calls) == 0 || len(m.Calls) > callMax {
+		return
+	}
+	stub := Message{Role: "assistant", Reasoning: m.Reasoning}
+	ids := map[string]bool{}
+	for _, c := range m.Calls {
+		if ids[c.ID] || len(c.ID) == 0 || len(c.ID) > 160 || !textOK(c.ID) || len(c.Function.Name) == 0 || len(c.Function.Name) > 60 || !textOK(c.Function.Name) {
+			return
+		}
+		ids[c.ID] = true
+		stub.Calls = append(stub.Calls, Call{c.ID, "function", Function{c.Function.Name, "{}"}})
+	}
+	w.History = append(w.History, stub)
+	for _, c := range stub.Calls {
+		w.History = append(w.History, Message{Role: "tool", ID: c.ID, Content: "Reply truncated. This call did not run."})
+	}
+}
+func (t turn) guide() (bool, error) { return t.take(t.steer, "Additional instruction recorded.") }
+func (t turn) take(q <-chan string, notice string) (bool, error) {
+	select {
+	case msg, ok := <-q:
+		if !ok {
+			return false, nil
+		}
+		if e := userMessage(msg); e != nil {
+			return false, e
+		}
+		t.w.History = append(t.w.History, Message{Role: "user", Content: msg})
+		t.emit("\n[" + notice + "]\n")
+		return true, nil
+	default:
+		return false, nil
+	}
 }
 
 // Reads remain independent. Once a mutation fails, do not test an unintended
