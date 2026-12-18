@@ -18,6 +18,7 @@ func TestProviderOffline(t *testing.T) {
 	for _, kind := range []string{"ok", "reflected", "redirect", "truncated", "rejected"} {
 		t.Run(kind, func(t *testing.T) {
 			w, _, _ := fixture(t)
+			w.stream = true
 			hits := 0
 			var shown strings.Builder
 			transport := fakeWire(func(r *http.Request) (*http.Response, error) {

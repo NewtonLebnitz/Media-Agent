@@ -46,7 +46,10 @@ func Run(ctx context.Context, args []string) error {
 		args = args[1:]
 	}
 	flags := flag.NewFlagSet("media-code", flag.ContinueOnError)
-	var live, demo, cont bool
+	var live, demo, cont, stream bool
+	var limit int
+	flags.IntVar(&limit, "requests", taskCap, "lower per-task request limit (1-8)")
+	flags.BoolVar(&stream, "stream", false, "use experimental streaming in interactive live mode")
 	var home, once, id, keyFile, trial string
 	flags.StringVar(&keyFile, "key-file", "", "explicit Windows current-user DPAPI file for --live")
 	flags.StringVar(&trial, "trial", "", "public example: explain, repair or feature. Preview unless --live")
@@ -72,6 +75,9 @@ func Run(ctx context.Context, args []string) error {
 	if flags.NArg() != 0 || cont && id != "" || once != "" && (id != "" || cont) || demo && (cont || live || id != "" || once != "") {
 		return errors.New(help)
 	}
+	if limit < 1 || limit > taskCap || stream && (!live || trial != "") {
+		return errors.New("invalid request limit or streaming mode")
+	}
 	if keyFile != "" && !live {
 		return errors.New("--key-file needs --live")
 	}
@@ -92,7 +98,7 @@ func Run(ctx context.Context, args []string) error {
 		if e != nil {
 			return e
 		}
-		return runTrial(ctx, home, trial, fn, os.Stdout)
+		return boundedTrial(ctx, home, trial, fn, os.Stdout, limit)
 	}
 	if cont {
 		id = "latest"
@@ -120,6 +126,8 @@ func Run(ctx context.Context, args []string) error {
 		return e
 	}
 	defer w.close()
+	w.stream = stream
+	w.requestLimit = limit
 	if e = w.start(id, once != ""); e != nil {
 		return e
 	}

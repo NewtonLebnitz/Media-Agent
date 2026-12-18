@@ -41,7 +41,11 @@ func (t turn) run(parent context.Context, prompt string) error {
 	defer cancel()
 	w.clearSelection()
 	w.History = append(w.History, Message{Role: "user", Content: prompt})
-	for left := taskCap; left > 0; left-- {
+	limit := taskCap
+	if w.requestLimit > 0 && w.requestLimit < limit {
+		limit = w.requestLimit
+	}
+	for left := limit; left > 0; left-- {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
