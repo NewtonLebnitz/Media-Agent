@@ -39,6 +39,8 @@ type Session struct {
 	When                             int64
 }
 type Workspace struct {
+	stream       bool
+	requestLimit int
 	*Session
 	dir, folder string
 	lockFile    *os.File

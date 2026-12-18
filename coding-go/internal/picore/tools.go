@@ -39,7 +39,7 @@ func toolset(permissions Permit) []any {
 		makeTool("write", "Create a new text file in the copy. Never overwrite.", []string{"path", "content"})
 		makeTool("edit", "Replace one unique literal in an existing file you have read. Re-read after edits.", []string{"path", "oldText", "newText"})
 	}
-	commands := "ls, cat PATH, grep LITERAL, git diff. No operators."
+	commands := "ls, cat PATH, grep LITERAL [FILE ...], git diff. Quote multiword search text. No operators."
 	if permissions.Commands {
 		commands += " Also go test ./..., go test ., go build ./... in the Linux sandbox."
 	}
@@ -104,12 +104,12 @@ func shellRead(view files, base files, cmd string) (string, error) {
 	case strings.HasPrefix(cmd, "cat "):
 		return read(view, strings.TrimSpace(cmd[4:]), 1, 100)
 	case strings.HasPrefix(cmd, "grep "):
-		term := strings.Trim(strings.TrimSpace(cmd[5:]), "'\"")
-		if term == "" {
-			return "", errors.New("grep requires a literal")
+		term, names, e := grepTargets(view, strings.TrimSpace(cmd[5:]))
+		if e != nil {
+			return "", e
 		}
 		var result strings.Builder
-		for _, n := range view.sorted() {
+		for _, n := range names {
 			for i, l := range strings.Split(view[n], "\n") {
 				if strings.Contains(l, term) {
 					fmt.Fprintf(&result, "%s:%d %s\n", n, i+1, short(l, 200))
@@ -120,7 +120,7 @@ func shellRead(view files, base files, cmd string) (string, error) {
 			}
 		}
 		if result.Len() == 0 {
-			return "No matches in this copy.", nil
+			return fmt.Sprintf("No matches in %d searched files.", len(names)), nil
 		}
 		return result.String(), nil
 	}
@@ -195,4 +195,54 @@ func (w *Workspace) execute(ctx context.Context, c Call, p Permit) (string, erro
 		return w.check(ctx, w.View, a.Command)
 	}
 	return "", errScope
+}
+
+// Paths select entries in the same snapshot. No shell, flags or glob expansion.
+func grepTargets(view files, arg string) (string, []string, error) {
+	bad := errors.New("use grep LITERAL [FILE ...]; quote multiword text and use exact file names")
+	if arg == "" || strings.HasPrefix(arg, "-") {
+		return "", nil, bad
+	}
+	term, rest, _ := strings.Cut(arg, " ")
+	if arg[0] == 34 || arg[0] == 39 {
+		i := strings.IndexByte(arg[1:], arg[0])
+		if i < 0 {
+			return "", nil, bad
+		}
+		term, rest = arg[1:1+i], arg[i+2:]
+		if rest != "" && !strings.HasPrefix(rest, " ") {
+			return "", nil, bad
+		}
+	} else if strings.Contains(arg, " ") {
+		fields := strings.Fields(rest)
+		// Preserve the original literal phrase form except for apparent file arguments.
+		paths := false
+		for _, name := range fields {
+			_, exists := view[name]
+			if exists || pathOK(name) || strings.ContainsAny(name, "/*") {
+				paths = true
+				break
+			}
+		}
+		if !paths {
+			term = arg
+			rest = ""
+		}
+	}
+	if term == "" {
+		return "", nil, bad
+	}
+	names := strings.Fields(rest)
+	if len(names) == 0 {
+		names = view.sorted()
+	} else {
+		seen := map[string]bool{}
+		for _, n := range names {
+			if _, ok := view[n]; !ok || seen[n] {
+				return "", nil, bad
+			}
+			seen[n] = true
+		}
+	}
+	return term, names, nil
 }

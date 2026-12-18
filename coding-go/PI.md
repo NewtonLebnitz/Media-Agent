@@ -1,4 +1,4 @@
-# Coding terminal · 0.2.0-alpha.7
+# Coding terminal · 0.2.0-alpha.8
 
 Start in a small, trusted project. Ask questions, inspect files and change a separate working copy. Review the exact files you want to keep. Only a command you type in the interactive terminal can write those changes back.
 
@@ -41,7 +41,7 @@ Check the numbered paths before applying. In this example only README.md goes to
 
 ## Ask a model
 
-Run `media-code --live` from the target directory and enter a fresh DeepSeek key at the hidden prompt. No key belongs in a chat, command argument or file. Check `/scope` and `/history` before granting access. Try “Find where the duration loses milliseconds. Explain what happens before making any edits.”
+Run `media-code --live` from the target directory and enter a fresh DeepSeek key at the hidden prompt. Never paste a key in a chat, command argument or plain text file. Check `/scope` and `/history` before granting access. Try “Find where the duration loses milliseconds. Explain what happens before making any edits.”
 
 Each new task asks once. Type **1** for reading and searching, **2** to also edit the copy or **3** to also allow isolated Go checks on Linux. Permission ends with that task. Press Esc to decline. A model cannot approve its own actions, apply changes, install packages, delete files or push code.
 
@@ -49,6 +49,35 @@ Each new task asks once. Type **1** for reading and searching, **2** to also edi
 - Each task gets at most eight requests, five minutes, 16 KiB per request body and 512 output tokens per response. Old exchanges may drop out of the request. These limits do not guarantee a price. A new task gets a fresh allowance.
 - Interrupted streams never execute partial calls. Unknown usage blocks further live requests in that session. Check `/session` and your provider account before starting another one.
 - `-p "/files"` runs one offline command. `--live -p "Explain this project"` is a single read-only question. It still requires a terminal and consent. Neither replaces the latest interactive session.
+
+## Save a key on Windows
+
+Optional. Use the [PowerShell helper](media-code.ps1) once with an absolute path in an existing private directory outside the checkout. It asks for hidden input, encrypts the key using Windows DPAPI for the current user and refuses to overwrite a file. Other processes running as that user may also decrypt it. Protect the account and keep the file private.
+
+```powershell
+.\media-code.ps1 -KeyFile $privateKeyPath
+.\media-code.exe --live --key-file $privateKeyPath
+```
+
+The variable holds a path only. The interactive terminal still asks for task permission. Omitting the path keeps the one-session prompt. For rotation, save a new file, switch the path and revoke the old key at the provider.
+
+## Run one small coding trial
+
+Preview the entire [embedded source](internal/picore/trial.go) and question without a network call. Pick `explain`, `repair` or `feature`. These tasks start from independent copies of the same caption project.
+
+```powershell
+.\media-code.exe --trial explain
+```
+
+The following Windows command **starts a billable task immediately**. The explicit flags authorize this one fixed public exercise. Choose a private output location for `$runDirectory`. Each task reserves a new directory and refuses to reuse it.
+
+```powershell
+.\media-code.exe --trial explain --live --requests 4 --key-file $privateKeyPath --home $runDirectory
+```
+
+The live trial uses the normal model loop, prompt and tools. It never loads your checkout or old conversations. It cannot run a process or apply changes. A private session record keeps the proposed files and tool history. The receipt records request sizes, elapsed times, token counts and changed paths. Completion only means a final answer arrived. Inspect the result and verify code in isolation before using it.
+
+Complete JSON replies are the default. Use `--stream` for experimental streaming in an interactive live session. Only complete tool calls run. If a reply reaches the output limit and includes valid usage, the host can ask once for a shorter decision within the remaining allowance. Unknown charges stop that session. Lower the request cap with `--requests 1` through `--requests 8`.
 
 ## Everyday controls
 

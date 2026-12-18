@@ -165,16 +165,20 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 		}
 		write("\r\x1b[2K" + label + display(current))
 	}
+	limit := w.requestLimit
+	if limit == 0 {
+		limit = taskCap
+	}
 	confirm := func(s string) {
 		waiting = s
 		if once != "" {
-			show("DeepSeek · read-only · up to 8 requests, 16 KiB / 512 output tokens each. The text copy may be shared. /scope to inspect. 1 read/search, Esc cancels")
+			show(fmt.Sprintf("DeepSeek · read-only · up to %d requests, 16 KiB / 512 output tokens each. The text copy may be shared. /scope to inspect. 1 read/search, Esc cancels", limit))
 			return
 		}
-		show("DeepSeek · up to 8 requests, 16 KiB / 512 output tokens each. The entire text copy, history and tool results are eligible. /scope to inspect.\n1 read/search   2 + edit copy   3 + run Go tests/build   Esc cancels")
+		show(fmt.Sprintf("DeepSeek · up to %d requests, 16 KiB / 512 output tokens each. The entire text copy, history and tool results are eligible. /scope to inspect.\n1 read/search   2 + edit copy   3 + run Go tests/build   Esc cancels", limit))
 	}
 	if once == "" {
-		show("media-code · alpha.7   /help   /diff   /session   /quit")
+		show("media-code · alpha.8   /help   /diff   /session   /quit")
 		show(w.info())
 		if provider == nil {
 			show("Offline · local commands only. Use --live for DeepSeek.")

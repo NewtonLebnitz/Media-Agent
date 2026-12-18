@@ -1,4 +1,4 @@
-# Coding Agent 0.2.0-alpha.7
+# Coding Agent 0.2.0-alpha.8
 
 **Start here** · [Use the coding terminal](PI.md) on Windows or Linux. Ask a question, inspect text, edit several files in a working copy and apply only the files you have reviewed. Start offline with `media-code --demo`. Live chat requires an explicit DeepSeek opt-in. Isolated Go checks require Linux.
 

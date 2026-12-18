@@ -13,7 +13,7 @@ import (
 	"strings"
 )
 
-const help = "media-code [chat] [-c | -r ID] [--live] [-p prompt] [--home PRIVATE_DIRECTORY] [--demo]\nWithout --live the console is offline. /help lists local tools."
+const help = "media-code [chat] [-c | -r ID] [--live] [--key-file DPAPI_PATH] [--trial TASK] [-p prompt] [--home PRIVATE_DIRECTORY] [--demo]\nWithout --live the console is offline. /help lists local tools."
 const commands = `/files  /read FILE  /bash grep TEXT  /bash git diff  /scope
 /write FILE :: CONTENT     /edit FILE :: OLD :: NEW   (read first)
 /diff   /select 1 3   /test   /apply or 应用   /recovery
@@ -26,7 +26,7 @@ func IsCommand(args []string) bool {
 		return term.IsTerminal(int(os.Stdin.Fd()))
 	}
 	switch args[0] {
-	case "chat", "--live", "--demo", "-c", "--continue", "-r", "--resume", "-p", "--print", "--home":
+	case "chat", "--trial", "--key-file", "--live", "--demo", "-c", "--continue", "-r", "--resume", "-p", "--print", "--home":
 		return true
 	}
 	return false
@@ -46,8 +46,14 @@ func Run(ctx context.Context, args []string) error {
 		args = args[1:]
 	}
 	flags := flag.NewFlagSet("media-code", flag.ContinueOnError)
-	var live, demo, cont bool
-	var home, once, id string
+	var live, demo, cont, stream bool
+	var limit int
+	flags.IntVar(&limit, "requests", taskCap, "lower per-task request limit (1-8)")
+	flags.BoolVar(&stream, "stream", false, "use experimental streaming in interactive live mode")
+	var home, once, id, keyFile, trial string
+	flags.StringVar(&keyFile, "key-file", "", "explicit Windows current-user DPAPI file for --live")
+	flags.StringVar(&trial, "trial", "", "public example: explain, repair or feature. Preview unless --live")
+
 	flags.BoolVar(&live, "live", false, "use a privately entered DeepSeek key after task confirmation")
 	flags.BoolVar(&demo, "demo", false, "run an offline scripted example in a separate fixture")
 	for _, k := range []string{"c", "continue"} {
@@ -68,6 +74,31 @@ func Run(ctx context.Context, args []string) error {
 	}
 	if flags.NArg() != 0 || cont && id != "" || once != "" && (id != "" || cont) || demo && (cont || live || id != "" || once != "") {
 		return errors.New(help)
+	}
+	if limit < 1 || limit > taskCap || stream && (!live || trial != "") {
+		return errors.New("invalid request limit or streaming mode")
+	}
+	if keyFile != "" && !live {
+		return errors.New("--key-file needs --live")
+	}
+	if trial != "" {
+		if cont || once != "" || id != "" || demo {
+			return errors.New("trials cannot load another workspace or session")
+		}
+		if !live {
+			return runTrial(ctx, "", trial, nil, os.Stdout)
+		}
+		if keyFile == "" || home == "" {
+			return errors.New("live trials require an explicit --key-file and --home")
+		}
+		if _, _, e := trialQuestion(trial); e != nil {
+			return e
+		}
+		fn, e := providerFromFile(keyFile)
+		if e != nil {
+			return e
+		}
+		return boundedTrial(ctx, home, trial, fn, os.Stdout, limit)
 	}
 	if cont {
 		id = "latest"
@@ -95,6 +126,8 @@ func Run(ctx context.Context, args []string) error {
 		return e
 	}
 	defer w.close()
+	w.stream = stream
+	w.requestLimit = limit
 	if e = w.start(id, once != ""); e != nil {
 		return e
 	}
@@ -108,15 +141,22 @@ func Run(ctx context.Context, args []string) error {
 	var modelFn Provider
 	if live {
 		fmt.Fprintln(os.Stderr, display(w.info()))
-		fmt.Fprint(os.Stderr, "DeepSeek key (hidden, process only, no request yet): ")
-		key, e := term.ReadPassword(int(os.Stdin.Fd()))
-		fmt.Fprintln(os.Stderr)
-		if e != nil || len(key) < 12 || len(key) > 256 {
+		if keyFile != "" {
+			modelFn, e = providerFromFile(keyFile)
+			if e != nil {
+				return e
+			}
+		} else {
+			fmt.Fprint(os.Stderr, "DeepSeek key (hidden, process only, no request yet): ")
+			key, e := term.ReadPassword(int(os.Stdin.Fd()))
+			fmt.Fprintln(os.Stderr)
+			if e != nil || len(key) < 12 || len(key) > 256 {
+				clear(key)
+				return errors.New("invalid key input")
+			}
+			modelFn = liveProvider(strings.TrimSpace(string(key)))
 			clear(key)
-			return errors.New("invalid key input")
 		}
-		modelFn = liveProvider(strings.TrimSpace(string(key)))
-		clear(key)
 	}
 	if id != "" && once == "" {
 		for i := len(w.History) - 1; i >= 0; i-- {
