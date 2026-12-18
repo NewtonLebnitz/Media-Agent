@@ -28,6 +28,9 @@ func (w *Workspace) apply() (string, error) {
 	if w.Test != "" && w.Tested != fingerprint(w.selected) {
 		return "", errors.New("run /test on this selection and pass before applying")
 	}
+	if e := protect(w.Base, w.selected); e != nil {
+		return "", e
+	}
 	if e := w.selected.validate(); e != nil {
 		return "", e
 	}

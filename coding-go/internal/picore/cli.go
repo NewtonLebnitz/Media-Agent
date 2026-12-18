@@ -26,7 +26,7 @@ func IsCommand(args []string) bool {
 		return term.IsTerminal(int(os.Stdin.Fd()))
 	}
 	switch args[0] {
-	case "chat", "--trial", "--key-file", "--live", "--demo", "-c", "--continue", "-r", "--resume", "-p", "--print", "--home":
+	case "chat", "--rehearse", "--trial", "--key-file", "--live", "--demo", "-c", "--continue", "-r", "--resume", "-p", "--print", "--home":
 		return true
 	}
 	return false
@@ -46,7 +46,8 @@ func Run(ctx context.Context, args []string) error {
 		args = args[1:]
 	}
 	flags := flag.NewFlagSet("media-code", flag.ContinueOnError)
-	var live, demo, cont, stream bool
+	var live, demo, cont, stream, rehearse bool
+	flags.BoolVar(&rehearse, "rehearse", false, "exercise the offline test runner on a fixed public repair")
 	var limit int
 	flags.IntVar(&limit, "requests", taskCap, "lower per-task request limit (1-8)")
 	flags.BoolVar(&stream, "stream", false, "use experimental streaming in interactive live mode")
@@ -81,9 +82,20 @@ func Run(ctx context.Context, args []string) error {
 	if keyFile != "" && !live {
 		return errors.New("--key-file needs --live")
 	}
+	if rehearse && (live || trial == "" || home == "") {
+		return errors.New("rehearsal needs a test trial and --home without --live")
+	}
 	if trial != "" {
 		if cont || once != "" || id != "" || demo {
 			return errors.New("trials cannot load another workspace or session")
+		}
+		if rehearse {
+			fn, e := rehearsal(trial)
+			if e != nil {
+				return e
+			}
+			fmt.Println("Offline scripted rehearsal. Usage counters are synthetic.")
+			return boundedTrial(ctx, home, trial, fn, os.Stdout, limit)
 		}
 		if !live {
 			return runTrial(ctx, "", trial, nil, os.Stdout)
@@ -262,11 +274,15 @@ func (w *Workspace) local(ctx context.Context, line string, interactive bool) (s
 		if len(parts) == 3 {
 			old = parts[1]
 		}
+		if protected(w.Base, parts[0]) {
+			return "", errors.New("original tests and module metadata are read-only")
+		}
 		v, e := change(w.View, w.seen, name[1:], parts[0], old, parts[len(parts)-1])
 		if e != nil {
 			return "", e
 		}
 		w.View = v
+		w.Tested = ""
 		w.clearSelection()
 		delete(w.seen, parts[0])
 		if e = w.save(); e != nil {
@@ -290,6 +306,7 @@ func (w *Workspace) local(ctx context.Context, line string, interactive bool) (s
 		if !interactive {
 			return "", errors.New("run tests in an interactive session")
 		}
+		defer w.endCommands()
 		result, e := w.check(ctx, view, arg)
 		if se := w.save(); se != nil {
 			return "", se

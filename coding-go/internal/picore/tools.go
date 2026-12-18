@@ -133,25 +133,6 @@ type Check struct {
 	Pass   bool
 }
 
-func (w *Workspace) check(ctx context.Context, f files, cmd string) (string, error) {
-	if !isRun(cmd) {
-		return "", errScope
-	}
-	if strings.HasPrefix(cmd, "go test") {
-		w.Tested = ""
-	}
-	report, e := sandbox(ctx, w.folder, f, cmd)
-	if e != nil {
-		return "", e
-	}
-	if strings.HasPrefix(cmd, "go test") {
-		w.Test = cmd
-	}
-	if report.Pass && ctx.Err() == nil && strings.HasPrefix(cmd, "go test") {
-		w.Tested = fingerprint(f)
-	}
-	return report.Output, ctx.Err()
-}
 func (w *Workspace) execute(ctx context.Context, c Call, p Permit) (string, error) {
 	if ctx.Err() != nil {
 		return "", ctx.Err()
@@ -171,6 +152,12 @@ func (w *Workspace) execute(ctx context.Context, c Call, p Permit) (string, erro
 		if !p.Edit {
 			return "", errors.New("read-only request")
 		}
+		if protected(w.Base, a.Path) {
+			return "", errors.New("original tests and module metadata are read-only")
+		}
+		if w.challenge && (a.Path != "frames.go" && a.Path != "shift.go" && a.Path != "window.go" || c.Function.Name != "edit") {
+			return "", errors.New("only edit existing implementation files in this exercise")
+		}
 		if c.Function.Name == "write" {
 			a.New = a.Content
 		}
@@ -181,7 +168,11 @@ func (w *Workspace) execute(ctx context.Context, c Call, p Permit) (string, erro
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
+		if w.challenge && !pureExercise(v, a.Path) {
+			return "", errors.New("exercise edits must be small pure Go functions without imports or new declarations")
+		}
 		w.View = v
+		w.Tested = ""
 		w.clearSelection()
 		delete(w.seen, a.Path)
 		return "Changed copy: " + a.Path + " · " + fingerprint(v)[:12] + ". Original untouched.", nil
@@ -191,6 +182,9 @@ func (w *Workspace) execute(ctx context.Context, c Call, p Permit) (string, erro
 		}
 		if !p.Commands {
 			return "", errors.New("build and test permission required")
+		}
+		if w.challenge && a.Command != fullTest {
+			return "", errScope
 		}
 		return w.check(ctx, w.View, a.Command)
 	}

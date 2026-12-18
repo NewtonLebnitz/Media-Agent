@@ -1,0 +1,184 @@
+package picore
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+type capped struct {
+	data     bytes.Buffer
+	overflow bool
+}
+
+func (b *capped) Write(p []byte) (int, error) {
+	n := len(p)
+	if b.data.Len()+n > 256<<10 {
+		b.overflow = true
+		return 0, errors.New("command output limit")
+	}
+	return b.data.Write(p)
+}
+func testReport(data []byte, command string, success bool) Check {
+	status := "FAILED"
+	if success {
+		status = "BUILD OK"
+	}
+	if command == "go build ./..." {
+		return Check{status + "\n" + short(string(data), 3200), success}
+	}
+	var logs strings.Builder
+	tests, packages := 0, 0
+	bad := !success
+	skipped := false
+	started := map[string]bool{}
+	ran := map[string]bool{}
+	for _, line := range bytes.Split(bytes.TrimSpace(data), []byte("\n")) {
+		var ev struct{ Action, Test, Output, Package string }
+		if json.Unmarshal(line, &ev) != nil {
+			bad = true
+			logs.Write(line)
+			logs.WriteString("\n")
+			continue
+		}
+		switch ev.Action {
+		case "start":
+			started[ev.Package] = true
+		case "run":
+			if ev.Test != "" {
+				ran[ev.Package+"\x00"+ev.Test] = true
+			}
+		case "skip":
+			if ev.Test != "" {
+				skipped = true
+			}
+		case "pass":
+			if !started[ev.Package] {
+				bad = true
+			}
+			if ev.Test != "" && !ran[ev.Package+"\x00"+ev.Test] {
+				bad = true
+			}
+			if ev.Test != "" {
+				tests++
+			} else if ev.Package != "" {
+				packages++
+			}
+		case "fail", "build-fail":
+			bad = true
+		case "output":
+			logs.WriteString(ev.Output)
+		}
+	}
+	pass := !bad && !skipped && tests > 0 && packages > 0
+	if pass {
+		status = "TESTS PASSED"
+	} else if skipped {
+		status = "INCOMPLETE: SKIPPED TESTS"
+	} else if !success || bad {
+		status = "FAILED OR INCOMPLETE"
+	} else {
+		status = "NO PASSING TESTS"
+	}
+	return Check{fmt.Sprintf("%s (%d passed)\n%s", status, tests, short(logs.String(), 3200)), pass}
+}
+
+type commandRunner interface {
+	run(context.Context, files, string) (Check, error)
+	close()
+}
+type CheckRecord struct {
+	Command, Snapshot, Status, Summary string
+	DurationMS                         int64
+}
+
+const fullTest = "go test ./..."
+
+func protected(base files, n string) bool {
+	_, exists := base[n]
+	return exists && strings.HasSuffix(strings.ToLower(n), "_test.go") || strings.EqualFold(filepath.Base(n), "go.mod") || strings.EqualFold(filepath.Base(n), "go.sum")
+}
+func protect(base, view files) error {
+	for n, b := range base {
+		if protected(base, n) {
+			if v, ok := view[n]; !ok || v != b {
+				return errors.New("original tests or module metadata changed")
+			}
+		}
+	}
+	for n := range view {
+		if _, ok := base[n]; !ok && protected(base, n) {
+			return errScope
+		}
+	}
+	return nil
+}
+func (w *Workspace) endCommands() {
+	if w.runner != nil {
+		w.runner.close()
+		w.runner = nil
+	}
+}
+func (w *Workspace) ensureRunner(ctx context.Context) error {
+	if w.runner == nil {
+		r, e := newRunner(ctx, w.folder)
+		if e != nil {
+			return e
+		}
+		w.runner = r
+	}
+	return nil
+}
+func (w *Workspace) check(ctx context.Context, f files, cmd string) (text string, err error) {
+	if !isRun(cmd) {
+		return "", errScope
+	}
+	started := time.Now()
+	rec := CheckRecord{Command: cmd, Snapshot: fingerprint(f), Status: "unverified"}
+	defer func() {
+		rec.DurationMS = time.Since(started).Milliseconds()
+		if err != nil {
+			rec.Summary = safeNotice(err.Error())
+		} else {
+			rec.Summary = short(safeNotice(text), 900)
+		}
+		w.Checks = append(w.Checks, rec)
+	}()
+	if strings.HasPrefix(cmd, "go test") {
+		w.Tested = ""
+		w.Test = fullTest
+	}
+	if e := protect(w.Base, f); e != nil {
+		return "", e
+	}
+	if e := ctx.Err(); e != nil {
+		return "", e
+	}
+	if e := w.ensureRunner(ctx); e != nil {
+		return "", e
+	}
+	result, e := w.runner.run(ctx, f, cmd)
+	if e != nil {
+		w.endCommands()
+		return "", e
+	}
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	if fingerprint(f) != rec.Snapshot {
+		return "", errors.New("copy changed while checking")
+	}
+	rec.Status = "failed"
+	if result.Pass {
+		rec.Status = "passed"
+		if cmd == fullTest {
+			w.Tested = rec.Snapshot
+		}
+	}
+	return fmt.Sprintf("Snapshot %s · %s\n%s", rec.Snapshot[:12], cmd, result.Output), nil
+}

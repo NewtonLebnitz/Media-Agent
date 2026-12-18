@@ -31,6 +31,7 @@ type turn struct {
 
 func (t turn) run(parent context.Context, prompt string) error {
 	w := t.w
+	defer w.endCommands()
 	if e := userMessage(prompt); e != nil {
 		return e
 	}
@@ -40,6 +41,9 @@ func (t turn) run(parent context.Context, prompt string) error {
 	ctx, cancel := context.WithTimeout(parent, 5*time.Minute)
 	defer cancel()
 	w.clearSelection()
+	if t.permissions.Commands && t.permissions.Edit {
+		w.Test = fullTest
+	}
 	w.History = append(w.History, Message{Role: "user", Content: prompt})
 	limit := taskCap
 	if w.requestLimit > 0 && w.requestLimit < limit {

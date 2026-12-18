@@ -68,6 +68,8 @@ func TestPreview(t *testing.T) {
 
 func trialQuestion(name string) (string, Permit, error) {
 	switch name {
+	case "verify-frames", "verify-window":
+		return "Fix this failing Go subtitle project. Run go test ./... first. Fix only the currently reported defect, then run the full suite again. Continue until it passes or you hit a blocker. Keep the tests unchanged. Give a brief account of the actual failures, fixes and results.", Permit{Edit: true, Commands: true}, nil
 	case "explain":
 		return "Explain how this project calculates a caption preview. For Preview(Cue{350, 2390}, -500, 1800), what does it return and why? Cite the relevant functions and files. Do not change anything.", Permit{}, nil
 	case "repair":
@@ -86,6 +88,8 @@ type trialReport struct {
 	Task, Model, Snapshot, Session string
 	Requests                       []trialRequest
 	Changes                        []string
+	Verified                       bool
+	Checks                         []CheckRecord
 	Unknown                        int
 	ElapsedMS                      int64
 	Completed                      bool
@@ -103,6 +107,9 @@ func boundedTrial(ctx context.Context, home, name string, provider Provider, out
 		return e
 	}
 	base := captionProject()
+	if p.Commands {
+		base = exercise(name)
+	}
 	if e = base.validate(); e != nil {
 		return e
 	}
@@ -111,7 +118,8 @@ func boundedTrial(ctx context.Context, home, name string, provider Provider, out
 			Question string
 			Files    files
 			Edit     bool
-		}{q, base, p.Edit})
+			Commands bool
+		}{q, base, p.Edit, p.Commands})
 	}
 	if home == "" {
 		return errors.New("set a private --home for trial evidence")
@@ -135,13 +143,34 @@ func boundedTrial(ctx context.Context, home, name string, provider Provider, out
 		report.Requests = append(report.Requests, trialRequest{len(body), a.Input, a.Output, time.Since(before).Milliseconds()})
 		return a, err
 	}
-	// Trials have no application, shell, process execution or state reload capability.
-	t := turn{w, p, metered, func(string) {}, nil}
+	// Exercises permit the isolated full test command only.
+	if p.Commands {
+		w.challenge = true
+		defer w.endCommands()
+		if e = w.ensureRunner(ctx); e != nil {
+			return e
+		}
+	}
+	t := turn{w, p, metered, func(s string) {
+		if p.Commands && strings.HasPrefix(s, "\n→ ") {
+			fmt.Fprint(out, display(s))
+		}
+	}, nil}
 	e = t.run(ctx, q)
 	report.ElapsedMS = time.Since(start).Milliseconds()
 	report.Unknown = w.Unknown
 	report.Changes = changes(w.Base, w.View)
 	report.Completed = e == nil
+	if p.Commands {
+		report.Checks = w.Checks
+		report.Verified = proofOfRepair(w)
+		for _, c := range w.Checks {
+			fmt.Fprintf(out, "check %s %s %dms\n", c.Snapshot[:12], c.Status, c.DurationMS)
+		}
+		if e == nil && !report.Verified {
+			e = errors.New("repair unverified: expected a failure on the original and a pass on the changed snapshot")
+		}
+	}
 	if saveErr := persist(filepath.Join(dir, "receipt.json"), report); saveErr != nil {
 		return saveErr
 	}
