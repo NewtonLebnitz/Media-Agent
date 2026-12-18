@@ -82,6 +82,10 @@ func Run(ctx context.Context, args []string) error {
 	if demo {
 		return Demo(ctx, home, os.Stdout)
 	}
+	interactive := term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stderr.Fd()))
+	if live && !interactive {
+		return errors.New("live mode requires an interactive terminal for private input and confirmation")
+	}
 	wd, e := os.Getwd()
 	if e != nil {
 		return e
@@ -94,7 +98,6 @@ func Run(ctx context.Context, args []string) error {
 	if e = w.start(id, once != ""); e != nil {
 		return e
 	}
-	interactive := term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stderr.Fd()))
 	if !live && once != "" {
 		text, err := w.local(ctx, once, false)
 		if err == nil {
@@ -104,9 +107,6 @@ func Run(ctx context.Context, args []string) error {
 	}
 	var modelFn Provider
 	if live {
-		if !interactive {
-			return errors.New("live mode requires an interactive terminal for private input and confirmation")
-		}
 		fmt.Fprintln(os.Stderr, display(w.info()))
 		fmt.Fprint(os.Stderr, "DeepSeek key (hidden, process only, no request yet): ")
 		key, e := term.ReadPassword(int(os.Stdin.Fd()))

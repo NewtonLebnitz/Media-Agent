@@ -1,0 +1,81 @@
+# Coding terminal · 0.2.0-alpha.7
+
+Start in a small, trusted project. Ask questions, inspect files and change a separate working copy. Review the exact files you want to keep. Only a command you type in the interactive terminal can write those changes back.
+
+## Try it offline
+
+Build from `coding-go` with Go 1.25 or later. Put the executable outside the project you plan to edit. The standalone terminal needs neither SQLite nor a C compiler. The Windows example uses PowerShell.
+
+```powershell
+go build -o ..\media-code.exe ./cmd/media-code
+..\media-code.exe --demo
+```
+
+On Linux use `go build -o ../media-code ./cmd/media-code` and `../media-code --demo`. The demo creates temporary sample files, runs a scripted tool sequence, reloads the changes and verifies that the original stayed intact. It never calls a model.
+
+For a hands-on example, make an empty folder next to the executable and start the terminal inside it.
+
+```powershell
+Set-Location ..
+New-Item -ItemType Directory -Path practice
+Set-Location practice
+..\media-code.exe
+```
+
+Type one line at a time.
+
+```text
+/write README.md :: Duration is 1 second.
+/read README.md
+/edit README.md :: 1 second :: 1.750 seconds
+/write notes.txt :: Keep milliseconds.
+/bash grep milliseconds
+/diff
+/select 1
+/apply
+/diff
+/quit
+```
+
+Check the numbered paths before applying. In this example only README.md goes to disk. The note stays in your session. Run `..\media-code.exe -c` to pick up where you left off. In the full Linux executable, `chat` starts the same terminal.
+
+## Ask a model
+
+Run `media-code --live` from the target directory and enter a fresh DeepSeek key at the hidden prompt. No key belongs in a chat, command argument or file. Check `/scope` and `/history` before granting access. Try “Find where the duration loses milliseconds. Explain what happens before making any edits.”
+
+Each new task asks once. Type **1** for reading and searching, **2** to also edit the copy or **3** to also allow isolated Go checks on Linux. Permission ends with that task. Press Esc to decline. A model cannot approve its own actions, apply changes, install packages, delete files or push code.
+
+- A live task can send the prompt, file names, requested text, previous messages and tool output to `api.deepseek.com`. The model is `deepseek-flash`. Inspect what you share. Prior history can include text from earlier versions of files.
+- Each task gets at most eight requests, five minutes, 16 KiB per request body and 512 output tokens per response. Old exchanges may drop out of the request. These limits do not guarantee a price. A new task gets a fresh allowance.
+- Interrupted streams never execute partial calls. Unknown usage blocks further live requests in that session. Check `/session` and your provider account before starting another one.
+- `-p "/files"` runs one offline command. `--live -p "Explain this project"` is a single read-only question. It still requires a terminal and consent. Neither replaces the latest interactive session.
+
+## Everyday controls
+
+| What you want | What to use |
+| --- | --- |
+| See the sharing scope, history or usage | `/scope`, `/history`, `/session` |
+| Start fresh or resume | `/new`, `/resume` to list IDs, `/resume ID`, `-c` or `-r ID` |
+| Guide a running task | Enter sends a follow-up at the next opportunity. Alt+Enter queues a separate task if your terminal sends that key combination. Esc stops work and clears the queue. Already completed edits stay in the copy. |
+| Inspect text | `/files`, `/read NAME`, `/bash grep LITERAL` |
+| Edit manually | `/write NAME :: TEXT` creates a file. Read an existing file before `/edit NAME :: OLD :: NEW`. OLD must match exactly once. |
+| Review | `/diff` selects all changes. `/select 1 3` replaces that selection with the specified files. Review again after more edits. |
+| Verify and apply | `/test` checks the selection if present. `/apply` or the Chinese word for “apply” writes just the reviewed files. |
+| Inspect an interrupted write | `/recovery` reports each file's status. Keep the journal and backup until you have reconciled the files. |
+| Leave | `/quit` |
+
+## What to trust
+
+**Source and state.** The current directory is the project. The copy includes recognized UTF-8 text, including untracked and uncommitted work. Git ignore rules do not set the sharing scope. Hidden paths, links, common build directories and some suspected secrets are excluded. Detection is incomplete. Use a trusted, sanitized folder. Limits are 512 files, 256 KiB per file, 4 MiB of text and 4,096 directory entries. See [the filter](internal/picore/workspace.go).
+
+Session snapshots, conversation logs and backups are **plain text**. Use a private directory outside the project. The default is `.runtime/sessions` beside the executable. Override it with `--home` or `MEDIA_CODE_HOME`. Use one state directory per installation. Concurrent sessions for the same project and state directory are locked out. Print runs also save records. Resume checks the current source, preserves independent changes and refuses conflicts.
+
+**Commands.** The four tools share the same copy. The `bash` tool understands a small set of commands. Listing, literal search, file reads and Git-style diffs are built in. Only `go test .`, `go test ./...` and `go build ./...` can launch programs. These require a Linux Go SDK and working Bubblewrap, or an explicitly configured local Docker image ID in `MEDIA_CODE_TEST_IMAGE` (`sha256:` plus 64 lowercase hex digits, with Bash and its libraries). No image is pulled. Tests run without network or cgo, with read-only source and a fresh cache. Projects that need downloaded dependencies or excluded files may fail. Windows refuses these commands. Use trusted projects only.
+
+**Application.** The host checks selected Go and JSON syntax. If a test ran, the selected combination must have a matching pass. A build alone is not a test. Without test evidence the review says so. Application checks the snapshot for conflicts, saves and verifies a backup, writes the selected files and reads them back. Multiple files do not form one atomic transaction. Avoid concurrent external writes. Partial application requires manual recovery. No Git commit is created.
+
+## Reference and verification
+
+This Go implementation follows Pi's [agent loop](https://github.com/earendil-works/pi/blob/7eb1b9f8f5d25d458a2e1bedb8bebd1e0dc6d81f/packages/agent/src/agent-loop.ts), [four tools](https://github.com/earendil-works/pi/blob/7eb1b9f8f5d25d458a2e1bedb8bebd1e0dc6d81f/packages/coding-agent/src/core/tools/index.ts) and [CLI](https://github.com/earendil-works/pi/blob/7eb1b9f8f5d25d458a2e1bedb8bebd1e0dc6d81f/packages/coding-agent/docs/cli.md). The separate copy, limited commands, per-task permission and reviewed application are local choices. Pi's extension system, full terminal UI and other providers are outside this release.
+
+[Tests](internal/picore) cover model protocol handling with simulated responses, session recovery, tool permissions and application. [CI](../.github/workflows/coding-go.yml) also drives a Linux terminal, cross-builds Windows and runs real Go tests in an isolated sample. Offline checks do not measure a live model's ability to choose the right fix.

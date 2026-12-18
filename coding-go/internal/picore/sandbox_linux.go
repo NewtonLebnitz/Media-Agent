@@ -18,17 +18,17 @@ import (
 var noSandbox = errors.New("no usable Linux sandbox or Go SDK; no host fallback")
 
 type capped struct {
-	bytes.Buffer
+	data     bytes.Buffer
 	overflow bool
 }
 
 func (b *capped) Write(p []byte) (int, error) {
 	n := len(p)
-	if b.Len()+n > 256<<10 {
+	if b.data.Len()+n > 256<<10 {
 		b.overflow = true
 		return 0, errors.New("command output limit")
 	}
-	return b.Buffer.Write(p)
+	return b.data.Write(p)
 }
 func testReport(data []byte, command string, success bool) Check {
 	status := "FAILED"
@@ -182,8 +182,8 @@ func sandbox(ctx context.Context, dir string, view files, cmd string) (Check, er
 	if b.overflow {
 		return Check{}, errors.New("command output exceeded limit; result unverified")
 	}
-	if p.ProcessState == nil || p.ProcessState.ExitCode() == 125 || strings.HasPrefix(b.String(), "bwrap:") {
+	if p.ProcessState == nil || p.ProcessState.ExitCode() == 125 || strings.HasPrefix(b.data.String(), "bwrap:") {
 		return Check{}, noSandbox
 	}
-	return testReport(b.Bytes(), cmd, e == nil), nil
+	return testReport(b.data.Bytes(), cmd, e == nil), nil
 }

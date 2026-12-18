@@ -70,7 +70,7 @@ jobs:
           # Build an ephemeral root from the runner's own bash and its shared libraries.
           mapfile -t libs < <(ldd /bin/bash | awk '{for(i=1;i<=NF;i++) if ($i ~ /^\//) print $i}')
           image=$(tar -chf - /bin/bash "${libs[@]}" | docker import -)
-          MEDIA_CODE_TEST_IMAGE="$image" go test -count=1 -timeout=150s -v -run '^TestReviewedGoFixture$' ./internal/picore
+          MEDIA_CODE_TEST_IMAGE="$image" go test -count=1 -timeout=240s -v -run '^TestReviewedGoFixture$' ./internal/picore
       - name: Check the Pi loop, workspace and recovery offline
         run: go test -count=1 -race -parallel=1 -timeout=150s -v ./internal/picore
       - name: Verify one immutable source selection first

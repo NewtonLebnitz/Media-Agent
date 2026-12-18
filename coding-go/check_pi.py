@@ -17,7 +17,9 @@ def smoke(work, home):
     assert "说明.md" in result.stdout.decode() and b"ignored" not in result.stdout
     result = subprocess.run([*args, "-p", "/apply"], cwd=work, capture_output=True, timeout=15)
     assert result.returncode != 0
-    print("Offline demo, Unicode discovery and non-interactive apply guard passed")
+    result = subprocess.run([*args, "--live", "-p", "hello"], cwd=work, stdin=subprocess.DEVNULL, capture_output=True, timeout=15)
+    assert result.returncode != 0 and b"interactive terminal" in result.stderr
+    print("Offline demo, Unicode discovery and non-interactive apply/live guards passed")
     if sys.platform != "linux":
         return
 

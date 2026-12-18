@@ -167,6 +167,10 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 	}
 	confirm := func(s string) {
 		waiting = s
+		if once != "" {
+			show("DeepSeek · read-only · up to 8 requests, 16 KiB / 512 output tokens each. The text copy may be shared. /scope to inspect. 1 read/search, Esc cancels")
+			return
+		}
 		show("DeepSeek · up to 8 requests, 16 KiB / 512 output tokens each. The entire text copy, history and tool results are eligible. /scope to inspect.\n1 read/search   2 + edit copy   3 + run Go tests/build   Esc cancels")
 	}
 	if once == "" {
@@ -268,6 +272,11 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 				}
 			} else if waiting != "" {
 				permission, yes := consent(s)
+				if once != "" && (!yes || permission.Edit) {
+					show("Single prompt is read-only. Enter 1 or press Esc.")
+					prompt()
+					continue
+				}
 				if !yes {
 					show("Not authorized. Enter 1, 2, 3 or press Esc.")
 					prompt()

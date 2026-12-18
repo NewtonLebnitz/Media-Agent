@@ -2,6 +2,9 @@ package picore
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -46,14 +49,84 @@ func TestReviewedGoFixture(t *testing.T) {
 		}
 		t.Logf("fixture %d, pass %t", i, r.Pass)
 	}
-	// Probe actual isolation separately. Availability varies across runners.
-	r, e := sandbox(context.Background(), t.TempDir(), view, "go test ./...")
-	if e == noSandbox && os.Getenv("MEDIA_CODE_TEST_IMAGE") == "" {
-		t.Log("sandbox unavailable: fail closed, no production command ran")
+	// In CI, drive the real command tool through a failing and a passing test
+	// on the working copy. Only the model decisions are scripted.
+	if os.Getenv("MEDIA_CODE_TEST_IMAGE") == "" {
+		r, e := sandbox(context.Background(), t.TempDir(), view, "go test ./...")
+		if e == noSandbox {
+			t.Log("sandbox unavailable: fail closed, no production command ran")
+			return
+		}
+		if e != nil || !r.Pass {
+			t.Fatalf("%v %s", e, r.Output)
+		}
 		return
 	}
-	if e != nil || !r.Pass {
-		t.Fatalf("%v %s", e, r.Output)
+	w, e := openWorkspace(root, t.TempDir())
+	if e != nil {
+		t.Fatal(e)
 	}
-	t.Log("real sandbox test passed")
+	defer w.close()
+	bad := "ms/1000*1000"
+	brokenSource := strings.Replace(view["time.go"], "return ms", "return "+bad, 1)
+	if e = os.WriteFile(filepath.Join(root, "time.go"), []byte(brokenSource), 0600); e != nil {
+		t.Fatal(e)
+	}
+	if e = w.start("", false); e != nil {
+		t.Fatal(e)
+	}
+	ops := []Function{
+		{"bash", `{"command":"go test ./..."}`},
+		{"read", `{"path":"time.go"}`},
+		{"edit", `{"path":"time.go","oldText":"ms/1000*1000","newText":"ms"}`},
+		{"write", `{"path":"README.md","content":"Preserve milliseconds."}`},
+		{"bash", `{"command":"go test ./..."}`},
+	}
+	i := 0
+	modelStep := func(_ context.Context, body []byte, _ func(string)) (answer, error) {
+		var req struct{ Messages []Message }
+		if json.Unmarshal(body, &req) != nil || len(req.Messages) == 0 {
+			t.Fatal("bad packet")
+		}
+		last := req.Messages[len(req.Messages)-1].Content
+		if i == 1 && !strings.Contains(last, "lost milliseconds") || i == 5 && !strings.Contains(last, "TESTS PASSED") {
+			t.Fatal(last)
+		}
+		a := answer{Message: Message{Role: "assistant"}, Input: 1, Output: 1}
+		if i < len(ops) {
+			a.Message.Calls = []Call{{fmt.Sprint(i), "function", ops[i]}}
+		} else {
+			a.Message.Content = "Checked"
+		}
+		i++
+		return a, nil
+	}
+	run := turn{w, Permit{Edit: true, Commands: true}, modelStep, func(string) {}, nil}
+	if e = run.run(context.Background(), "Fix timing and document it."); e != nil {
+		t.Fatal(e)
+	}
+	if i != 6 || w.Tested != fingerprint(w.View) || w.View["time.go"] != view["time.go"] {
+		t.Fatal("incomplete repair")
+	}
+	if _, e = w.diff(nil); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = w.apply(); e != nil {
+		t.Fatal(e)
+	}
+	t.Log("real sandbox test passed: failing test, read, edit, write, passing test and apply")
+}
+
+// A pipe reader need not implement io.WriterTo. Do not let io.Copy bypass Write.
+func TestCommandOutputBound(t *testing.T) {
+	var dst capped
+	const limit = 256 << 10
+	src := struct{ io.Reader }{strings.NewReader(strings.Repeat("x", limit+1))}
+	if _, err := io.Copy(&dst, src); err == nil || !dst.overflow || dst.data.Len() > limit {
+		t.Fatal("uncapped command output")
+	}
+	var exact capped
+	if _, err := io.Copy(&exact, strings.NewReader(strings.Repeat("x", limit))); err != nil || exact.overflow || exact.data.Len() != limit {
+		t.Fatal("valid output rejected")
+	}
 }

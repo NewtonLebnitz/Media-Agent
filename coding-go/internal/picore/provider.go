@@ -79,6 +79,9 @@ func packet(w *Workspace, p Permit, left int) ([]byte, error) {
 }
 func liveProvider(key string) Provider {
 	transport := &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}, DisableKeepAlives: true, MaxResponseHeaderBytes: 16384}
+	return httpProvider(key, transport)
+}
+func httpProvider(key string, transport http.RoundTripper) Provider {
 	client := &http.Client{Transport: transport, Timeout: 48 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("redirect refused") }}
 	return func(ctx context.Context, b []byte, emit func(string)) (answer, error) {
 		var none answer
@@ -99,10 +102,33 @@ func liveProvider(key string) Provider {
 		if res.StatusCode != 200 || !strings.HasPrefix(strings.ToLower(res.Header.Get("Content-Type")), "text/event-stream") {
 			return none, fmt.Errorf("provider rejected stream (%d)", res.StatusCode)
 		}
-		a, e := parseStream(res.Body, emit)
+		// Hold a possible reflected credential prefix across event boundaries.
+		var tail string
+		reflected := false
+		a, e := parseStream(res.Body, func(chunk string) {
+			if reflected {
+				return
+			}
+			tail += chunk
+			if strings.Contains(tail, key) {
+				reflected = true
+				return
+			}
+			n := min(len(tail), len(key)-1)
+			for n > 0 && !strings.HasSuffix(tail, key[:n]) {
+				n--
+			}
+			if n < len(tail) {
+				emit(tail[:len(tail)-n])
+			}
+			tail = tail[len(tail)-n:]
+		})
 		encoded, _ := json.Marshal(a.Message)
-		if bytes.Contains(encoded, []byte(key)) || !textOK(a.Message.Content) {
+		if reflected || bytes.Contains(encoded, []byte(key)) || !textOK(a.Message.Content) || !textOK(string(encoded)) {
 			return answer{Input: a.Input, Output: a.Output}, errors.New("unsafe response")
+		}
+		if tail != "" && e == nil {
+			emit(tail)
 		}
 		return a, e
 	}
