@@ -5,6 +5,12 @@ import (
 	"syscall"
 )
 
+const (
+	connReset   = syscall.ECONNRESET
+	connRefused = syscall.ECONNREFUSED
+	connTimeout = syscall.ETIMEDOUT
+)
+
 func singleFile(f *os.File) bool {
 	i, e := f.Stat()
 	return e == nil && i.Sys().(*syscall.Stat_t).Nlink == 1

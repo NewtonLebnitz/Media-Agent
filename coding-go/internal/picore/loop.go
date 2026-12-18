@@ -3,7 +3,6 @@ package picore
 import (
 	"context"
 	"errors"
-
 	"strings"
 	"time"
 )
@@ -98,12 +97,12 @@ func (t turn) run(parent context.Context, prompt string) (result error) {
 		if e = w.save(); e != nil {
 			return e
 		}
-		a, issue := t.provider(ctx, b, t.emit)
+		a, issue := t.provider(context.WithValue(ctx, exchangeSink{}, w.Task), b, t.emit)
 		w.Pending = false
 		if a.Input > 0 && a.Output > 0 {
 			w.Input += a.Input
 			w.Output += a.Output
-		} else {
+		} else if !errors.Is(issue, errNotSent) {
 			w.Unknown++
 			if issue == nil {
 				issue = broken
@@ -190,6 +189,8 @@ func (w *Workspace) outcome(e error, initialChecks int) string {
 		return "cancelled"
 	case errors.Is(e, context.DeadlineExceeded):
 		return "timed out"
+	case errors.Is(e, errNotSent):
+		return "not sent"
 	case errors.Is(e, errBudget):
 		return "budget exhausted"
 	case errors.Is(e, contextFull):

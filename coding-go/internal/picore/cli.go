@@ -18,7 +18,7 @@ const commands = `/files  /read FILE  /bash grep TEXT  /bash git diff  /scope
 /write FILE :: CONTENT     /edit FILE :: OLD :: NEW   (read first)
 /diff   /select 1 3   /test   /checks   /apply or 应用   /recovery
 /bash ls DIR   /bash git status   /bash go test ./pkg -run TestName   /bash gofmt -w PATH [&& go test ./...]
-/history   /session   /new   /resume [ID]   /continue (live, new consent)   /quit
+/history   /session   /network   /new   /resume [ID]   /continue (live, new consent)   /quit
 Esc cancels running work. Enter steers. Alt+Enter queues the next prompt.
 Offline by default. Start with --live to ask DeepSeek. Local changes stay in the copy until reviewed.`
 
@@ -206,6 +206,9 @@ func (w *Workspace) info() string {
 	if w.Task != nil {
 		task = fmt.Sprintf("\nLast task: %s · %d requests · %d shortened contexts", w.Task.Status, w.Task.Requests, w.Task.Compactions)
 	}
+	if w.Task != nil && len(w.Task.Network) > 0 {
+		task += "\nLast HTTP: " + w.Task.Network[len(w.Task.Network)-1].String() + " · /network"
+	}
 	if w.NeedsNewTest || w.requireNew {
 		task += "\nNew passing regression test required for checked work."
 	}
@@ -236,6 +239,8 @@ func (w *Workspace) local(ctx context.Context, line string, interactive bool) (s
 			}
 		}
 		return result.String(), nil
+	case "/network":
+		return w.networkReport(), nil
 	case "/checks":
 		if len(w.Checks) == 0 {
 			return "No checks recorded.", nil

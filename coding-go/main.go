@@ -17,7 +17,7 @@ import (
 	"media-agent/coding/internal/picore"
 )
 
-const usage = `media-code 0.3.0-rc.1 | Linux / WSL
+const usage = `media-code 0.3.0-rc.2 | Linux / WSL
   chat [--live] [-c | -r ID] [-p question]   interactive coding workspace
   --demo                             run the offline coding demonstration
   repo start|preview|run|step|answer|cancel|status|replay  investigate selected Git blobs

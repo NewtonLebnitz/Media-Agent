@@ -4,14 +4,12 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
-	"time"
 )
 
 const model = "deepseek-flash"
@@ -59,83 +57,62 @@ func packet(w *Workspace, p Permit, left int) ([]byte, error) {
 	pre := rules + fmt.Sprintf("\nWorking version %s. Excluded entries: %d. Requests left including this one: %d.\nFiles:\n%s", fingerprint(w.View)[:12], w.skip, left, short(strings.Join(w.View.sorted(), "\n"), 1600))
 	return packWindow(w, p, pre)
 }
-func liveProvider(key string) Provider {
-	transport := &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}, DisableKeepAlives: true, MaxResponseHeaderBytes: 16384}
-	return httpProvider(key, transport)
-}
-func httpProvider(key string, transport http.RoundTripper) Provider {
-	client := &http.Client{Transport: transport, Timeout: 48 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("redirect refused") }}
-	return func(ctx context.Context, b []byte, emit func(string)) (answer, error) {
-		var none answer
-		if len(key) < 12 || len(key) > 256 || len(b) > requestMax || bytes.Contains(b, []byte(key)) {
-			return none, errors.New("invalid provider input")
+
+func receive(key string, stream bool, res *http.Response, body io.Reader, emit func(string)) (answer, error) {
+	var none answer
+	if res.StatusCode != http.StatusOK {
+		return none, fmt.Errorf("provider response status %d. No automatic retry", res.StatusCode)
+	}
+	ct := strings.TrimSpace(strings.Split(strings.ToLower(res.Header.Get("Content-Type")), ";")[0])
+	if !stream {
+		if ct != "application/json" {
+			return none, errors.New("expected JSON reply")
 		}
-		req, e := http.NewRequestWithContext(ctx, "POST", endpoint, bytes.NewReader(b))
-		if e != nil {
-			return none, e
+		a, issue := parseCompletion(body)
+		if issue != nil {
+			return a, issue
 		}
-		req.Header.Set("Authorization", "Bearer "+key)
-		req.Header.Set("Content-Type", "application/json")
-		res, e := client.Do(req)
-		if e != nil {
-			return none, errors.New("provider unavailable. Charge unknown. No automatic retry")
-		}
-		defer res.Body.Close()
-		var mode struct{ Stream bool }
-		if json.Unmarshal(b, &mode) != nil || res.StatusCode != 200 {
-			return none, fmt.Errorf("provider response status %d", res.StatusCode)
-		}
-		ct := strings.TrimSpace(strings.Split(strings.ToLower(res.Header.Get("Content-Type")), ";")[0])
-		if !mode.Stream {
-			if ct != "application/json" {
-				return none, errors.New("expected JSON reply")
-			}
-			a, issue := parseCompletion(res.Body)
-			if issue != nil {
-				return a, issue
-			}
-			encoded, _ := json.Marshal(a.Message)
-			if bytes.Contains(encoded, []byte(key)) || !textOK(a.Message.Content) || !textOK(string(encoded)) {
-				return answer{Input: a.Input, Output: a.Output}, errors.New("unsafe response")
-			}
-			if a.Message.Content != "" {
-				emit(a.Message.Content)
-			}
-			return a, nil
-		}
-		if ct != "text/event-stream" {
-			return none, errors.New("expected event stream")
-		}
-		// Hold a possible reflected credential prefix across event boundaries.
-		var tail string
-		reflected := false
-		a, e := parseStream(res.Body, func(chunk string) {
-			if reflected {
-				return
-			}
-			tail += chunk
-			if strings.Contains(tail, key) {
-				reflected = true
-				return
-			}
-			n := min(len(tail), len(key)-1)
-			for n > 0 && !strings.HasSuffix(tail, key[:n]) {
-				n--
-			}
-			if n < len(tail) {
-				emit(tail[:len(tail)-n])
-			}
-			tail = tail[len(tail)-n:]
-		})
 		encoded, _ := json.Marshal(a.Message)
-		if reflected || bytes.Contains(encoded, []byte(key)) || !textOK(a.Message.Content) || !textOK(string(encoded)) {
+		if bytes.Contains(encoded, []byte(key)) || !textOK(a.Message.Content) || !textOK(string(encoded)) {
 			return answer{Input: a.Input, Output: a.Output}, errors.New("unsafe response")
 		}
-		if tail != "" && e == nil {
-			emit(tail)
+		if a.Message.Content != "" {
+			emit(a.Message.Content)
 		}
-		return a, e
+		return a, nil
 	}
+	if ct != "text/event-stream" {
+		return none, errors.New("expected event stream")
+	}
+	// Hold a possible reflected credential prefix across event boundaries.
+	var tail string
+	reflected := false
+	a, e := parseStream(body, func(chunk string) {
+		if reflected {
+			return
+		}
+		tail += chunk
+		if strings.Contains(tail, key) {
+			reflected = true
+			return
+		}
+		n := min(len(tail), len(key)-1)
+		for n > 0 && !strings.HasSuffix(tail, key[:n]) {
+			n--
+		}
+		if n < len(tail) {
+			emit(tail[:len(tail)-n])
+		}
+		tail = tail[len(tail)-n:]
+	})
+	encoded, _ := json.Marshal(a.Message)
+	if reflected || bytes.Contains(encoded, []byte(key)) || !textOK(a.Message.Content) || !textOK(string(encoded)) {
+		return answer{Input: a.Input, Output: a.Output}, errors.New("unsafe response")
+	}
+	if tail != "" && e == nil {
+		emit(tail)
+	}
+	return a, e
 }
 
 var truncatedReply = errors.New("output token limit reached. No partial calls executed")

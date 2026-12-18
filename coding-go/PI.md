@@ -1,4 +1,4 @@
-# Coding terminal · 0.3.0-rc.1
+# Coding terminal · 0.3.0-rc.2
 
 Start in a small, trusted project. Ask questions, inspect files and change a separate working copy. Review the exact files you want to keep. Only a command you type in the interactive terminal can write those changes back.
 
@@ -145,6 +145,8 @@ Rehearsal scripts only the tool choices. It actually compiles and runs the tests
 These exercises allow only the full test command and edits to existing small integer functions. Inspect the private receipt. `Completed` indicates a final response. `Verified` additionally requires a named test failure on the original and a full pass on a changed snapshot. To show an iterative repair, check for another failure on a distinct intermediate snapshot. A single successful edit does not demonstrate that behavior.
 
 ## Everyday controls
+
+Use `/network` for the last task’s connection history. The terminal can reconnect once on a proven temporary failure before sending the request. When delivery is uncertain the session stops. See [connection diagnostics](docs/transport.md).
 
 Use `/continue` in a live terminal to resume a task with new approval. In a Go module, `--live --require-new-tests` adds a requirement at permission 3. A full suite must run a test declared in a new file. Inspect `/checks` to see which test ran. This requirement stays with the copy until application.
 

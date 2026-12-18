@@ -175,7 +175,7 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 		show(fmt.Sprintf("DeepSeek · up to %d requests, 16 KiB / %d output tokens each. The entire text copy, history and tool results are eligible. /scope to inspect.\n1 read/search   2 + edit copy   3 + run Go tests/build   Esc cancels", limit, w.outputCap()))
 	}
 	if once == "" {
-		show("media-code · 0.3.0-rc.1   /help   /diff   /session   /quit")
+		show("media-code · 0.3.0-rc.2   /help   /diff   /session   /quit")
 		show(w.info())
 		if provider == nil {
 			show("Offline · local commands only. Use --live for DeepSeek.")

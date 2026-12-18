@@ -1,6 +1,8 @@
-# Coding Agent 0.3.0-rc.1
+# Coding Agent 0.3.0-rc.2
 
 Use the [coding terminal](PI.md) on Windows or Linux. Start in a small trusted folder, review the text the model can see and ask for a change. The agent edits a separate copy. Only your explicit approval in the terminal can apply it.
+
+See [connection diagnostics and retry limits](docs/transport.md) for details on the new `/network` command.
 
 ## First run
 

@@ -86,6 +86,7 @@ type trialRequest struct {
 	Milliseconds         int64
 }
 type trialReport struct {
+	Network                        []Exchange `json:",omitempty"`
 	Task, Model, Snapshot, Session string
 	Mode                           string
 	Iterated                       bool
@@ -168,6 +169,9 @@ func performTrial(ctx context.Context, home, name string, provider Provider, out
 	e = t.run(ctx, q)
 	report.ElapsedMS = time.Since(start).Milliseconds()
 	report.Unknown = w.Unknown
+	if w.Task != nil {
+		report.Network = w.Task.Network
+	}
 	report.Changes = changes(w.Base, w.View)
 	report.Completed = e == nil
 	if p.Commands {
