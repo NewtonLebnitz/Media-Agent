@@ -169,6 +169,9 @@ func (w *Workspace) execute(ctx context.Context, c Call, p Permit) (string, erro
 		if !p.Edit {
 			return "", errors.New("read-only request")
 		}
+		if c.Function.Name == "write" {
+			a.New = a.Content
+		}
 		v, e := change(w.View, w.seen, c.Function.Name, a.Path, a.Old, a.New)
 		if e != nil {
 			return "", e
