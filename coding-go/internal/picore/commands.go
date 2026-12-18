@@ -142,32 +142,43 @@ func (w *Workspace) formatGo(ctx context.Context, cmd string, p Permit) (string,
 	if !p.Edit || !p.Commands || w.challenge {
 		return "", errScope
 	}
-	n := strings.TrimPrefix(cmd, "gofmt -w ")
-	old, ok := w.View[n]
-	if !ok || !pathOK(n) || !strings.HasSuffix(n, ".go") || protected(w.Base, n) || w.Base[n] == old {
-		return "", errors.New("format one changed .go file in the copy")
+	raw := strings.TrimPrefix(cmd, "gofmt -w ")
+	names := strings.Fields(raw)
+	if _, ok := w.View[raw]; ok {
+		names = []string{raw}
 	}
-	formatted, e := format.Source([]byte(old))
-	if e != nil {
-		return "", e
-	}
-	if ctx.Err() != nil {
-		return "", ctx.Err()
-	}
-	if string(formatted) == old {
-		return "Already formatted.", nil
+	if len(names) == 0 || len(names) > 32 {
+		return "", errScope
 	}
 	next := w.View.clone()
-	next[n] = string(formatted)
+	for _, n := range names {
+		old, ok := w.View[n]
+		if !ok || !pathOK(n) || !strings.HasSuffix(n, ".go") || protected(w.Base, n) || w.Base[n] == old {
+			return "", errors.New("format only changed .go files in the copy")
+		}
+		formatted, e := format.Source([]byte(old))
+		if e != nil {
+			return "", e
+		}
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		next[n] = string(formatted)
+	}
 	if e := next.validate(); e != nil {
 		return "", e
+	}
+	if len(changes(w.View, next)) == 0 {
+		return "Already formatted.", nil
 	}
 	w.View = next
 	w.Test = fullTest
 	w.Tested = ""
-	delete(w.seen, n)
+	for _, n := range names {
+		delete(w.seen, n)
+	}
 	w.clearSelection()
-	return "Formatted copy: " + n, nil
+	return "Formatted copy: " + raw, nil
 }
 
 // Accept one dependency the model commonly needs. Validate the entire plan

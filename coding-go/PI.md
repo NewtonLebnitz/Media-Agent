@@ -1,8 +1,8 @@
-# Coding terminal · 0.4.0-rc.1
+# Coding terminal · 0.5.0-rc.1
 
-Start in a small, trusted project. Ask questions, inspect files and change a separate working copy. Review the exact files you want to keep. Only a command you type in the interactive terminal can write those changes back.
+Start in a small, trusted project. Use `/hotkeys` for input controls and `/trust` for Markdown resources. Ask questions, inspect files and change a separate working copy. Review the exact files you want to keep. Only a command you type in the interactive terminal can write those changes back.
 
-[Reference, decisions and tests](docs/pi-stage-one.md)
+[Commands, project resources and SDK](docs/pi-commands.md) · [Core loop decisions](docs/pi-stage-one.md)
 
 ## Try it offline
 
@@ -45,9 +45,9 @@ Check the numbered paths before applying. In this example only README.md goes to
 
 Run `media-code --live` from the target directory and enter a fresh DeepSeek key at the hidden prompt. Never paste a key in a chat, command argument or plain text file. Check `/scope` and `/history` before granting access. Try “Find where the duration loses milliseconds. Explain what happens before making any edits.”
 
-Each new task asks once. Type **1** for reading and searching, **2** to also edit the copy or **3** to also allow isolated Go checks on Linux or WSL. Permission ends with that task. Press Esc to decline. A model cannot approve its own actions, apply changes, install packages, delete files or push code.
+Each new interactive task asks once. Programmatic mode requires an explicit process allowance for one paid task. Type **1** for reading and searching, **2** to also edit the copy or **3** to also allow isolated Go checks on Linux or WSL. Permission ends with that task. Press Esc to decline. A model cannot approve its own actions, apply changes, install packages, delete files or push code.
 
-- A live task can send the prompt, file names, requested text, previous messages and tool output to `api.deepseek.com`. The model is `deepseek-flash`. Inspect what you share. Prior history can include text from earlier versions of files.
+- A live task can send the prompt, file names, requested text, previous messages and tool output to `api.deepseek.com`. The default is `deepseek-flash`. Use `/model` to inspect the selected model before approving. Inspect what you share. Prior history can include text from earlier versions of files.
 - Interactive tasks allow 32 model requests by default. Change the allowance with `--requests N`. Each request has a ten-minute deadline. Press Esc to stop earlier. A new task gets a new allowance.
 - The default reasoning level is high. Use `--thinking off`, `low`, `high` or `max`. Output is bounded by available context and a ceiling of 384,000 tokens including reasoning. Use `--max-output 4096` for a smaller cap. Large tasks can cost more. These controls do not guarantee a price.
 - Long sessions can use one metered, tool-free request to summarize older history. The host keeps the current instructions, recent results and the original transcript. Check `/session` to see whether this happened.
@@ -179,6 +179,6 @@ Session snapshots, provider reasoning fields needed for tool history, conversati
 
 ## Reference and verification
 
-This Go implementation follows Pi's [agent loop](https://github.com/earendil-works/pi/blob/5586a86d29fe24354db4ec52afe99b649f467697/packages/agent/src/agent-loop.ts), [four tools](https://github.com/earendil-works/pi/blob/5586a86d29fe24354db4ec52afe99b649f467697/packages/coding-agent/src/core/tools/index.ts) and [CLI](https://github.com/earendil-works/pi/blob/5586a86d29fe24354db4ec52afe99b649f467697/packages/coding-agent/docs/cli.md). The separate copy, limited commands, per-task permission and reviewed application are local choices. Pi's extension system, full terminal UI and other providers are outside this release.
+This Go implementation follows Pi's [agent loop](https://github.com/earendil-works/pi/blob/23b38e60d3506a7fefc2b31db65e680f4d7a8350/packages/agent/src/agent-loop.ts), [four tools](https://github.com/earendil-works/pi/blob/23b38e60d3506a7fefc2b31db65e680f4d7a8350/packages/coding-agent/src/core/tools/index.ts) and [CLI](https://github.com/earendil-works/pi/blob/23b38e60d3506a7fefc2b31db65e680f4d7a8350/packages/coding-agent/docs/cli.md). The separate copy, limited commands, per-task permission and reviewed application are local choices. Pi's extension system, full terminal UI and other providers are outside this release.
 
 [Tests](internal/picore) cover model protocol handling with simulated responses, session recovery, tool permissions and application. [CI](../.github/workflows/coding-go.yml) also drives a Linux terminal, cross-builds Windows and runs real Go tests in an isolated sample. Offline checks do not measure a live model's ability to choose the right fix.

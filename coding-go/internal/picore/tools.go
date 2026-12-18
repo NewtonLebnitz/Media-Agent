@@ -11,13 +11,16 @@ import (
 )
 
 type ToolArgs struct {
-	Path    string `json:"path"`
-	Offset  int    `json:"offset,omitempty"`
-	Limit   int    `json:"limit,omitempty"`
-	Content string `json:"content,omitempty"`
-	Old     string `json:"oldText,omitempty"`
-	New     string `json:"newText,omitempty"`
-	Command string `json:"command,omitempty"`
+	Pattern    string `json:"pattern,omitempty"`
+	IgnoreCase bool   `json:"ignoreCase,omitempty"`
+	Literal    bool   `json:"literal,omitempty"`
+	Path       string `json:"path"`
+	Offset     int    `json:"offset,omitempty"`
+	Limit      int    `json:"limit,omitempty"`
+	Content    string `json:"content,omitempty"`
+	Old        string `json:"oldText,omitempty"`
+	New        string `json:"newText,omitempty"`
+	Command    string `json:"command,omitempty"`
 }
 type Permit struct{ Edit, Commands bool }
 
@@ -41,14 +44,14 @@ func toolset(permissions Permit) []any {
 	}
 	commands := "ls [DIR], find . -name *.go, cat PATH, grep [-rn] LITERAL [FILE ...], git status, git diff [--name-only] (copy only). Quote phrases. No shell or pipes."
 	if permissions.Commands {
-		commands += " Also go test ./..., go test ./pkg [-run TestName], go build ./... or ./pkg. gofmt -w PATH formats a changed Go file. Only allowed chain: gofmt -w PATH && go test ./... ."
+		commands += " Also go test ./..., go test ./pkg [-run TestName], go build ./... or ./pkg. gofmt -w PATH [PATH...] formats changed Go files. Only allowed chain: gofmt -w PATH && go test ./... ."
 	}
 	makeTool("bash", commands, []string{"command"})
 	return list
 }
 func parseArgs(c Call) (ToolArgs, error) {
 	var a ToolArgs
-	allowed := map[string][]string{"read": {"path", "offset", "limit"}, "edit": {"path", "oldText", "newText"}, "write": {"path", "content"}, "bash": {"command"}}[c.Function.Name]
+	allowed := map[string][]string{"ls": {"path", "limit"}, "grep": {"pattern", "path", "ignoreCase", "literal", "limit"}, "find": {"pattern", "path", "limit"}, "read": {"path", "offset", "limit"}, "edit": {"path", "oldText", "newText"}, "write": {"path", "content"}, "bash": {"command"}}[c.Function.Name]
 	bad := errors.New("invalid tool arguments")
 	d := json.NewDecoder(strings.NewReader(c.Function.Arguments))
 	if t, e := d.Token(); e != nil || t != json.Delim('{') {
@@ -76,10 +79,10 @@ func parseArgs(c Call) (ToolArgs, error) {
 	if _, e := d.Token(); e != nil {
 		return a, bad
 	}
-	if _, e := d.Token(); e != io.EOF || json.Unmarshal([]byte(c.Function.Arguments), &a) != nil || len(allowed) == 0 || !used[allowed[0]] {
+	if _, e := d.Token(); e != io.EOF || json.Unmarshal([]byte(c.Function.Arguments), &a) != nil || len(allowed) == 0 || !used[allowed[0]] && c.Function.Name != "ls" {
 		return a, bad
 	}
-	if c.Function.Name != "read" && len(used) != len(allowed) {
+	if !strings.Contains(" read ls find grep ", " "+c.Function.Name+" ") && len(used) != len(allowed) {
 		return a, bad
 	}
 	return a, nil
@@ -155,8 +158,16 @@ func (w *Workspace) execute(ctx context.Context, c Call, p Permit) (string, erro
 	if e != nil {
 		return "", e
 	}
+	if !w.permittedTool(c.Function.Name) {
+		return "", errScope
+	}
 	switch c.Function.Name {
+	case "ls", "find", "grep":
+		return searchSnapshot(ctx, w.View, c.Function.Name, a)
 	case "read":
+		if body, ok := w.resources.Readable[a.Path]; ok {
+			return read(files{a.Path: body}, a.Path, a.Offset, a.Limit)
+		}
 		result, e := read(w.View, a.Path, a.Offset, a.Limit)
 		if e == nil {
 			w.seen[a.Path] = hash([]byte(w.View[a.Path]))

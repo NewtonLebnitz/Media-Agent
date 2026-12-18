@@ -14,7 +14,12 @@ import (
 )
 
 const help = "media-code [chat] [-c | -r ID] [--live] [--key-file DPAPI_PATH] [--trial TASK] [-p prompt] [--home PRIVATE_DIRECTORY] [--demo]\nWithout --live the console is offline. /help lists local tools."
-const commands = `/files  /read FILE  /bash grep TEXT  /bash git diff  /scope
+const commands = `/name TITLE   /search TEXT   /tree [ID]   /fork [USER_ID]   /clone   /copy (print)
+/export NAME.html or NAME.jsonl   /import NAME.jsonl   /compact [focus]
+/trust [on|off]   /resources   /reload   /skills   /templates   /expand PROMPT
+/model [ID]  /scoped-models [ID,ID]   /thinking [off|low|high|max]   /settings   /theme   /hotkeys   /changelog
+/ls [PATH]   /grep REGEX   /find GLOB
+/files  /read FILE  /bash grep TEXT  /bash git diff  /scope
 /write FILE :: CONTENT     /edit FILE :: OLD :: NEW   (read first)
 /diff   /select 1 3   /test   /checks   /apply or 应用   /rollback   /recovery
 /bash ls DIR   /bash git status   /bash go test ./pkg -run TestName   /bash gofmt -w PATH [&& go test ./...]
@@ -27,7 +32,7 @@ func IsCommand(args []string) bool {
 		return term.IsTerminal(int(os.Stdin.Fd()))
 	}
 	switch args[0] {
-	case "--thinking", "chat", "--requests", "--stream", "--max-output", "--require-new-tests", "--prepare-cache", "--rehearse", "--trial", "--key-file", "--live", "--demo", "-c", "--continue", "-r", "--resume", "-p", "--print", "--home":
+	case "--tools", "-t", "--no-tools", "-nt", "--mode", "--list-models", "--allow", "--model", "--session-dir", "--name", "--session", "--thinking", "chat", "--requests", "--stream", "--max-output", "--require-new-tests", "--prepare-cache", "--rehearse", "--trial", "--key-file", "--live", "--demo", "-c", "--continue", "-r", "--resume", "-p", "--print", "--home":
 		return true
 	}
 	return false
@@ -51,6 +56,21 @@ func Run(ctx context.Context, args []string) error {
 	flags.BoolVar(&prepare, "prepare-cache", false, "Windows only. Export the trusted WSL probe cache into an existing private --home directory")
 	flags.BoolVar(&rehearse, "rehearse", false, "exercise the offline test runner on a fixed public repair")
 	var limit, outputLimit int
+	var mode, allow, selectedModel, title string
+	var listModels, noTools bool
+	var filter string
+	for _, n := range []string{"t", "tools"} {
+		flags.StringVar(&filter, n, "", "read,bash,edit,write,ls,grep,find")
+	}
+	for _, n := range []string{"nt", "no-tools"} {
+		flags.BoolVar(&noTools, n, false, "disable model tools")
+	}
+	flags.BoolVar(&listModels, "list-models", false, "list configured models")
+	flags.StringVar(&selectedModel, "model", model, "deepseek-flash")
+	flags.StringVar(&mode, "mode", "text", "text, json or rpc")
+	flags.StringVar(&allow, "allow", "", "authorize one live JSON/RPC task: read, work or test")
+	flags.StringVar(&title, "name", "", "name the session")
+
 	var effort string
 	flags.StringVar(&effort, "thinking", "high", "DeepSeek reasoning effort: off, low, high or max")
 	var requireNew bool
@@ -73,6 +93,8 @@ func Run(ctx context.Context, args []string) error {
 	for _, k := range []string{"p", "print"} {
 		flags.StringVar(&once, k, "", "single prompt or offline slash command")
 	}
+	flags.StringVar(&home, "session-dir", "", "session home")
+	flags.StringVar(&id, "session", "", "session ID in this project")
 	flags.StringVar(&home, "home", "", "private directory outside the project")
 	if e := flags.Parse(args); e != nil {
 		if errors.Is(e, flag.ErrHelp) {
@@ -80,7 +102,35 @@ func Run(ctx context.Context, args []string) error {
 		}
 		return e
 	}
-	if flags.NArg() != 0 || cont && id != "" || once != "" && (id != "" || cont) || demo && (cont || live || id != "" || once != "") {
+	enabled, optionErr := selectTools(filter, noTools)
+	if optionErr != nil || enabled != nil && (trial != "" || demo || prepare) {
+		return errors.New("choose an explicit tool list or --no-tools for a regular session")
+	}
+	if listModels {
+		fmt.Println("deepseek/" + model + "\ndeepseek/" + proModel)
+		return nil
+	}
+	selectedModel = strings.TrimPrefix(selectedModel, "deepseek/")
+	if !supports(selectedModel) || trial != "" && selectedModel != model {
+		return errors.New("unconfigured model")
+	}
+	if mode != "text" && mode != "rpc" && mode != "json" {
+		return errors.New("unknown mode")
+	}
+	if mode == "json" && once == "" && flags.NArg() == 1 {
+		once = flags.Arg(0)
+	} else if flags.NArg() != 0 {
+		return errors.New(help)
+	}
+	machine := mode != "text"
+	permission, authorized := consent(allow)
+	if allow != "" && (!machine || !live) || machine && (demo || prepare || trial != "" || rehearse || mode == "rpc" && once != "" || mode == "json" && once == "" || live && (!authorized || keyFile == "")) {
+		return errors.New("use --mode json PROMPT or --mode rpc. Live structured tasks require --key-file and explicit --allow read, work or test")
+	}
+	if !validName(title) {
+		return errScope
+	}
+	if cont && id != "" || once != "" && (id != "" || cont) || demo && (cont || live || id != "" || once != "") {
 		return errors.New(help)
 	}
 	explicit := map[string]bool{}
@@ -153,7 +203,7 @@ func Run(ctx context.Context, args []string) error {
 		return Demo(ctx, home, os.Stdout)
 	}
 	interactive := term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stderr.Fd()))
-	if live && !interactive {
+	if live && !interactive && !machine {
 		return errors.New("live mode requires an interactive terminal for private input and confirmation")
 	}
 	wd, e := os.Getwd()
@@ -165,15 +215,29 @@ func Run(ctx context.Context, args []string) error {
 		return e
 	}
 	defer w.close()
+	w.allowed = enabled
+	w.selectedModel = selectedModel
+	w.modelLocked = live && machine
 	w.stream = stream
 	w.effort = effort
+	w.pinEffort = explicit["thinking"]
 	w.requestLimit = limit
 	w.requireNew = requireNew
 	w.outputLimit = outputLimit
-	if e = w.start(id, once != ""); e != nil {
+	if e = w.start(id, once != "" && !(machine && live && permission.Edit)); e != nil {
 		return e
 	}
-	if !live && once != "" {
+	if live && once != "" {
+		if once, e = w.expand(once); e != nil {
+			return e
+		}
+	}
+	if title != "" {
+		if _, e = w.navigate("/name", title, true); e != nil {
+			return e
+		}
+	}
+	if !live && once != "" && !machine {
 		text, err := w.local(ctx, once, false)
 		if err == nil {
 			fmt.Println(display(text))
@@ -200,6 +264,9 @@ func Run(ctx context.Context, args []string) error {
 			clear(key)
 		}
 	}
+	if machine {
+		return wire(ctx, w, modelFn, permission, mode, once, os.Stdin, os.Stdout)
+	}
 	if id != "" && once == "" {
 		for i := len(w.History) - 1; i >= 0; i-- {
 			m := w.History[i]
@@ -216,9 +283,9 @@ func (w *Workspace) info() string {
 	if w.Tested != "" && w.Tested == fingerprint(w.View) {
 		tested = "passed " + w.Test
 	}
-	task := ""
+	task := fmt.Sprintf("\nName %s · %d active messages · %d other entries", w.Name, len(w.History), len(w.Other))
 	if w.Task != nil {
-		task = fmt.Sprintf("\nLast task: %s · %d requests · %d shortened contexts", w.Task.Status, w.Task.Requests, w.Task.Compactions)
+		task += fmt.Sprintf("\nLast task: %s · %d requests · %d shortened contexts", w.Task.Status, w.Task.Requests, w.Task.Compactions)
 	}
 	if w.Task != nil && len(w.Task.Network) > 0 {
 		task += "\nLast HTTP: " + w.Task.Network[len(w.Task.Network)-1].String() + " · /network"
@@ -229,14 +296,21 @@ func (w *Workspace) info() string {
 	return fmt.Sprintf("Project %s\nSession %s · %d files · %d excluded entries · %d changed · %s\nRequests %d · input %d · output %d · unknown charges %d · pending %t", w.dir, w.ID, len(w.View), w.skip, len(changes(w.Base, w.View)), tested, w.Requests, w.Input, w.Output, w.Unknown, w.Pending) + task
 }
 func (w *Workspace) scope() string {
-	return w.info() + "\nPermitted names and text in this copy, prior chat, private reasoning history and tool results may be shared in live mode:\n" + strings.Join(w.View.sorted(), "\n")
+	return w.info() + "\n" + w.resources.list() + "\nPermitted names and text in this copy, prior chat, private reasoning history and tool results may be shared in live mode:\n" + strings.Join(w.View.sorted(), "\n")
 }
 func (w *Workspace) local(ctx context.Context, line string, interactive bool) (string, error) {
+	if interactive && strings.HasPrefix(line, "!") {
+		return w.bang(ctx, line)
+	}
 	name, arg, _ := strings.Cut(strings.TrimSpace(line), " ")
 	arg = strings.TrimSpace(arg)
 	switch name {
 	case "/help":
-		return commands, nil
+		return commands + "\n" + w.resources.list(), nil
+	case "/trust", "/reload", "/skills", "/templates", "/settings", "/thinking", "/model", "/scoped-models", "/hotkeys", "/changelog", "/resources", "/theme":
+		return w.configureCommand(name, arg, interactive)
+	case "/expand":
+		return w.expand(arg)
 	case "/scope":
 		return w.scope(), nil
 	case "/history":
@@ -267,8 +341,16 @@ func (w *Workspace) local(ctx context.Context, line string, interactive bool) (s
 			}
 		}
 		return b.String(), nil
+	case "/tree", "/fork", "/clone", "/name", "/export", "/import", "/copy", "/search":
+		return w.navigate(name, arg, interactive)
 	case "/session":
 		return w.info(), nil
+	case "/ls", "/find", "/grep":
+		a := ToolArgs{Pattern: arg}
+		if name == "/ls" {
+			a.Path = arg
+		}
+		return searchSnapshot(ctx, w.View, name[1:], a)
 	case "/files":
 		return strings.Join(w.View.sorted(), "\n"), nil
 	case "/new", "/resume":
@@ -276,7 +358,7 @@ func (w *Workspace) local(ctx context.Context, line string, interactive bool) (s
 			return "", errors.New("interactive sessions only")
 		}
 		if name == "/resume" && arg == "" {
-			return strings.Join(w.list(), "\n"), nil
+			return w.findSessions(""), nil
 		}
 		if name == "/new" {
 			arg = ""

@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"strings"
-	"time"
 	"unicode"
 )
 
@@ -22,6 +21,7 @@ func display(s string) string {
 }
 
 type input struct {
+	key                 string
 	text                string
 	queue, cancel, quit bool
 }
@@ -43,72 +43,6 @@ func keys(in io.Reader, ch chan<- rune) {
 	}
 }
 
-// Keep terminal input out of the provider context until a line is committed.
-func lines(in io.Reader, tty bool, out chan<- input) {
-	defer close(out)
-	if !tty {
-		scanner := bufio.NewScanner(in)
-		for scanner.Scan() {
-			out <- input{text: scanner.Text()}
-		}
-		return
-	}
-	ch := make(chan rune, 32)
-	go keys(in, ch)
-	var line []rune
-	for c := range ch {
-		switch c {
-		case 3:
-			line = nil
-			out <- input{cancel: true}
-		case 4:
-			out <- input{quit: true}
-			return
-		case 27:
-			select {
-			case next, ok := <-ch:
-				if !ok {
-					return
-				}
-				if next == '\r' || next == '\n' {
-					out <- input{text: string(line), queue: true}
-					line = nil
-				} else if next == '[' || next == 'O' {
-					for i := 0; i < 16; i++ {
-						key, ok := <-ch
-						if !ok {
-							return
-						}
-						if key >= 64 && key <= 126 {
-							break
-						}
-					}
-				} else {
-					line = nil
-					out <- input{cancel: true}
-				}
-			case <-time.After(40 * time.Millisecond):
-				line = nil
-				out <- input{cancel: true}
-			}
-		case '\r', '\n':
-			out <- input{text: string(line)}
-			line = nil
-		case 127, 8:
-			if len(line) > 0 {
-				line = line[:len(line)-1]
-			}
-		case 21:
-			line = nil
-		default:
-			if unicode.IsPrint(c) && len(line) < 4096 {
-				line = append(line, c)
-			}
-		}
-		// A separate input event for rendering. NUL is never accepted as user text.
-		out <- input{text: "\x00" + string(line)}
-	}
-}
 func consent(s string) (Permit, bool) {
 	switch strings.ToLower(strings.TrimSpace(s)) {
 	case "1", "read":
@@ -130,11 +64,21 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 			return e
 		}
 		defer term.Restore(fd, old)
+		fmt.Fprint(os.Stderr, "\x1b[?2004h")
+		defer fmt.Fprint(os.Stderr, "\x1b[?2004l")
 	}
 	inputs := make(chan input, 16)
 	go lines(os.Stdin, tty, inputs)
 	output := make(chan update, 16)
 	current := ""
+	var ed editor
+	theme := w.options.Theme
+	w.verbose.Store(false)
+	for _, m := range w.History {
+		if m.Role == "user" {
+			ed.remember(m.Content)
+		}
+	}
 	waiting := ""
 	var queued []string
 	var stop context.CancelFunc
@@ -151,7 +95,11 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 		if tty {
 			write("\r\x1b[2K")
 		}
-		write(display(s) + "\n")
+		s = display(s)
+		if tty {
+			s = paint(s, theme)
+		}
+		write(s + "\n")
 	}
 	prompt := func() {
 		if !tty {
@@ -168,6 +116,7 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 	limit := w.limit()
 	confirm := func(s string) {
 		waiting = s
+		show(w.statusLine())
 		if once != "" {
 			show(fmt.Sprintf("DeepSeek · read-only · up to %d requests, up to %d output tokens each including reasoning. The text copy may be shared. /scope to inspect. 1 read/search, Esc cancels", limit, w.outputCap()))
 			return
@@ -175,8 +124,10 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 		show(fmt.Sprintf("DeepSeek · up to %d requests, up to %d output tokens each including reasoning. The entire text copy, history and tool results are eligible. /scope to inspect.\n1 read/search   2 + edit copy   3 + run Go tests/build   Esc cancels", limit, w.outputCap()))
 	}
 	if once == "" {
-		show("media-code · 0.4.0-rc.1   /help   /diff   /session   /quit")
+		show("media-code · 0.5.0-rc.1   /help   /diff   /session   /quit")
 		show(w.info())
+		show(w.resources.list())
+		show(w.statusLine())
 		if provider == nil {
 			show("Offline · local commands only. Use --live for DeepSeek.")
 		}
@@ -216,11 +167,55 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 				continue
 			}
 			s := event.text
-			if tty && strings.HasPrefix(s, "\x00") {
-				current = s[1:]
-				prompt()
-				continue
+			if tty && !event.cancel {
+				switch event.key {
+				case "submit":
+					s = string(ed.line)
+					if waiting == "" {
+						ed.remember(s)
+					}
+				case "tools":
+					w.verbose.Store(!w.verbose.Load())
+					show(fmt.Sprintf("Full tool output: %t", w.verbose.Load()))
+					prompt()
+					continue
+				case "model", "cycle", "tab":
+					if stop == nil && waiting == "" {
+						if event.key == "model" {
+							if e := w.cycle(); e != nil {
+								show(e.Error())
+							} else {
+								show(w.statusLine())
+							}
+						} else if event.key == "cycle" {
+							next := map[string]string{"off": "low", "low": "high", "high": "max", "max": "off"}[w.effort]
+							out, e := w.configureCommand("/thinking", next, true)
+							if e != nil {
+								show(e.Error())
+							} else {
+								show(out)
+							}
+						} else if out := ed.complete(w); out != "" {
+							show(out)
+						}
+					}
+					current = ed.render()
+					prompt()
+					continue
+				default:
+					if event.key == "overflow" || event.key == "add" && len(ed.line)+len([]rune(event.text)) > promptLimit {
+						ed.set("")
+						show("Input too long. Discarded.")
+					} else {
+						ed.edit(event)
+					}
+					current = ed.render()
+					prompt()
+					continue
+				}
 			}
+			ed.set("")
+			ed.back = 0
 			current = ""
 			if event.cancel {
 				if stop != nil {
@@ -247,7 +242,7 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 				continue
 			}
 			if stop != nil {
-				if steering == nil || strings.HasPrefix(s, "/") || s == "应用" || s == "应用。" {
+				if steering == nil || strings.HasPrefix(s, "!") || strings.HasPrefix(s, "/") || s == "应用" || s == "应用。" {
 					show("Wait for the current action or press Esc. No command queued.")
 				} else if userMessage(s) != nil {
 					show("Input refused.")
@@ -277,7 +272,7 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 				}
 			} else if waiting != "" {
 				permission, yes := consent(s)
-				if once != "" && (!yes || permission.Edit) {
+				if (once != "" || waiting == "/compact" || strings.HasPrefix(waiting, "/compact ")) && (!yes || permission.Edit) {
 					show("Single prompt is read-only. Enter 1 or press Esc.")
 					prompt()
 					continue
@@ -293,9 +288,22 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 				follow = make(chan string, 8)
 				w.follow = follow
 				t := turn{w, permission, provider, func(text string) { output <- update{chunk: text} }, steering}
-				go func(q string) { err := t.run(live, q); output <- update{done: true, err: err} }(waiting)
+				manual := strings.HasPrefix(waiting, "/compact ") || waiting == "/compact"
+				if manual {
+					steering = nil
+					follow = nil
+				}
+				go func(q string) {
+					var err error
+					if manual {
+						err = t.summarize(live, strings.TrimSpace(strings.TrimPrefix(q, "/compact")))
+					} else {
+						err = t.run(live, q)
+					}
+					output <- update{done: true, err: err}
+				}(waiting)
 				waiting = ""
-			} else if tty && (strings.Fields(s)[0] == "/test" || strings.Fields(s)[0] == "/bash") {
+			} else if tty && (strings.HasPrefix(s, "!") || strings.Fields(s)[0] == "/test" || strings.Fields(s)[0] == "/bash") {
 				var localCtx context.Context
 				localCtx, stop = context.WithCancel(ctx)
 				steering = nil
@@ -314,7 +322,16 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 					show("Continue with prior instructions: " + display(short(w.History[w.Task.Start].Content, 220)))
 					confirm("/continue")
 				}
-			} else if provider == nil || strings.HasPrefix(s, "/") || s == "应用" || s == "应用。" {
+			} else if s == "/compact" || strings.HasPrefix(s, "/compact ") {
+				if provider == nil || once != "" {
+					show("Use --live for a metered summary.")
+				} else if w.manualCut() == 0 {
+					show("No older complete exchange to summarize.")
+				} else {
+					show("Summarize earlier context with at most one request. Enter 1 to confirm.")
+					confirm(s)
+				}
+			} else if _, ok := w.projectCommand(s); provider == nil || strings.HasPrefix(s, "/") && !ok || s == "应用" || s == "应用。" {
 				if s == "/new" || strings.HasPrefix(s, "/resume ") {
 					queued = nil
 				}
@@ -324,10 +341,31 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 				} else {
 					show(text)
 				}
-			} else if e := userMessage(s); e != nil {
+				theme = w.options.Theme
+				if e == nil && w.draft != "" {
+					if strings.HasPrefix(w.draft, "/") || strings.HasPrefix(w.draft, "!") || strings.HasPrefix(w.draft, "应用") {
+						show("Prior text: " + short(w.draft, 512))
+					} else {
+						ed.set(w.draft)
+						current = ed.render()
+					}
+					w.draft = ""
+				}
+				if e == nil && (s == "/new" || strings.HasPrefix(s, "/resume ") || strings.HasPrefix(s, "/import ") || s == "/clone" || strings.HasPrefix(s, "/tree ") || strings.HasPrefix(s, "/fork ")) {
+					ed.history = nil
+					for _, m := range w.History {
+						if m.Role == "user" {
+							ed.remember(m.Content)
+						}
+					}
+				}
+			} else if expanded, e := w.expand(s); e != nil {
 				show(e.Error())
 			} else {
-				confirm(s)
+				if expanded != s {
+					show("Expanded input: " + short(expanded, 800))
+				}
+				confirm(expanded)
 			}
 		case u := <-output:
 			if !u.done {
@@ -353,6 +391,7 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 			}
 			stop()
 			stop = nil
+			show(w.statusLine())
 			if stream != "" {
 				show(stream)
 				stream = ""

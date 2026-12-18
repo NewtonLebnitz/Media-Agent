@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -31,6 +32,11 @@ type Call struct {
 	Function Function `json:"function"`
 }
 type Session struct {
+	EstimatedUSD float64 `json:",omitempty"`
+
+	Name                             string      `json:",omitempty"`
+	Path                             []int       `json:",omitempty"`
+	Other                            []Entry     `json:",omitempty"`
 	LastApply                        string      `json:",omitempty"`
 	BackupDigest                     string      `json:",omitempty"`
 	Memory                           *Checkpoint `json:",omitempty"`
@@ -48,6 +54,22 @@ type Session struct {
 	When                             int64
 }
 type Workspace struct {
+	allowed map[string]bool
+
+	selectedModel string
+	modelLocked   bool
+	scoped        []string
+
+	extra  []Tool
+	events func(record)
+
+	verbose   atomic.Bool
+	resources catalog
+	options   preferences
+	pinEffort bool
+
+	draft string
+
 	previewUndo  string
 	follow       <-chan string
 	effort       string
@@ -129,7 +151,6 @@ func (w *Workspace) start(id string, once bool) error {
 	if e != nil {
 		return e
 	}
-	w.skip = skip
 	s := &Session{Project: w.dir, ID: nonce(), Base: base, View: base.clone()}
 	if once {
 		s.ID = "print-" + s.ID
@@ -155,7 +176,7 @@ func (w *Workspace) start(id string, once bool) error {
 		}
 		// Keep external edits, but never merge conflicting edits silently.
 		closeCalls(s)
-		if !s.validContext() {
+		if !s.validContext() || !s.validTree() {
 			return errors.New("invalid saved context boundary")
 		}
 		if s.Task != nil {
@@ -187,11 +208,23 @@ func (w *Workspace) start(id string, once bool) error {
 			s.Unknown++
 		}
 	}
+	w.draft = ""
+	old, oldOptions, oldResources, oldSkip := w.Session, w.options, w.resources, w.skip
+	w.skip = skip
 	w.previewUndo = ""
 	w.Session = s
 	w.seen = map[string]string{}
 	w.clearSelection()
-	return w.save()
+	restore := func() { w.Session = old; w.options = oldOptions; w.resources = oldResources; w.skip = oldSkip }
+	if e := w.configure(); e != nil {
+		restore()
+		return e
+	}
+	if e := w.save(); e != nil {
+		restore()
+		return e
+	}
+	return nil
 }
 func closeCalls(s *Session) {
 	// Pair any calls left unfinished by interruption, without replaying them.
@@ -284,6 +317,9 @@ func persist(name string, v any) error {
 	return os.Rename(tmp, name)
 }
 func (w *Workspace) save() error {
+	if !w.number() {
+		return errors.New("invalid history path")
+	}
 	w.When = time.Now().UnixNano()
 	return persist(filepath.Join(w.folder, w.ID+".json"), w.Session)
 }

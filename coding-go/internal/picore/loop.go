@@ -14,7 +14,7 @@ func safeNotice(s string) string {
 	return short(s, 4096)
 }
 func userMessage(s string) error {
-	if strings.TrimSpace(s) == "" || len(s) > 3000 || !textOK(s) {
+	if strings.TrimSpace(s) == "" || len(s) > promptLimit || !textOK(s) {
 		return errors.New("empty, sensitive or oversized prompt")
 	}
 	return nil
@@ -73,6 +73,9 @@ func (t turn) run(parent context.Context, prompt string) (result error) {
 	w.Task = &TaskState{Start: start, Status: "running"}
 	w.History = append(w.History, Message{Role: "user", Content: prompt})
 	initialChecks := len(w.Checks)
+	w.event("agent_start", nil)
+	cursor := len(w.History) - 1
+	first := true
 	defer func() {
 		w.recovering = false
 		closeCalls(w.Session)
@@ -80,6 +83,14 @@ func (t turn) run(parent context.Context, prompt string) (result error) {
 		if e := w.save(); e != nil {
 			result = errors.Join(result, e)
 		}
+		if !first {
+			w.event("turn_end", nil)
+		}
+		data := record{"status": w.Task.Status, "requests": w.Task.Requests}
+		if result != nil {
+			data["error"] = result.Error()
+		}
+		w.event("agent_end", data)
 	}()
 	shortened := false
 	for left := w.limit(); left > 0; left-- {
@@ -98,7 +109,26 @@ func (t turn) run(parent context.Context, prompt string) (result error) {
 			return e
 		}
 		w.recovering = false
-		a, issue := t.exchange(ctx, b, t.emit)
+		if !first {
+			w.event("turn_end", nil)
+		}
+		first = false
+		w.event("turn_start", nil)
+		for _, m := range w.History[cursor:] {
+			if m.Role == "user" {
+				w.message(m)
+			}
+		}
+		w.event("message_start", record{"message": record{"role": "assistant", "content": []any{}, "stopReason": "pending"}})
+		a, issue := t.exchange(ctx, b, func(s string) {
+			t.emit(s)
+			w.event("message_update", record{"assistantMessageEvent": record{"type": "text_delta", "contentIndex": 0, "delta": display(s)}})
+		})
+		if issue == nil {
+			w.event("message_end", record{"message": visibleMessage(a.Message), "usage": record{"input": a.Input, "output": a.Output}})
+		} else {
+			w.event("message_end", record{"message": record{"role": "assistant", "stopReason": "error"}})
+		}
 		if errors.Is(issue, truncatedReply) && w.Unknown == 0 {
 			w.recordCut(a.Message)
 		}
@@ -117,6 +147,7 @@ func (t turn) run(parent context.Context, prompt string) (result error) {
 			return issue
 		}
 		w.History = append(w.History, a.Message)
+		cursor = len(w.History)
 		w.Usage = &UsageMark{len(w.History), a.Input + a.Output}
 		if e = w.save(); e != nil {
 			return e
@@ -232,6 +263,7 @@ func (t turn) exchange(ctx context.Context, b []byte, emit func(string)) (answer
 	a, issue := t.provider(context.WithValue(ctx, exchangeSink{}, w.Task), b, emit)
 	w.Pending = false
 	if a.Input > 0 && a.Output > 0 {
+		w.EstimatedUSD += w.estimateCost(a.Input, a.Output)
 		w.Input += a.Input
 		w.Output += a.Output
 	} else if !errors.Is(issue, errNotSent) {
@@ -298,6 +330,11 @@ func (t turn) batch(ctx context.Context, calls []Call) (bool, error) {
 			return failed, e
 		}
 		args, parseErr := parseArgs(call)
+		tool, custom := w.extension(call.Function.Name)
+		if custom {
+			parseErr = nil
+		}
+		w.event("tool_execution_start", record{"toolCallId": call.ID, "toolName": call.Function.Name})
 		label := args.Path
 		if call.Function.Name == "bash" {
 			label = args.Command
@@ -305,15 +342,25 @@ func (t turn) batch(ctx context.Context, calls []Call) (bool, error) {
 		t.emit("\n→ " + safeNotice(call.Function.Name+" "+label) + "\n")
 		var result string
 		var issue error
-		mutate := call.Function.Name == "write" || call.Function.Name == "edit" || strings.HasPrefix(args.Command, "gofmt ")
+		mutate := custom || call.Function.Name == "write" || call.Function.Name == "edit" || strings.HasPrefix(args.Command, "gofmt ")
 		count := len(w.Checks)
 		switch {
+		case !w.permittedTool(call.Function.Name):
+			issue = errScope
 		case parseErr != nil || !textOK(call.Function.Arguments):
 			issue = errors.New("invalid or sensitive arguments")
 		case len(t.steer) > 0 && (mutate || isRun(args.Command)):
 			issue = errors.New("skipped pending new user guidance")
 		case blocked && (mutate || isRun(args.Command)):
 			issue = errors.New("skipped after a failed change. Inspect the copy and retry")
+		case custom:
+			raw := json.RawMessage(call.Function.Arguments)
+			var obj map[string]any
+			if !t.permissions.Commands || !t.permissions.Edit || len(raw) > 64<<10 || json.Unmarshal(raw, &obj) != nil || obj == nil {
+				issue = errScope
+			} else {
+				result, issue = tool.Run(ctx, raw)
+			}
 		default:
 			result, issue = w.execute(ctx, call, t.permissions)
 		}
@@ -331,8 +378,14 @@ func (t turn) batch(ctx context.Context, calls []Call) (bool, error) {
 			result = "(empty)"
 		}
 		result = safeNotice(result)
-		t.emit(short(result, 640) + "\n")
+		if w.verbose.Load() {
+			t.emit(result + "\n")
+		} else {
+			t.emit(short(result, 640) + "\n")
+		}
 		w.History = append(w.History, Message{Role: "tool", ID: call.ID, Content: result})
+		w.event("tool_execution_end", record{"toolCallId": call.ID, "toolName": call.Function.Name, "isError": issue != nil || len(w.Checks) > count && w.Checks[len(w.Checks)-1].Status != "passed", "result": record{"content": []record{{"type": "text", "text": result}}}})
+		w.message(w.History[len(w.History)-1])
 		if e := w.save(); e != nil {
 			return failed, e
 		}
