@@ -39,9 +39,9 @@ func toolset(permissions Permit) []any {
 		makeTool("write", "Create a new text file in the copy. Never overwrite.", []string{"path", "content"})
 		makeTool("edit", "Replace one unique literal in an existing file you have read. Re-read after edits.", []string{"path", "oldText", "newText"})
 	}
-	commands := "ls, cat PATH, grep LITERAL [FILE ...], git diff. Quote multiword search text. No operators."
+	commands := "ls [DIR], find . -name *.go, cat PATH, grep LITERAL [FILE ...], git status (session changes), git diff. Quote multiword search text. No operators."
 	if permissions.Commands {
-		commands += " Also go test ./..., go test ., go build ./... in the Linux sandbox."
+		commands += " Also go test ./..., go test ./pkg [-run TestName], go build ./... or ./pkg. gofmt -w PATH formats a changed Go file in the copy."
 	}
 	makeTool("bash", commands, []string{"command"})
 	return list
@@ -94,10 +94,20 @@ func short(s string, n int) string {
 	return s[:n] + "\n[truncated]"
 }
 func shellRead(view files, base files, cmd string) (string, error) {
+	if cmd == "go version" {
+		return "", errors.New("go version is unavailable. Read go.mod for the project language version")
+	}
+	if !strings.HasPrefix(cmd, "grep ") && strings.ContainsAny(cmd, ";|&\r\n") {
+		return "", errors.New("unsupported command. Send one command per bash call. Use separate tool calls in the same reply, in order")
+	}
 	switch {
 	case cmd == "ls" || cmd == "find ." || cmd == "ls -la":
 		return short(strings.Join(view.sorted(), "\n"), 4096), nil
-	case cmd == "git diff" || cmd == "git status" || cmd == "git status --short":
+	case strings.HasPrefix(cmd, "ls ") || strings.HasPrefix(cmd, "find . -name "):
+		return listPaths(view, cmd)
+	case cmd == "git status" || cmd == "git status --short":
+		return statusOf(view, base), nil
+	case cmd == "git diff":
 		w := Workspace{Session: &Session{Base: base, View: view}}
 		d, e := w.diff(nil)
 		return short(d, 4096), e
@@ -124,9 +134,8 @@ func shellRead(view files, base files, cmd string) (string, error) {
 		}
 		return result.String(), nil
 	}
-	return "", errors.New("unsupported command. Use ls, grep LITERAL, cat PATH, git diff, go test ./..., go test . or go build ./...")
+	return "", errors.New("unsupported command. Use ls, find . -name *.go, grep LITERAL, cat PATH, git status, git diff, go test ./..., go test ./pkg -run TestName, go build ./... or gofmt -w FILE")
 }
-func isRun(c string) bool { return c == "go test ./..." || c == "go test ." || c == "go build ./..." }
 
 type Check struct {
 	Output     string
@@ -182,6 +191,9 @@ func (w *Workspace) execute(ctx context.Context, c Call, p Permit) (string, erro
 		delete(w.seen, a.Path)
 		return "Changed copy: " + a.Path + " · " + fingerprint(v)[:12] + ". Original untouched.", nil
 	case "bash":
+		if strings.HasPrefix(a.Command, "gofmt -w ") {
+			return w.formatGo(ctx, a.Command, p)
+		}
 		if !isRun(a.Command) {
 			return shellRead(w.View, w.Base, a.Command)
 		}

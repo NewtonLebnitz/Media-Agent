@@ -29,10 +29,12 @@ func testReport(data []byte, command string, success bool) Check {
 	if success {
 		status = "BUILD OK"
 	}
-	if command == "go build ./..." {
+	// Only a successful build can be silent. Tests still need JSON test events.
+	if strings.HasPrefix(command, "go build ") {
 		return Check{Output: status + "\n" + short(string(data), 3200), Pass: success}
 	}
-	var logs strings.Builder
+	var logs, failure strings.Builder
+	lines := map[string]string{}
 	tests, packages := 0, 0
 	bad := !success
 	skipped := false
@@ -75,6 +77,7 @@ func testReport(data []byte, command string, success bool) Check {
 			}
 			if ev.Test != "" {
 				delete(ran, ev.Package+"\x00"+ev.Test)
+				delete(lines, ev.Package+"\x00"+ev.Test)
 				tests++
 			} else if ev.Package != "" {
 				delete(started, ev.Package)
@@ -83,10 +86,15 @@ func testReport(data []byte, command string, success bool) Check {
 		case "fail", "build-fail":
 			if failedTest == "" && ev.Test != "" && ran[ev.Package+"\x00"+ev.Test] {
 				failedTest = ev.Test
+				failure.WriteString(lines[ev.Package+"\x00"+ev.Test])
 			}
 			bad = true
 		case "output":
 			logs.WriteString(ev.Output)
+			if ev.Test != "" && failedTest == "" {
+				key := ev.Package + "\x00" + ev.Test
+				lines[key] = tail(lines[key]+ev.Output, 1200)
+			}
 		}
 	}
 	bad = bad || len(started) != 0 || len(ran) != 0
@@ -103,7 +111,25 @@ func testReport(data []byte, command string, success bool) Check {
 	if failedTest != "" {
 		status += " · " + short(failedTest, 160)
 	}
-	return Check{Output: fmt.Sprintf("%s (%d passed)\n%s", status, tests, short(logs.String(), 3200)), Pass: pass, FailedTest: failedTest}
+	detail := logs.String()
+	if len(detail) > 3200 {
+		detail = "[earlier output truncated]\n" + tail(detail, 1700)
+		if failure.Len() > 0 {
+			detail = "First failure:\n" + failure.String() + "\n" + detail
+		}
+	}
+	return Check{Output: fmt.Sprintf("%s (%d passed)\n%s", status, tests, detail), Pass: pass, FailedTest: failedTest}
+}
+
+func tail(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	i := len(s) - n
+	for i < len(s) && s[i]&0xc0 == 0x80 {
+		i++
+	}
+	return s[i:]
 }
 
 type commandRunner interface {
@@ -155,7 +181,8 @@ func (w *Workspace) ensureRunner(ctx context.Context) error {
 	return nil
 }
 func (w *Workspace) check(ctx context.Context, f files, cmd string) (text string, err error) {
-	if !isRun(cmd) {
+	plan, ok := parseGo(cmd)
+	if !ok || !plan.in(f) {
 		return "", errScope
 	}
 	started := time.Now()

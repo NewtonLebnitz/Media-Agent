@@ -85,7 +85,13 @@ func (t turn) run(parent context.Context, prompt string) error {
 		if errors.Is(issue, truncatedReply) && !shortened && left > 1 && ctx.Err() == nil && a.Input > 0 && a.Output > 0 && a.Output <= answerMax && w.Unknown == 0 {
 			shortened = true
 			t.emit("\n[Output limit reached. Discarded the incomplete response. Asking for a shorter decision within budget.]\n")
-			w.History = append(w.History, Message{Role: "user", Content: "[Host] Previous response was truncated. No call in it ran. Reply in under 150 tokens. If needed, use only one small tool call."})
+			msg := "[Host] Previous response was truncated. No call in it ran. Reply in under 150 tokens."
+			if left == 2 {
+				msg += " Final answer only. No tools. Report any unfinished work."
+			} else {
+				msg += " If needed, use one small tool call."
+			}
+			w.History = append(w.History, Message{Role: "user", Content: msg})
 			if e = w.save(); e != nil {
 				return e
 			}

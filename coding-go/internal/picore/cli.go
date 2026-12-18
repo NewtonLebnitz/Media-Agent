@@ -17,6 +17,7 @@ const help = "media-code [chat] [-c | -r ID] [--live] [--key-file DPAPI_PATH] [-
 const commands = `/files  /read FILE  /bash grep TEXT  /bash git diff  /scope
 /write FILE :: CONTENT     /edit FILE :: OLD :: NEW   (read first)
 /diff   /select 1 3   /test   /checks   /apply or 应用   /recovery
+/bash ls DIR   /bash git status   /bash go test ./pkg -run TestName   /bash gofmt -w PATH
 /history   /session   /new   /resume [ID]   /quit
 Esc cancels running work. Enter steers. Alt+Enter queues the next prompt.
 Offline by default. Start with --live to ask DeepSeek. Local changes stay in the copy until reviewed.`
@@ -26,7 +27,7 @@ func IsCommand(args []string) bool {
 		return term.IsTerminal(int(os.Stdin.Fd()))
 	}
 	switch args[0] {
-	case "chat", "--rehearse", "--trial", "--key-file", "--live", "--demo", "-c", "--continue", "-r", "--resume", "-p", "--print", "--home":
+	case "chat", "--prepare-cache", "--rehearse", "--trial", "--key-file", "--live", "--demo", "-c", "--continue", "-r", "--resume", "-p", "--print", "--home":
 		return true
 	}
 	return false
@@ -46,7 +47,8 @@ func Run(ctx context.Context, args []string) error {
 		args = args[1:]
 	}
 	flags := flag.NewFlagSet("media-code", flag.ContinueOnError)
-	var live, demo, cont, stream, rehearse bool
+	var live, demo, cont, stream, rehearse, prepare bool
+	flags.BoolVar(&prepare, "prepare-cache", false, "Windows only. Export the trusted WSL probe cache into an existing private --home directory")
 	flags.BoolVar(&rehearse, "rehearse", false, "exercise the offline test runner on a fixed public repair")
 	var limit int
 	flags.IntVar(&limit, "requests", taskCap, "lower per-task request limit (1-8)")
@@ -78,6 +80,12 @@ func Run(ctx context.Context, args []string) error {
 	}
 	if limit < 1 || limit > taskCap || stream && (!live || trial != "") {
 		return errors.New("invalid request limit or streaming mode")
+	}
+	if prepare {
+		if live || stream || demo || cont || id != "" || once != "" || keyFile != "" || trial != "" || rehearse || home == "" || limit != taskCap {
+			return errors.New("use --prepare-cache with --home only")
+		}
+		return prepareCache(ctx, home, os.Stdout)
 	}
 	if keyFile != "" && !live {
 		return errors.New("--key-file needs --live")
@@ -308,6 +316,16 @@ func (w *Workspace) local(ctx context.Context, line string, interactive bool) (s
 			if w.matching() {
 				view = w.selected
 			}
+		}
+		if strings.HasPrefix(arg, "gofmt -w ") {
+			if !interactive {
+				return "", errScope
+			}
+			result, e := w.formatGo(ctx, arg, Permit{Edit: true, Commands: true})
+			if e != nil {
+				return "", e
+			}
+			return result, w.save()
 		}
 		if !isRun(arg) {
 			return shellRead(view, w.Base, arg)

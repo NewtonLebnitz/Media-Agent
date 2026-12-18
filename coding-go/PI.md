@@ -1,4 +1,4 @@
-# Coding terminal · 0.2.0-alpha.9
+# Coding terminal · 0.2.0-alpha.10
 
 Start in a small, trusted project. Ask questions, inspect files and change a separate working copy. Review the exact files you want to keep. Only a command you type in the interactive terminal can write those changes back.
 
@@ -96,6 +96,35 @@ This experimental bridge requires WSL 2, an existing Ubuntu-20.04 x86-64 distrib
 
 The Windows process handles the provider and credentials. A task can have one active worker. The Linux worker starts with an empty environment apart from a fixed path and locale. It verifies both tools, unpacks the SDK into a private memory mount, checks isolation and primes a cache with a trusted probe. Each check gets read-only source, a fresh copy of that cache and an isolated network namespace. The test command uses one Go scheduler thread, count=1, an eight-second test timeout and vet disabled. CI runs vet separately. Windows checks RAM and commit headroom before starting WSL, after boot and during execution. These checks cannot cap the memory of the WSL VM or protect against hostile code. Use reviewed projects only.
 
+### Optional Windows probe cache
+
+To reuse standard library compilation work, run the following once outside the project you edit. Use an existing private directory on F: and the two verified inputs above. This launches WSL. It does not read a checkout, start a model task or accept project commands.
+
+```powershell
+.\media-code.exe --prepare-cache --home $privateDirectory
+```
+
+The command prints a new archive path and its SHA-256 digest. Set MEDIA_CODE_GO_SEED and MEDIA_CODE_GO_SEED_SHA256 to those values in the terminal process. Keep the digest in a separate trusted location. Do not accept cache settings from a project. Omit both variables to use the cold path. A missing or mismatched configured cache stops the worker. No project results enter the archive. The startup probe still runs.
+
+### Navigate and test
+
+These are terminal commands. They operate on the current copy. Replace paths and test names with your own.
+
+```text
+/bash ls internal
+/bash find . -name *_test.go
+/bash git status
+/bash git diff
+/bash gofmt -w internal/example/time.go
+/bash go test ./internal/example -run TestDuration
+/bash go test ./internal/...
+/bash go build ./internal/example
+/test
+/checks
+```
+
+Status compares the copy with its session base. It shows added and modified paths. It does not inspect Git staging or history. Formatting is limited to changed Go files and requires edit and command permission for a model. It invalidates a prior pass. Focused tests match one exact top-level test name. Use a simple relative Go package path, optionally ending in /... . Only the full test command can authorize a tested selection. The model cannot apply changes.
+
 ### Two small repair exercises
 
 Preview `--trial verify-frames` or `--trial verify-window`. The first has a rounding error. The second has two defects in different files. Neither loads a checkout. Choose a fresh private output directory for each run.
@@ -133,7 +162,7 @@ These exercises allow only the full test command and edits to existing small int
 
 Session snapshots, conversation logs and backups are **plain text**. Use a private directory outside the project. The default is `.runtime/sessions` beside the executable. Override it with `--home` or `MEDIA_CODE_HOME`. Use one state directory per installation. Concurrent sessions for the same project and state directory are locked out. Print runs also save records. Resume checks the current source, preserves independent changes and refuses conflicts.
 
-**Commands.** The four tools share the same copy. The `bash` tool understands a small set of commands. Listing, literal search, file reads and Git-style diffs are built in. Only `go test .`, `go test ./...` and `go build ./...` can launch programs. These require a Linux Go SDK and working Bubblewrap, or an explicitly configured local Docker image ID in `MEDIA_CODE_TEST_IMAGE` (`sha256:` plus 64 lowercase hex digits, with Bash and its libraries). No image is pulled. Tests run without network or cgo, with read-only source and a fresh cache. Projects that need downloaded dependencies or excluded files may fail. Windows requires the optional WSL worker described above. Use trusted projects only.
+**Commands.** The four tools share the same copy. The `bash` tool understands a small set of commands. Listing, file name search, literal search, reading, Go formatting and Git-style diffs are built in. Only approved Go build and test forms can launch project commands. See [the argument parser](internal/picore/commands.go). These require a Linux Go SDK and working Bubblewrap, or an explicitly configured local Docker image ID in `MEDIA_CODE_TEST_IMAGE` (`sha256:` plus 64 lowercase hex digits, with Bash and its libraries). No image is pulled. Tests run without network or cgo, with read-only source and a fresh cache. Projects that need downloaded dependencies or excluded files may fail. Windows requires the optional WSL worker described above. Use trusted projects only.
 
 **Application.** The host checks selected Go and JSON syntax. If a test ran, the selected combination must have a matching pass. A build alone is not a test. Without test evidence the review says so. Application checks the snapshot for conflicts, saves and verifies a backup, writes the selected files and reads them back. Multiple files do not form one atomic transaction. Avoid concurrent external writes. Partial application requires manual recovery. No Git commit is created.
 
