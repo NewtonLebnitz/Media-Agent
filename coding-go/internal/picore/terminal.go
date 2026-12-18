@@ -234,7 +234,11 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 				}
 				waiting = ""
 				queued = nil
-				show("Stopped. Inspect /diff for changes already made.")
+				if stop != nil {
+					show("Stopping the active task...")
+				} else {
+					show("Stopped. Inspect /diff for changes already made.")
+				}
 				prompt()
 				continue
 			}
@@ -246,7 +250,7 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 				continue
 			}
 			if stop != nil {
-				if strings.HasPrefix(s, "/") || s == "应用" || s == "应用。" {
+				if steering == nil || strings.HasPrefix(s, "/") || s == "应用" || s == "应用。" {
 					show("Wait for the current action or press Esc. No command queued.")
 				} else if userMessage(s) != nil {
 					show("Input refused.")
@@ -292,6 +296,17 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 				t := turn{w, permission, provider, func(text string) { output <- update{chunk: text} }, steering}
 				go func(q string) { err := t.run(live, q); output <- update{done: true, err: err} }(waiting)
 				waiting = ""
+			} else if tty && (strings.Fields(s)[0] == "/test" || strings.Fields(s)[0] == "/bash") {
+				var localCtx context.Context
+				localCtx, stop = context.WithCancel(ctx)
+				steering = nil
+				go func(line string) {
+					response, e := w.local(localCtx, line, true)
+					if response != "" {
+						output <- update{chunk: response + "\n"}
+					}
+					output <- update{done: true, err: e}
+				}(s)
 			} else if provider == nil || strings.HasPrefix(s, "/") || s == "应用" || s == "应用。" {
 				if s == "/new" || strings.HasPrefix(s, "/resume ") {
 					queued = nil
@@ -347,6 +362,13 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 					extra = append(extra, <-steering)
 				}
 				queued = append(extra, queued...)
+			}
+			if w.Test != "" {
+				if w.Tested == fingerprint(w.View) {
+					show("Host check: full suite passed on the current copy.")
+				} else {
+					show("Host check: no full pass for the current copy. Application requires /test.")
+				}
 			}
 			if n := len(changes(w.Base, w.View)); n > 0 {
 				show(fmt.Sprintf("Copy: %d changed. Inspect /diff or /select before applying.", n))

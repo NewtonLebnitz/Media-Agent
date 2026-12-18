@@ -16,7 +16,7 @@ import (
 const help = "media-code [chat] [-c | -r ID] [--live] [--key-file DPAPI_PATH] [--trial TASK] [-p prompt] [--home PRIVATE_DIRECTORY] [--demo]\nWithout --live the console is offline. /help lists local tools."
 const commands = `/files  /read FILE  /bash grep TEXT  /bash git diff  /scope
 /write FILE :: CONTENT     /edit FILE :: OLD :: NEW   (read first)
-/diff   /select 1 3   /test   /apply or 应用   /recovery
+/diff   /select 1 3   /test   /checks   /apply or 应用   /recovery
 /history   /session   /new   /resume [ID]   /quit
 Esc cancels running work. Enter steers. Alt+Enter queues the next prompt.
 Offline by default. Start with --live to ask DeepSeek. Local changes stay in the copy until reviewed.`
@@ -213,6 +213,15 @@ func (w *Workspace) local(ctx context.Context, line string, interactive bool) (s
 			}
 		}
 		return result.String(), nil
+	case "/checks":
+		if len(w.Checks) == 0 {
+			return "No checks recorded.", nil
+		}
+		var b strings.Builder
+		for _, v := range w.Checks {
+			fmt.Fprintf(&b, "%s %s %s %d ms\n%s\n", v.Snapshot[:min(12, len(v.Snapshot))], v.Command, v.Status, v.DurationMS, v.Summary)
+		}
+		return b.String(), nil
 	case "/session":
 		return w.info(), nil
 	case "/files":

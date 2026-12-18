@@ -48,14 +48,22 @@ func testReport(data []byte, command string, success bool) Check {
 		}
 		switch ev.Action {
 		case "start":
+			if ev.Package == "" || started[ev.Package] {
+				bad = true
+			}
 			started[ev.Package] = true
 		case "run":
 			if ev.Test != "" {
+				if !started[ev.Package] {
+					bad = true
+				}
 				ran[ev.Package+"\x00"+ev.Test] = true
 			}
 		case "skip":
 			if ev.Test != "" {
 				skipped = true
+			} else {
+				delete(started, ev.Package)
 			}
 		case "pass":
 			if !started[ev.Package] {
@@ -65,8 +73,10 @@ func testReport(data []byte, command string, success bool) Check {
 				bad = true
 			}
 			if ev.Test != "" {
+				delete(ran, ev.Package+"\x00"+ev.Test)
 				tests++
 			} else if ev.Package != "" {
+				delete(started, ev.Package)
 				packages++
 			}
 		case "fail", "build-fail":
@@ -75,6 +85,7 @@ func testReport(data []byte, command string, success bool) Check {
 			logs.WriteString(ev.Output)
 		}
 	}
+	bad = bad || len(started) != 0 || len(ran) != 0
 	pass := !bad && !skipped && tests > 0 && packages > 0
 	if pass {
 		status = "TESTS PASSED"

@@ -71,6 +71,20 @@ jobs:
           mapfile -t libs < <(ldd /bin/bash | awk '{for(i=1;i<=NF;i++) if ($i ~ /^\//) print $i}')
           image=$(tar -chf - /bin/bash "${libs[@]}" | docker import -)
           MEDIA_CODE_TEST_IMAGE="$image" go test -count=1 -timeout=240s -v -run '^TestReviewedGoFixture$' ./internal/picore
+          for task in verify-frames verify-window; do
+            MEDIA_CODE_TEST_IMAGE="$image" "$RUNNER_TEMP/pi-linux" --trial "$task" --rehearse --home "$RUNNER_TEMP/repair"
+          done
+          python3 -IBS - "$RUNNER_TEMP/repair" <<'PY'
+          import json, pathlib, sys
+          for name, expected in [('frames', ['failed', 'passed']), ('window', ['failed', 'failed', 'passed'])]:
+              folder = pathlib.Path(sys.argv[1]) / ('trial-verify-' + name)
+              receipt = json.loads((folder / 'receipt.json').read_text())['Data']
+              checks = receipt['Checks']
+              assert receipt['Verified'] and [e['Status'] for e in checks] == expected
+              assert len(set(e['Snapshot'] for e in checks)) == len(expected)
+              assert 'Test' in checks[0]['Summary'] and 'TESTS PASSED' in checks[-1]['Summary']
+              print('Verified actual Go checks:', name, expected)
+          PY
       - name: Check the Pi loop, workspace and recovery offline
         run: go test -count=1 -race -parallel=1 -timeout=150s -v ./internal/picore
       - name: Verify one immutable source selection first
