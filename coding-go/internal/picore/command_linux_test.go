@@ -48,12 +48,12 @@ func TestReviewedGoFixture(t *testing.T) {
 	}
 	// Probe actual isolation separately. Availability varies across runners.
 	r, e := sandbox(context.Background(), t.TempDir(), view, "go test ./...")
-	if e == noSandbox {
+	if e == noSandbox && os.Getenv("MEDIA_CODE_TEST_IMAGE") == "" {
 		t.Log("sandbox unavailable: fail closed, no production command ran")
 		return
 	}
 	if e != nil || !r.Pass {
 		t.Fatalf("%v %s", e, r.Output)
 	}
-	t.Log("bubblewrap isolation: real sandbox test passed")
+	t.Log("real sandbox test passed")
 }

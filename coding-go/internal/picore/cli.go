@@ -17,7 +17,7 @@ const help = "media-code [chat] [-c | -r ID] [--live] [-p prompt] [--home PRIVAT
 const commands = `/files  /read FILE  /bash grep TEXT  /bash git diff  /scope
 /write FILE :: CONTENT     /edit FILE :: OLD :: NEW   (read first)
 /diff   /select 1 3   /test   /apply or 应用   /recovery
-/session   /new   /resume [ID]   /quit
+/history   /session   /new   /resume [ID]   /quit
 Esc cancels running work. Enter steers. Alt+Enter queues the next prompt.
 Offline by default. Start with --live to ask DeepSeek. Local changes stay in the copy until reviewed.`
 
@@ -118,6 +118,15 @@ func Run(ctx context.Context, args []string) error {
 		modelFn = liveProvider(strings.TrimSpace(string(key)))
 		clear(key)
 	}
+	if id != "" && once == "" {
+		for i := len(w.History) - 1; i >= 0; i-- {
+			m := w.History[i]
+			if m.Role == "user" {
+				fmt.Fprintln(os.Stderr, "Last user turn:", display(short(m.Content, 240)), "· /history")
+				break
+			}
+		}
+	}
 	return console(ctx, w, modelFn, interactive, once)
 }
 func (w *Workspace) info() string {
@@ -138,6 +147,20 @@ func (w *Workspace) local(ctx context.Context, line string, interactive bool) (s
 		return commands, nil
 	case "/scope":
 		return w.scope(), nil
+	case "/history":
+		var result strings.Builder
+		for _, m := range w.History {
+			if m.Role == "tool" {
+				continue
+			}
+			if m.Content != "" {
+				fmt.Fprintf(&result, "%s › %s\n", m.Role, m.Content)
+			}
+			for _, call := range m.Calls {
+				fmt.Fprintf(&result, "→ %s\n", call.Function.Name)
+			}
+		}
+		return result.String(), nil
 	case "/session":
 		return w.info(), nil
 	case "/files":

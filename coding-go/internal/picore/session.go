@@ -133,6 +133,7 @@ func (w *Workspace) start(id string, once bool) error {
 			}
 		}
 		// Keep external edits, but never merge conflicting edits silently.
+		closeCalls(s)
 		if fingerprint(base) != fingerprint(s.Base) {
 			merged := base.clone()
 			for _, n := range changes(s.Base, s.View) {
@@ -153,7 +154,6 @@ func (w *Workspace) start(id string, once bool) error {
 			s.Pending = false
 			s.Unknown++
 		}
-		closeCalls(s)
 	}
 	w.Session = s
 	w.seen = map[string]string{}
@@ -298,6 +298,13 @@ func (w *Workspace) diff(choices []int) (string, error) {
 		for _, s := range z[first:] {
 			fmt.Fprintf(&b, "+ %q\n", s)
 		}
+	}
+	if w.Test != "" && w.Tested == fingerprint(subset) {
+		fmt.Fprintln(&b, "Tests passed on selection:", w.Test)
+	} else if w.Test != "" {
+		fmt.Fprintln(&b, "Selection needs /test before apply.")
+	} else {
+		fmt.Fprintln(&b, "No passing project test on record. /apply checks selected Go and JSON syntax only.")
 	}
 	w.selected = subset
 	w.reviewed = fingerprint([]files{w.Base, w.View, subset})

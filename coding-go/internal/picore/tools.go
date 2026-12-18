@@ -138,12 +138,14 @@ func (w *Workspace) check(ctx context.Context, f files, cmd string) (string, err
 		return "", errScope
 	}
 	if strings.HasPrefix(cmd, "go test") {
-		w.Test = cmd
 		w.Tested = ""
 	}
 	report, e := sandbox(ctx, w.folder, f, cmd)
 	if e != nil {
 		return "", e
+	}
+	if strings.HasPrefix(cmd, "go test") {
+		w.Test = cmd
 	}
 	if report.Pass && ctx.Err() == nil && strings.HasPrefix(cmd, "go test") {
 		w.Tested = fingerprint(f)

@@ -9,12 +9,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"time"
 )
 
-var noSandbox = errors.New("no usable Linux bubblewrap sandbox or Go SDK; no host fallback")
+var noSandbox = errors.New("no usable Linux sandbox or Go SDK; no host fallback")
 
 type capped struct {
 	bytes.Buffer
@@ -90,6 +91,14 @@ func sandbox(ctx context.Context, dir string, view files, cmd string) (Check, er
 		return Check{}, errScope
 	}
 	wrap := "/usr/bin/bwrap"
+	// Optional, explicitly configured local image. Never pull or select an image from a repository.
+	image := os.Getenv("MEDIA_CODE_TEST_IMAGE")
+	if image != "" {
+		if !regexp.MustCompile("^sha256:[0-9a-f]{64}$").MatchString(image) {
+			return Check{}, noSandbox
+		}
+		wrap = "/usr/bin/docker"
+	}
 	if _, e := os.Stat(wrap); e != nil {
 		return Check{}, noSandbox
 	}
@@ -131,13 +140,37 @@ func sandbox(ctx context.Context, dir string, view files, cmd string) (Check, er
 		"--setenv", "GOFLAGS", "-mod=readonly -buildvcs=false", "--setenv", "CGO_ENABLED", "0", "--setenv", "GOMAXPROCS", "1",
 		"--setenv", "GOMEMLIMIT", "128MiB", "--setenv", "GOCACHE", "/tmp/cache",
 		"/bin/bash", "--norc", "--noprofile", "-ec", script}
-	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	container := ""
+	if image != "" {
+		if strings.ContainsAny(stage+sdk, ",\n\r") {
+			return Check{}, errScope
+		}
+		container = "media-code-" + nonce()
+		args = []string{"run", "--rm", "--name", container, "--pull=never", "--network=none", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges",
+			"--pids-limit=96", "--cpus=1", "--memory=640m", "--memory-swap=640m", "--user", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()),
+			"--mount", "type=bind,source=" + stage + ",target=/work,readonly", "--mount", "type=bind,source=" + sdk + ",target=/sdk,readonly",
+			"--workdir=/work", "--tmpfs=/tmp:rw,exec,nosuid,nodev,size=320m,mode=1777",
+			"-e", "HOME=/tmp", "-e", "PATH=/sdk/bin:/usr/bin", "-e", "GOROOT=/sdk", "-e", "GOTOOLCHAIN=local", "-e", "GOPROXY=off", "-e", "GOTELEMETRY=off",
+			"-e", "GOFLAGS=-mod=readonly -buildvcs=false", "-e", "CGO_ENABLED=0", "-e", "GOMAXPROCS=1", "-e", "GOMEMLIMIT=128MiB", "-e", "GOCACHE=/tmp/cache",
+			"--entrypoint=/bin/bash", image, "--noprofile", "--norc", "-ec", script}
+	}
+	ctx, cancel := context.WithTimeout(ctx, 85*time.Second)
 	defer cancel()
 	p := exec.CommandContext(ctx, wrap, args...)
 	p.Dir = dir
 	p.Env = []string{"PATH=/usr/bin:/bin"}
 	p.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	p.Cancel = func() error { return syscall.Kill(-p.Process.Pid, syscall.SIGKILL) }
+	p.Cancel = func() error {
+		if container != "" {
+			stop, finish := context.WithTimeout(context.Background(), 4*time.Second)
+			defer finish()
+			kill := exec.CommandContext(stop, wrap, "kill", container)
+			kill.Env = p.Env
+			kill.Dir = dir
+			_ = kill.Run()
+		}
+		return syscall.Kill(-p.Process.Pid, syscall.SIGKILL)
+	}
 	p.WaitDelay = 2 * time.Second
 	var b capped
 	p.Stdout = &b
@@ -149,7 +182,7 @@ func sandbox(ctx context.Context, dir string, view files, cmd string) (Check, er
 	if b.overflow {
 		return Check{}, errors.New("command output exceeded limit; result unverified")
 	}
-	if p.ProcessState == nil || strings.HasPrefix(b.String(), "bwrap:") {
+	if p.ProcessState == nil || p.ProcessState.ExitCode() == 125 || strings.HasPrefix(b.String(), "bwrap:") {
 		return Check{}, noSandbox
 	}
 	return testReport(b.Bytes(), cmd, e == nil), nil

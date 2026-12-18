@@ -1,11 +1,15 @@
 package picore
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 )
 
 type backup struct {
@@ -23,6 +27,22 @@ func (w *Workspace) apply() (string, error) {
 	}
 	if w.Test != "" && w.Tested != fingerprint(w.selected) {
 		return "", errors.New("run /test on this selection and pass before applying")
+	}
+	if e := w.selected.validate(); e != nil {
+		return "", e
+	}
+	// Validate the selected combination, even where no test runner is available.
+	for _, name := range changes(w.Base, w.selected) {
+		switch strings.ToLower(filepath.Ext(name)) {
+		case ".go":
+			if _, e := parser.ParseFile(token.NewFileSet(), name, w.selected[name], parser.SkipObjectResolution); e != nil {
+				return "", fmt.Errorf("invalid selected Go file: %w", e)
+			}
+		case ".json":
+			if !json.Valid([]byte(w.selected[name])) {
+				return "", fmt.Errorf("invalid selected JSON: %s", name)
+			}
+		}
 	}
 	current, _, e := snapshot(w.dir)
 	if e != nil || fingerprint(current) != fingerprint(w.Base) {
