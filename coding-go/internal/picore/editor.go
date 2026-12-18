@@ -69,7 +69,7 @@ func lines(in io.Reader, tty bool, out chan<- input) {
 				if next == '\r' || next == '\n' {
 					ev.key = "submit"
 					ev.queue = true
-				} else if key := map[rune]string{'b': "word-left", 'f': "word-right", 'd': "kill-right", 127: "kill-left", 8: "kill-left"}[next]; key != "" {
+				} else if key := map[rune]string{'b': "word-left", 'f': "word-right", 'd': "kill-right", 'y': "yank-pop", 127: "kill-left", 8: "kill-left"}[next]; key != "" {
 					ev.key = key
 				} else if next == '[' || next == 'O' {
 					var seq string
@@ -124,7 +124,7 @@ func lines(in io.Reader, tty bool, out chan<- input) {
 							ev.text = display(strings.ReplaceAll(strings.ReplaceAll(strings.TrimSuffix(buf.String(), end), "\r\n", "\n"), "\r", "\n"))
 						}
 					} else {
-						ev.key = map[string]string{"A": "up", "B": "down", "C": "right", "D": "left", "H": "home", "F": "end", "3~": "delete", "Z": "cycle", "1;5D": "word-left", "1;5C": "word-right", "1;3D": "word-left", "1;3C": "word-right", "5~": "page-up", "6~": "page-down", "13;2u": "newline", "27;2;13~": "newline"}[seq]
+						ev.key = map[string]string{"A": "up", "B": "down", "C": "right", "D": "left", "H": "home", "F": "end", "3~": "delete", "Z": "cycle", "1;5D": "word-left", "1;5C": "word-right", "1;3D": "word-left", "1;3C": "word-right", "3;3~": "kill-right", "3;2~": "delete", "5;5~": "page-up", "6;5~": "page-down", "5~": "page-up", "6~": "page-down", "13;2u": "newline", "27;2;13~": "newline"}[seq]
 						if ev.key == "newline" {
 							ev.key = "add"
 							ev.text = "\n"
@@ -151,14 +151,15 @@ func lines(in io.Reader, tty bool, out chan<- input) {
 }
 
 type editor struct {
-	width      int
-	undo       []savedLine
-	last, kill string
-	line       []rune
-	pos        int
-	history    []string
-	back       int
-	saved      string
+	width   int
+	undo    []savedLine
+	last    string
+	cuts    []string
+	line    []rune
+	pos     int
+	history []string
+	back    int
+	saved   string
 }
 
 func (ed *editor) set(s string) { ed.line = []rune(s); ed.pos = len(ed.line) }

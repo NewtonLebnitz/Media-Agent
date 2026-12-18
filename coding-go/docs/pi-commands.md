@@ -59,7 +59,7 @@ Open an interactive terminal at least 17 columns wide and six rows tall. Use a w
 | Alt+B / Alt+F, Ctrl+Left / Ctrl+Right | Move by word in terminals that forward these keys. |
 | Home / End or Ctrl+A / Ctrl+E | Jump to the start or end of the current logical line. |
 | Ctrl+U / Ctrl+K | Cut to the beginning or end of the line. |
-| Ctrl+W / Alt+D, Ctrl+Y | Cut a word to the left or right. Insert the last cut. |
+| Ctrl+W / Alt+D, Ctrl+Y, Alt+Y | Cut a word to the left or right. Consecutive cuts combine. Ctrl+Y inserts the last cut. Alt+Y cycles earlier cuts immediately after insertion. Up to 32 entries share 128 KiB per session in memory. |
 | Ctrl+- | Undo an input edit. Submit or cancel clears undo. History is separate. |
 | Ctrl+D | Delete at the cursor. Exit when the draft is empty. |
 | Ctrl+J | Insert a newline. Shift+Enter also works when the terminal sends an extended key code. |

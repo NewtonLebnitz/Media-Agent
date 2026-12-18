@@ -77,3 +77,44 @@ func TestEditorByteBudget(t *testing.T) {
 		t.Fatal("undo crossed submit")
 	}
 }
+
+func TestPiCutHistory(t *testing.T) {
+	ed := editor{}
+	driveKeys(&ed, "one\ntwo\n三\x15\x15\x15\x19")
+	if string(ed.line) != "one\ntwo\n三" {
+		t.Fatal(ed)
+	}
+	driveKeys(&ed, "\x15\x19\x1by")
+	if string(ed.line) != "one\ntwo\ntwo\n三" {
+		t.Fatal(ed)
+	}
+	driveKeys(&ed, "\x1by")
+	if string(ed.line) != "one\ntwo\n三" {
+		t.Fatal(ed)
+	}
+	driveKeys(&ed, "\x01\x1by")
+	if ed.pos != 8 {
+		t.Fatal("rotate after movement")
+	}
+	w, _, _ := fixture(t)
+	ed.restore(w)
+	if len(ed.cuts) != 0 {
+		t.Fatal("cut crossed session")
+	}
+}
+func TestPiCutLimit(t *testing.T) {
+	ed := editor{cuts: []string{"long", "a"}, last: "yank"}
+	ed.set(strings.Repeat("a", promptLimit))
+	ed.pasteCut(true)
+	if ed.pos != promptLimit || ed.cuts[1] != "a" {
+		t.Fatal("rotation overflow")
+	}
+	ed.forget()
+	for i := 0; i < 40; i++ {
+		ed.insert("part")
+		ed.edit(input{key: "clear"})
+	}
+	if len(ed.cuts) != 32 {
+		t.Fatal(len(ed.cuts))
+	}
+}

@@ -86,19 +86,70 @@ func (ed *editor) recordUndo(key string) {
 	}
 	ed.undo = append(ed.undo, savedLine{string(ed.line), ed.pos})
 }
+
+// Adjacent cuts are one undoable action per key and one paste entry.
+// Keep the most recent entries within a single prompt's byte budget.
 func (ed *editor) cut(a, b int) {
 	if a >= b {
 		return
 	}
 	ed.recordUndo("kill")
-	if b-a <= 8192 {
-		ed.kill = string(ed.line[a:b])
-	} else {
-		ed.kill = ""
+	value := string(ed.line[a:b])
+	if n := len(ed.cuts); ed.last == "kill" && n > 0 {
+		if a < ed.pos {
+			value += ed.cuts[n-1]
+		} else {
+			value = ed.cuts[n-1] + value
+		}
+		ed.cuts = slices.Delete(ed.cuts, n-1, n)
 	}
+	ed.cuts = append(ed.cuts, value)
+	total := 0
+	for i := len(ed.cuts) - 1; i >= 0; i-- {
+		total += len(ed.cuts[i])
+		if total > promptLimit || len(ed.cuts)-i > 32 {
+			ed.cuts = slices.Delete(ed.cuts, 0, i+1)
+			break
+		}
+	}
+	ed.last = "kill"
+	ed.back = 0
 	ed.line = slices.Delete(ed.line, a, b)
 	ed.pos = a
 }
+
+func (ed *editor) pasteCut(rotate bool) {
+	n := len(ed.cuts)
+	if n == 0 {
+		return
+	}
+	start := ed.pos
+	value := ed.cuts[n-1]
+	if rotate {
+		if ed.last != "yank" || n < 2 {
+			return
+		}
+		start -= utf8.RuneCountInString(value)
+		if start < 0 || string(ed.line[start:ed.pos]) != value {
+			return
+		}
+		value = ed.cuts[n-2]
+	}
+	if len(string(ed.line[:start]))+len(value)+len(string(ed.line[ed.pos:])) > promptLimit {
+		return
+	}
+	ed.recordUndo("yank")
+	if rotate {
+		old := ed.cuts[n-1]
+		copy(ed.cuts[1:], ed.cuts[:n-1])
+		ed.cuts[0] = old
+	}
+	ed.line = slices.Replace(ed.line, start, ed.pos, []rune(value)...)
+	ed.pos = start + utf8.RuneCountInString(value)
+	ed.last = "yank"
+	ed.back = 0
+}
+
 func (ed *editor) bounds() (int, int) {
 	a, b := ed.pos, ed.pos
 	for a > 0 && ed.line[a-1] != '\n' {
@@ -212,6 +263,31 @@ func (ed *editor) edit(ev input) {
 		ed.insert(ev.text)
 		return
 	}
+	switch ev.key {
+	case "clear":
+		a, _ := ed.bounds()
+		if a == ed.pos && a > 0 {
+			a--
+		}
+		ed.cut(a, ed.pos)
+		return
+	case "kill-end":
+		_, b := ed.bounds()
+		if b == ed.pos && b < len(ed.line) {
+			b++
+		}
+		ed.cut(ed.pos, b)
+		return
+	case "kill-left":
+		ed.cut(ed.word(true), ed.pos)
+		return
+	case "kill-right":
+		ed.cut(ed.pos, ed.word(false))
+		return
+	case "yank", "yank-pop":
+		ed.pasteCut(ev.key == "yank-pop")
+		return
+	}
 	ed.last = ev.key
 	switch ev.key {
 	case "left":
@@ -239,24 +315,6 @@ func (ed *editor) edit(ev input) {
 		}
 		ed.line = slices.Delete(ed.line, a, b)
 		ed.pos = a
-	case "clear":
-		a, _ := ed.bounds()
-		if a == ed.pos && a > 0 {
-			a--
-		}
-		ed.cut(a, ed.pos)
-	case "kill-end":
-		_, b := ed.bounds()
-		if b == ed.pos && b < len(ed.line) {
-			b++
-		}
-		ed.cut(ed.pos, b)
-	case "kill-left":
-		ed.cut(ed.word(true), ed.pos)
-	case "kill-right":
-		ed.cut(ed.pos, ed.word(false))
-	case "yank":
-		ed.insert(ed.kill)
 	case "undo":
 		if n := len(ed.undo); n > 0 {
 			old := ed.undo[n-1]

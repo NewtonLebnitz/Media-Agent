@@ -31,7 +31,7 @@ type catalog struct {
 }
 
 const promptLimit = 128 << 10
-const shortcuts = "Enter submit/steer · Alt+Enter follow-up · Esc cancel · Tab complete · Shift+Tab thinking · ↑/↓ history · ←/→ move · Ctrl+A/E home/end · Ctrl+U/K cut before/after cursor · Ctrl+W/Alt+D cut word · Ctrl+Y paste cut · Ctrl+- undo · Ctrl+J newline · PgUp/PgDn scroll · Ctrl+P model · Ctrl+O tool details · Ctrl+D delete or exit when empty"
+const shortcuts = "Enter submit/steer · Alt+Enter follow-up · Esc cancel · Tab complete · Shift+Tab thinking · ↑/↓ history · ←/→ move · Ctrl+A/E home/end · Ctrl+U/K cut before/after cursor · Ctrl+W/Alt+D cut word · Ctrl+Y paste cut · Alt+Y cycle cuts · Ctrl+- undo · Ctrl+J newline · PgUp/PgDn scroll · Ctrl+P model · Ctrl+O tool details · Ctrl+D delete or exit when empty"
 
 var safeTitle = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$`)
 

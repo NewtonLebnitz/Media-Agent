@@ -632,7 +632,8 @@ func (w *Workspace) editableInput(text string) bool {
 	return true
 }
 func (ed *editor) restore(w *Workspace) {
-	ed.kill = ""
+	ed.cuts = nil
+	ed.last = ""
 	ed.undo = nil
 	ed.history = nil
 	ed.back = 0
