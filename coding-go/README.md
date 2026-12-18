@@ -1,6 +1,6 @@
-# Coding Agent 0.2.0-alpha.8
+# Coding Agent 0.2.0-alpha.9
 
-**Start here** · [Use the coding terminal](PI.md) on Windows or Linux. Ask a question, inspect text, edit several files in a working copy and apply only the files you have reviewed. Start offline with `media-code --demo`. Live chat requires an explicit DeepSeek opt-in. Isolated Go checks require Linux.
+**Start here** · [Use the coding terminal](PI.md) on Windows or Linux. Ask a question, inspect text, edit several files in a working copy and apply only the files you have reviewed. Start offline with `media-code --demo`. Live chat requires an explicit DeepSeek opt-in. Isolated Go checks run on Linux or through an opt-in Windows WSL worker.
 
 ## Earlier Linux workflows
 

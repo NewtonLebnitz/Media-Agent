@@ -95,7 +95,7 @@ func Run(ctx context.Context, args []string) error {
 				return e
 			}
 			fmt.Println("Offline scripted rehearsal. Usage counters are synthetic.")
-			return boundedTrial(ctx, home, trial, fn, os.Stdout, limit)
+			return performTrial(ctx, home, trial, fn, os.Stdout, limit, "rehearsal")
 		}
 		if !live {
 			return runTrial(ctx, "", trial, nil, os.Stdout)
@@ -110,7 +110,7 @@ func Run(ctx context.Context, args []string) error {
 		if e != nil {
 			return e
 		}
-		return boundedTrial(ctx, home, trial, fn, os.Stdout, limit)
+		return performTrial(ctx, home, trial, fn, os.Stdout, limit, "live")
 	}
 	if cont {
 		id = "latest"

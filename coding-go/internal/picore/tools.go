@@ -174,6 +174,9 @@ func (w *Workspace) execute(ctx context.Context, c Call, p Permit) (string, erro
 			return "", errors.New("exercise edits must be small pure Go functions without imports or new declarations")
 		}
 		w.View = v
+		if p.Commands {
+			w.Test = fullTest
+		}
 		w.Tested = ""
 		w.clearSelection()
 		delete(w.seen, a.Path)

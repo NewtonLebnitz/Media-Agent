@@ -87,6 +87,8 @@ type trialRequest struct {
 }
 type trialReport struct {
 	Task, Model, Snapshot, Session string
+	Mode                           string
+	Iterated                       bool
 	Requests                       []trialRequest
 	Changes                        []string
 	Verified                       bool
@@ -100,6 +102,9 @@ func runTrial(ctx context.Context, home, name string, provider Provider, out io.
 	return boundedTrial(ctx, home, name, provider, out, taskCap)
 }
 func boundedTrial(ctx context.Context, home, name string, provider Provider, out io.Writer, limit int) error {
+	return performTrial(ctx, home, name, provider, out, limit, "offline")
+}
+func performTrial(ctx context.Context, home, name string, provider Provider, out io.Writer, limit int, mode string) error {
 	if limit < 1 || limit > taskCap {
 		return errors.New("invalid request limit")
 	}
@@ -133,7 +138,10 @@ func boundedTrial(ctx context.Context, home, name string, provider Provider, out
 		return errors.New("trial directory exists or cannot be created. No request sent")
 	}
 	w := &Workspace{requestLimit: limit, Session: &Session{Project: "embedded:caption", ID: nonce(), Base: base, View: base.clone()}, folder: dir, seen: map[string]string{}}
-	report := trialReport{Task: name, Model: model, Snapshot: fingerprint(base), Session: w.ID}
+	report := trialReport{Task: name, Mode: mode, Snapshot: fingerprint(base), Session: w.ID}
+	if mode == "live" {
+		report.Model = model
+	}
 	start := time.Now()
 	metered := func(ctx context.Context, body []byte, emit func(string)) (answer, error) {
 		if len(report.Requests) >= limit || len(body) > requestMax {
@@ -165,6 +173,13 @@ func boundedTrial(ctx context.Context, home, name string, provider Provider, out
 	if p.Commands {
 		report.Checks = w.Checks
 		report.Verified = proofOfRepair(w)
+		if report.Verified {
+			for _, mid := range w.Checks[1 : len(w.Checks)-1] {
+				if mid.Status == "failed" && mid.Command == fullTest && mid.Exit == 1 && mid.FailedTest != "" && mid.Snapshot != report.Snapshot && mid.Snapshot != w.Tested {
+					report.Iterated = true
+				}
+			}
+		}
 		for _, c := range w.Checks {
 			fmt.Fprintf(out, "check %s %s %dms\n", c.Snapshot[:12], c.Status, c.DurationMS)
 		}
@@ -175,7 +190,14 @@ func boundedTrial(ctx context.Context, home, name string, provider Provider, out
 	if saveErr := persist(filepath.Join(dir, "receipt.json"), report); saveErr != nil {
 		return saveErr
 	}
-	fmt.Fprintf(out, "%s: %d requests, %d input, %d output, %d ms, %d changed files, %d unknown charges\n", name, w.Requests, w.Input, w.Output, report.ElapsedMS, len(report.Changes), report.Unknown)
+	if mode == "live" {
+		fmt.Fprintf(out, "%s: %d requests, %d input, %d output, %d ms, %d changed files, %d unknown charges\n", name, w.Requests, w.Input, w.Output, report.ElapsedMS, len(report.Changes), report.Unknown)
+	} else {
+		fmt.Fprintf(out, "%s: offline, no model requests, %d ms, %d changed files\n", name, report.ElapsedMS, len(report.Changes))
+	}
+	if p.Commands {
+		fmt.Fprintf(out, "Verified repair: %t. Distinct intermediate failure: %t.\n", report.Verified, report.Iterated)
+	}
 	return e
 }
 

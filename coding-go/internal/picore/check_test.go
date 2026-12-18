@@ -132,7 +132,9 @@ func TestNoEarlySuccess(t *testing.T) {
 	fake := turn{w, Permit{Edit: true, Commands: true}, func(context.Context, []byte, func(string)) (answer, error) {
 		return answer{Message: Message{Role: "assistant", Content: "All tests passed"}, Input: 1, Output: 1}, nil
 	}, func(string) {}, nil}
-	_ = fake.run(ctx, "fix")
+	if err := fake.run(ctx, "fix"); err == nil {
+		t.Fatal("unsupported claim accepted")
+	}
 	if proofOfRepair(w) || w.Tested != "" || !runner.closed {
 		t.Fatal("unsupported success")
 	}

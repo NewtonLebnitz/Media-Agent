@@ -41,7 +41,7 @@ func (t turn) run(parent context.Context, prompt string) error {
 	ctx, cancel := context.WithTimeout(parent, 5*time.Minute)
 	defer cancel()
 	w.clearSelection()
-	if t.permissions.Commands && t.permissions.Edit {
+	if w.challenge {
 		w.Test = fullTest
 	}
 	w.History = append(w.History, Message{Role: "user", Content: prompt})
@@ -149,6 +149,9 @@ func (t turn) run(parent context.Context, prompt string) error {
 			t.emit("\n[additional instruction received]\n")
 		default:
 			if len(a.Message.Calls) == 0 {
+				if t.permissions.Commands && (w.challenge || len(changes(w.Base, w.View)) > 0) && w.Tested != fingerprint(w.View) {
+					return errors.New("unverified: no matching full test pass. Check /checks and /diff")
+				}
 				return nil
 			}
 		}

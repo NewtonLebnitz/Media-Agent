@@ -1,4 +1,4 @@
-# Coding terminal · 0.2.0-alpha.8
+# Coding terminal · 0.2.0-alpha.9
 
 Start in a small, trusted project. Ask questions, inspect files and change a separate working copy. Review the exact files you want to keep. Only a command you type in the interactive terminal can write those changes back.
 
@@ -43,7 +43,7 @@ Check the numbered paths before applying. In this example only README.md goes to
 
 Run `media-code --live` from the target directory and enter a fresh DeepSeek key at the hidden prompt. Never paste a key in a chat, command argument or plain text file. Check `/scope` and `/history` before granting access. Try “Find where the duration loses milliseconds. Explain what happens before making any edits.”
 
-Each new task asks once. Type **1** for reading and searching, **2** to also edit the copy or **3** to also allow isolated Go checks on Linux. Permission ends with that task. Press Esc to decline. A model cannot approve its own actions, apply changes, install packages, delete files or push code.
+Each new task asks once. Type **1** for reading and searching, **2** to also edit the copy or **3** to also allow isolated Go checks on Linux or WSL. Permission ends with that task. Press Esc to decline. A model cannot approve its own actions, apply changes, install packages, delete files or push code.
 
 - A live task can send the prompt, file names, requested text, previous messages and tool output to `api.deepseek.com`. The model is `deepseek-flash`. Inspect what you share. Prior history can include text from earlier versions of files.
 - Each task gets at most eight requests, five minutes, 16 KiB per request body and 512 output tokens per response. Old exchanges may drop out of the request. These limits do not guarantee a price. A new task gets a fresh allowance.
@@ -75,9 +75,43 @@ The following Windows command **starts a billable task immediately**. The explic
 .\media-code.exe --trial explain --live --requests 4 --key-file $privateKeyPath --home $runDirectory
 ```
 
-The live trial uses the normal model loop, prompt and tools. It never loads your checkout or old conversations. It cannot run a process or apply changes. A private session record keeps the proposed files and tool history. The receipt records request sizes, elapsed times, token counts and changed paths. Completion only means a final answer arrived. Inspect the result and verify code in isolation before using it.
+The live trial uses the normal model loop, prompt and tools. It never loads your checkout or old conversations. The explain, repair and feature exercises cannot run a process or apply changes. A private session record keeps the proposed files and tool history. The receipt records request sizes, elapsed times, token counts and changed paths. Completion only means a final answer arrived. Inspect the result and verify code in isolation before using it.
 
 Complete JSON replies are the default. Use `--stream` for experimental streaming in an interactive live session. Only complete tool calls run. If a reply reaches the output limit and includes valid usage, the host can ask once for a shorter decision within the remaining allowance. Unknown charges stop that session. Lower the request cap with `--requests 1` through `--requests 8`.
+
+## Test, fix and test again
+
+Start the interactive terminal on a trusted Go project. Ask for a repair and choose **3**. The model can run the existing test suite, see failures, change implementation files and run the suite again. Existing Go tests, go.mod and go.sum are protected. New Go tests are allowed in a regular session. Run `/checks` to see the checked snapshots, results, exit codes and times. Only a successful `go test ./...` on the exact selected files satisfies the application gate in this mode. A build, a package-only check, skipped tests and an earlier pass do not qualify.
+
+The current working copy is a text snapshot. Start with small, self-contained projects. A missing compiler, unsupported dependency, low memory or unavailable isolation can leave a task unverified. Escape stops active work. Use `/diff`, `/select` and `/test` to review a different combination. Only an explicit interactive application writes to the original directory.
+
+### Windows test worker
+
+This experimental bridge requires WSL 2, an existing Ubuntu-20.04 x86-64 distribution with unprivileged user namespaces, and private session storage on F:. It uses two explicit local paths. Set these for one process only. The runner does not install packages or download missing files.
+
+| Variable | Input verified by the [worker](internal/picore/wsl.sh) |
+| --- | --- |
+| MEDIA_CODE_GO_ARCHIVE | Official Go 1.27.4 linux-amd64 tar.gz on F:. SHA-256 `7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840` |
+| MEDIA_CODE_BWRAP | Extracted usr/bin/bwrap from Ubuntu's bubblewrap 0.4.0-1ubuntu4.1 amd64 package, on F:. Executable SHA-256 `af662c55cd85178a58da083220a9348c4a7d3c24333fd0bc7badb18c93392987` |
+
+The Windows process handles the provider and credentials. A task can have one active worker. The Linux worker starts with an empty environment apart from a fixed path and locale. It verifies both tools, unpacks the SDK into a private memory mount, checks isolation and primes a cache with a trusted probe. Each check gets read-only source, a fresh copy of that cache and an isolated network namespace. The test command uses one Go scheduler thread, count=1, an eight-second test timeout and vet disabled. CI runs vet separately. Windows checks RAM and commit headroom before starting WSL, after boot and during execution. These checks cannot cap the memory of the WSL VM or protect against hostile code. Use reviewed projects only.
+
+### Two small repair exercises
+
+Preview `--trial verify-frames` or `--trial verify-window`. The first has a rounding error. The second has two defects in different files. Neither loads a checkout. Choose a fresh private output directory for each run.
+
+```powershell
+.\media-code.exe --trial verify-window
+.\media-code.exe --trial verify-window --rehearse --home $offlineDirectory
+```
+
+Rehearsal scripts only the tool choices. It actually compiles and runs the tests. It makes no API requests. To let DeepSeek choose its own actions, use the next command **only when you want a paid run** with a configured Windows key and a fresh directory.
+
+```powershell
+.\media-code.exe --trial verify-window --live --key-file $privateKeyPath --home $liveDirectory
+```
+
+These exercises allow only the full test command and edits to existing small integer functions. Inspect the private receipt. `Completed` indicates a final response. `Verified` additionally requires a named test failure on the original and a full pass on a changed snapshot. To show an iterative repair, check for another failure on a distinct intermediate snapshot. A single successful edit does not demonstrate that behavior.
 
 ## Everyday controls
 
@@ -99,7 +133,7 @@ Complete JSON replies are the default. Use `--stream` for experimental streaming
 
 Session snapshots, conversation logs and backups are **plain text**. Use a private directory outside the project. The default is `.runtime/sessions` beside the executable. Override it with `--home` or `MEDIA_CODE_HOME`. Use one state directory per installation. Concurrent sessions for the same project and state directory are locked out. Print runs also save records. Resume checks the current source, preserves independent changes and refuses conflicts.
 
-**Commands.** The four tools share the same copy. The `bash` tool understands a small set of commands. Listing, literal search, file reads and Git-style diffs are built in. Only `go test .`, `go test ./...` and `go build ./...` can launch programs. These require a Linux Go SDK and working Bubblewrap, or an explicitly configured local Docker image ID in `MEDIA_CODE_TEST_IMAGE` (`sha256:` plus 64 lowercase hex digits, with Bash and its libraries). No image is pulled. Tests run without network or cgo, with read-only source and a fresh cache. Projects that need downloaded dependencies or excluded files may fail. Windows refuses these commands. Use trusted projects only.
+**Commands.** The four tools share the same copy. The `bash` tool understands a small set of commands. Listing, literal search, file reads and Git-style diffs are built in. Only `go test .`, `go test ./...` and `go build ./...` can launch programs. These require a Linux Go SDK and working Bubblewrap, or an explicitly configured local Docker image ID in `MEDIA_CODE_TEST_IMAGE` (`sha256:` plus 64 lowercase hex digits, with Bash and its libraries). No image is pulled. Tests run without network or cgo, with read-only source and a fresh cache. Projects that need downloaded dependencies or excluded files may fail. Windows requires the optional WSL worker described above. Use trusted projects only.
 
 **Application.** The host checks selected Go and JSON syntax. If a test ran, the selected combination must have a matching pass. A build alone is not a test. Without test evidence the review says so. Application checks the snapshot for conflicts, saves and verifies a backup, writes the selected files and reads them back. Multiple files do not form one atomic transaction. Avoid concurrent external writes. Partial application requires manual recovery. No Git commit is created.
 
