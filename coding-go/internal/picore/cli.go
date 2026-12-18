@@ -14,10 +14,12 @@ import (
 )
 
 const help = "media-code [chat] [-c | -r ID] [--live] [--key-file DPAPI_PATH] [--trial TASK] [-p prompt] [--home PRIVATE_DIRECTORY] [--demo]\nWithout --live the console is offline. /help lists local tools."
-const commands = `/name TITLE   /search TEXT   /tree [ID]   /fork [USER_ID]   /clone   /copy (print)
-/export NAME.html or NAME.jsonl   /import NAME.jsonl   /compact [focus]
+const commands = `/name TITLE   /search TEXT   /tree [ID]   /fork [USER_ID]   /clone   /copy (clipboard in terminal)
+/login [deepseek|github]   /logout [deepseek|github]   /share   /bug DESCRIPTION
+/export NAME.html or [--tree] NAME.jsonl   /import NAME.jsonl   /compact [focus]
 /trust [on|off]   /resources   /reload   /skills   /templates   /expand PROMPT
 /model [ID]  /scoped-models [ID,ID]   /thinking [off|low|high|max]   /settings   /theme   /hotkeys   /changelog
+/steering MODE  /follow-up MODE   /auto-compact on|off   /auto-retry on|off
 /ls [PATH]   /grep REGEX   /find GLOB
 /files  /read FILE  /bash grep TEXT  /bash git diff  /scope
 /write FILE :: CONTENT     /edit FILE :: OLD :: NEW   (read first)
@@ -32,7 +34,7 @@ func IsCommand(args []string) bool {
 		return term.IsTerminal(int(os.Stdin.Fd()))
 	}
 	switch args[0] {
-	case "--tools", "-t", "--no-tools", "-nt", "--mode", "--list-models", "--allow", "--model", "--session-dir", "--name", "--session", "--thinking", "chat", "--requests", "--stream", "--max-output", "--require-new-tests", "--prepare-cache", "--rehearse", "--trial", "--key-file", "--live", "--demo", "-c", "--continue", "-r", "--resume", "-p", "--print", "--home":
+	case "--tools", "-t", "--no-tools", "-nt", "--mode", "--rpc-commands", "--list-models", "--allow", "--model", "--session-dir", "--name", "--session", "--thinking", "chat", "--requests", "--stream", "--max-output", "--require-new-tests", "--prepare-cache", "--rehearse", "--trial", "--key-file", "--live", "--demo", "-c", "--continue", "-r", "--resume", "-p", "--print", "--home":
 		return true
 	}
 	return false
@@ -56,7 +58,7 @@ func Run(ctx context.Context, args []string) error {
 	flags.BoolVar(&prepare, "prepare-cache", false, "Windows only. Export the trusted WSL probe cache into an existing private --home directory")
 	flags.BoolVar(&rehearse, "rehearse", false, "exercise the offline test runner on a fixed public repair")
 	var limit, outputLimit int
-	var mode, allow, selectedModel, title string
+	var mode, allow, selectedModel, title, rpcCommands string
 	var listModels, noTools bool
 	var filter string
 	for _, n := range []string{"t", "tools"} {
@@ -68,6 +70,7 @@ func Run(ctx context.Context, args []string) error {
 	flags.BoolVar(&listModels, "list-models", false, "list configured models")
 	flags.StringVar(&selectedModel, "model", model, "deepseek-flash")
 	flags.StringVar(&mode, "mode", "text", "text, json or rpc")
+	flags.StringVar(&rpcCommands, "rpc-commands", "", "authorize offline RPC commands: read or test")
 	flags.StringVar(&allow, "allow", "", "authorize one live JSON/RPC task: read, work or test")
 	flags.StringVar(&title, "name", "", "name the session")
 
@@ -126,6 +129,12 @@ func Run(ctx context.Context, args []string) error {
 	permission, authorized := consent(allow)
 	if allow != "" && (!machine || !live) || machine && (demo || prepare || trial != "" || rehearse || mode == "rpc" && once != "" || mode == "json" && once == "" || live && (!authorized || keyFile == "")) {
 		return errors.New("use --mode json PROMPT or --mode rpc. Live structured tasks require --key-file and explicit --allow read, work or test")
+	}
+	if rpcCommands != "" {
+		if mode != "rpc" || live || rpcCommands != "read" && rpcCommands != "test" {
+			return errors.New("--rpc-commands read|test is for offline RPC only")
+		}
+		permission, authorized = consent(rpcCommands)
 	}
 	if !validName(title) {
 		return errScope
@@ -215,6 +224,8 @@ func Run(ctx context.Context, args []string) error {
 		return e
 	}
 	defer w.close()
+	w.online = live
+	w.rpcShell = mode == "rpc" && authorized
 	w.allowed = enabled
 	w.selectedModel = selectedModel
 	w.modelLocked = live && machine
@@ -248,12 +259,18 @@ func Run(ctx context.Context, args []string) error {
 	var modelFn Provider
 	if live {
 		fmt.Fprintln(os.Stderr, display(w.info()))
+		if keyFile == "" && !machine && once == "" {
+			if _, err := os.Lstat(w.managedKey()); err == nil {
+				keyFile = w.managedKey()
+				w.managedLogin = true
+			}
+		}
 		if keyFile != "" {
 			modelFn, e = providerFromFile(keyFile)
 			if e != nil {
 				return e
 			}
-		} else {
+		} else if once != "" {
 			fmt.Fprint(os.Stderr, "DeepSeek key (hidden, process only, no request yet): ")
 			key, e := term.ReadPassword(int(os.Stdin.Fd()))
 			fmt.Fprintln(os.Stderr)
@@ -308,7 +325,7 @@ func (w *Workspace) local(ctx context.Context, line string, interactive bool) (s
 	switch name {
 	case "/help":
 		return commands + "\n" + w.resources.list(), nil
-	case "/trust", "/reload", "/skills", "/templates", "/settings", "/thinking", "/model", "/scoped-models", "/hotkeys", "/changelog", "/resources", "/theme":
+	case "/steering", "/follow-up", "/auto-compact", "/auto-retry", "/trust", "/reload", "/skills", "/templates", "/settings", "/thinking", "/model", "/scoped-models", "/hotkeys", "/changelog", "/resources", "/theme":
 		return w.configureCommand(name, arg, interactive)
 	case "/expand":
 		return w.expand(arg)

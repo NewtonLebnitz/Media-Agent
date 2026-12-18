@@ -1,10 +1,12 @@
-# Coding Agent 0.5.0-rc.1
+# Coding Agent 0.6.0-rc.1
 
 Use the [coding terminal](PI.md) on Windows or Linux. Start in a small trusted folder, review the text the model can see and ask for a change. The agent edits a separate copy. Only your explicit approval in the terminal can apply it.
 
 See [connection diagnostics and retry limits](docs/transport.md) for details on the new `/network` command.
 
 [Terminal features and limits](docs/pi-commands.md) · [Go SDK](sdk) · [Original loop tests](docs/pi-stage-one.md)
+
+Use `/settings` to choose a model, thinking level or queue mode. Filter `/resume` and `/tree` by typing. [Import a Pi v3 text history](docs/pi-commands.md#exchange-a-text-history) or export a review page without starting a web server.
 
 ## First run
 

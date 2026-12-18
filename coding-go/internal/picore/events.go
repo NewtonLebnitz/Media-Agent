@@ -76,7 +76,7 @@ func (w *Workspace) entries(tree bool) record {
 	return record{"entries": entries}
 }
 func (w *Workspace) state() record {
-	return record{"sessionId": w.ID, "sessionName": w.Name, "model": modelInfo(w.modelID()), "estimatedUSD": w.EstimatedUSD, "thinkingLevel": w.effort, "isStreaming": false, "contextWindow": contextTokens, "messageCount": len(w.History), "tokens": record{"input": w.Input, "output": w.Output, "total": w.Input + w.Output}, "unknownUsage": w.Unknown, "requests": w.Requests, "pending": w.Pending}
+	return record{"steeringMode": queueMode(w.steerAll), "followUpMode": queueMode(w.followAll), "autoCompactionEnabled": !w.noCompact, "autoRetryEnabled": !w.noRetry, "sessionId": w.ID, "sessionName": w.Name, "model": modelInfo(w.modelID()), "estimatedUSD": w.EstimatedUSD, "thinkingLevel": w.effort, "isStreaming": false, "contextWindow": contextTokens, "messageCount": len(w.History), "tokens": record{"input": w.Input, "output": w.Output, "total": w.Input + w.Output}, "unknownUsage": w.Unknown, "requests": w.Requests, "pending": w.Pending}
 }
 func modelInfo(id string) record {
 	return record{"provider": "deepseek", "id": id, "contextWindow": contextTokens, "maxTokens": answerMax, "reasoning": true}

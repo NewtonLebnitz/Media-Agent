@@ -27,10 +27,34 @@ type command struct {
 	Provider           string
 	CustomInstructions string
 	StreamingBehavior  string
+	Mode               string
+	Enabled            *bool
+	Command            string
+	ExcludeFromContext bool
 }
 
 func (w *Workspace) inspect(ctx context.Context, c command) (record, error) {
 	switch c.Type {
+	case "set_steering_mode", "set_follow_up_mode":
+		if c.Mode != "all" && c.Mode != "one-at-a-time" {
+			return nil, errScope
+		}
+		if c.Type == "set_steering_mode" {
+			w.steerAll = c.Mode == "all"
+		} else {
+			w.followAll = c.Mode == "all"
+		}
+		return record{"mode": c.Mode}, nil
+	case "set_auto_compaction", "set_auto_retry":
+		if c.Enabled == nil {
+			return nil, errScope
+		}
+		if c.Type == "set_auto_compaction" {
+			w.noCompact = !*c.Enabled
+		} else {
+			w.noRetry = !*c.Enabled
+		}
+		return record{"enabled": *c.Enabled}, nil
 	case "get_state", "get_session_stats":
 		return w.state(), nil
 	case "get_messages":
@@ -177,6 +201,8 @@ func wire(ctx context.Context, w *Workspace, provider Provider, p Permit, mode, 
 	var stop context.CancelFunc
 	var steering, follow chan string
 	var done chan error
+	var shell bool
+	var shellReply record
 	var last error
 	defer func() {
 		if stop != nil {
@@ -196,6 +222,11 @@ func wire(ctx context.Context, w *Workspace, provider Provider, p Permit, mode, 
 			stop = nil
 			done = nil
 			w.follow = nil
+			if shell {
+				send(shellReply)
+				shellReply = nil
+			}
+			shell = false
 			if last != nil {
 				send(record{"type": "error", "error": last.Error()})
 			}
@@ -206,6 +237,19 @@ func wire(ctx context.Context, w *Workspace, provider Provider, p Permit, mode, 
 			}
 			response := record{"type": "response", "id": c.ID, "command": c.Type, "success": true}
 			fail := func(msg string) { response["success"] = false; response["error"] = msg; send(response) }
+			if c.Type == "abort_retry" {
+				response["data"] = record{"aborted": w.abortRetry()}
+				send(response)
+				continue
+			}
+			if c.Type == "abort_bash" {
+				if shell && stop != nil {
+					stop()
+				}
+				response["data"] = record{"aborted": shell}
+				send(response)
+				continue
+			}
 			if stop != nil {
 				switch c.Type {
 				case "abort":
@@ -249,6 +293,45 @@ func wire(ctx context.Context, w *Workspace, provider Provider, p Permit, mode, 
 					continue
 				}
 				send(response)
+				continue
+			}
+			if c.Type == "bash" {
+				arg := strings.TrimSpace(c.Command)
+				if !w.rpcShell || !w.permittedTool("bash") || w.ID != authorizedID || w.Unknown > 0 || w.Pending || userMessage(arg) != nil || strings.ContainsAny(arg, "\r\n") || strings.HasPrefix(arg, "!") || !p.Commands && (strings.HasPrefix(arg, "gofmt ") || isRun(arg)) {
+					fail("command not authorized for this session")
+					continue
+				}
+				shell = true
+				shellReply = response
+				steering = nil
+				follow = nil
+				busy = w.state()
+				busy["isBashRunning"] = true
+				work, stopTask := context.WithCancel(ctx)
+				stop = stopTask
+				done = make(chan error, 1)
+				go func(ch chan error) {
+					prefix := "!"
+					if c.ExcludeFromContext {
+						prefix = "!!"
+					}
+					before := len(w.Checks)
+					out, e := w.bang(work, prefix+arg)
+					if e != nil && !errors.Is(e, context.Canceled) {
+						response["success"] = false
+						response["error"] = e.Error()
+					} else {
+						exit := 0
+						if len(w.Checks) > before {
+							exit = w.Checks[len(w.Checks)-1].Exit
+						}
+						if e != nil {
+							exit = -1
+						}
+						response["data"] = record{"output": out, "exitCode": exit, "cancelled": e != nil, "truncated": strings.Contains(out, "[truncated]")}
+					}
+					ch <- nil
+				}(done)
 				continue
 			}
 			if c.Type == "prompt" || c.Type == "compact" {
@@ -310,4 +393,11 @@ func wire(ctx context.Context, w *Workspace, provider Provider, p Permit, mode, 
 		return failed
 	}
 	return last
+}
+
+func queueMode(all bool) string {
+	if all {
+		return "all"
+	}
+	return "one-at-a-time"
 }

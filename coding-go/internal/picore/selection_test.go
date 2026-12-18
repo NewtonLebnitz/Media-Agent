@@ -49,7 +49,7 @@ func TestScopedModelsAndTools(t *testing.T) {
 	}
 }
 func TestCLIGates(t *testing.T) {
-	for _, args := range [][]string{{"--mode", "rpc", "--live"}, {"--mode", "rpc", "--allow", "test"}, {"--mode", "json"}, {"--model", "unknown"}, {"--tools", "ls", "--no-tools"}, {"--trial", "repair", "--model", proModel}} {
+	for _, args := range [][]string{{"--rpc-commands", "test"}, {"--mode", "rpc", "--rpc-commands", "wrong"}, {"--mode", "rpc", "--live", "--rpc-commands", "read", "--key-file", "unused", "--allow", "test"}, {"--mode", "rpc", "--live"}, {"--mode", "rpc", "--allow", "test"}, {"--mode", "json"}, {"--model", "unknown"}, {"--tools", "ls", "--no-tools"}, {"--trial", "repair", "--model", proModel}} {
 		if Run(context.Background(), args) == nil {
 			t.Fatal("invalid options accepted", args)
 		}

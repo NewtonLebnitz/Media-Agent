@@ -1,4 +1,4 @@
-# Coding terminal · 0.5.0-rc.1
+# Coding terminal · 0.6.0-rc.1
 
 Start in a small, trusted project. Use `/hotkeys` for input controls and `/trust` for Markdown resources. Ask questions, inspect files and change a separate working copy. Review the exact files you want to keep. Only a command you type in the interactive terminal can write those changes back.
 
@@ -43,7 +43,7 @@ Check the numbered paths before applying. In this example only README.md goes to
 
 ## Ask a model
 
-Run `media-code --live` from the target directory and enter a fresh DeepSeek key at the hidden prompt. Never paste a key in a chat, command argument or plain text file. Check `/scope` and `/history` before granting access. Try “Find where the duration loses milliseconds. Explain what happens before making any edits.”
+Run `media-code --live` from the target directory. Choose `/login deepseek` for a temporary key or `/login deepseek save` on Windows to store a new encrypted project key. Enter the key only at the hidden prompt. See [account, sharing and import controls](docs/pi-commands.md). Never paste a key in a chat, command argument or plain text file. Check `/scope` and `/history` before granting access. Try “Find where the duration loses milliseconds. Explain what happens before making any edits.”
 
 Each new interactive task asks once. Programmatic mode requires an explicit process allowance for one paid task. Type **1** for reading and searching, **2** to also edit the copy or **3** to also allow isolated Go checks on Linux or WSL. Permission ends with that task. Press Esc to decline. A model cannot approve its own actions, apply changes, install packages, delete files or push code.
 

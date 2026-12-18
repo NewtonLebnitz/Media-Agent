@@ -254,11 +254,8 @@ func httpProvider(key string, transport http.RoundTripper) Provider {
 				if !temporary || attempt != 1 || ctx.Err() != nil {
 					return answer{}, fmt.Errorf("provider %s/%s: %w", x.Stage, x.Result, errNotSent)
 				}
-				emit(fmt.Sprintf("\n[Connection %s/%s before send. Reconnecting once.]\n", x.Stage, x.Result))
-				select {
-				case <-ctx.Done():
-					return answer{}, fmt.Errorf("%w: %w", ctx.Err(), errNotSent)
-				case <-time.After(350 * time.Millisecond):
+				if e := waitToRetry(ctx, emit, x); e != nil {
+					return answer{}, e
 				}
 				continue
 			}
@@ -295,4 +292,35 @@ func httpProvider(key string, transport http.RoundTripper) Provider {
 			return a, issue
 		}
 	}
+}
+
+type retrySettings struct{}
+
+// This applies only to the existing, provably unsent connection retry.
+// An ambiguous POST must never be replayed.
+func waitToRetry(ctx context.Context, emit func(string), x Exchange) error {
+	abort := make(chan struct{})
+	if w, ok := ctx.Value(retrySettings{}).(*Workspace); ok {
+		if w.noRetry {
+			return errNotSent
+		}
+		w.retryWait.Store(&abort)
+		defer w.retryWait.CompareAndSwap(&abort, nil)
+	}
+	emit(fmt.Sprintf("\n[Connection %s/%s before send. Reconnecting once.]\n", x.Stage, x.Result))
+	select {
+	case <-abort:
+		return fmt.Errorf("reconnection stopped: %w", errNotSent)
+	case <-ctx.Done():
+		return fmt.Errorf("%w: %w", ctx.Err(), errNotSent)
+	case <-time.After(350 * time.Millisecond):
+		return nil
+	}
+}
+func (w *Workspace) abortRetry() bool {
+	if ch := w.retryWait.Swap(nil); ch != nil {
+		close(*ch)
+		return true
+	}
+	return false
 }

@@ -72,6 +72,16 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 	output := make(chan update, 16)
 	current := ""
 	var ed editor
+	var menu *picker
+	leaveMenu := func() {
+		if menu != nil {
+			fmt.Fprint(os.Stderr, "\x1b[?25h\x1b[?1049l")
+			menu = nil
+		}
+	}
+	defer leaveMenu()
+	actions := desk{managed: w.managedLogin}
+	defer actions.close()
 	theme := w.options.Theme
 	w.verbose.Store(false)
 	ed.restore(w)
@@ -122,11 +132,13 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 		show(fmt.Sprintf("DeepSeek · up to %d requests, up to %d output tokens each including reasoning. The entire text copy, history and tool results are eligible. /scope to inspect.\n1 read/search   2 + edit copy   3 + run Go tests/build   Esc cancels", limit, w.outputCap()))
 	}
 	if once == "" {
-		show("media-code · 0.5.0-rc.1   /help   /diff   /session   /quit")
+		show("media-code · 0.6.0-rc.1   /help   /diff   /session   /quit")
 		show(w.info())
 		show(w.resources.list())
 		show(w.statusLine())
-		if provider == nil {
+		if provider == nil && w.online {
+			show("Use /login deepseek to enter a key privately.")
+		} else if provider == nil {
 			show("Offline · local commands only. Use --live for DeepSeek.")
 		}
 	} else {
@@ -165,12 +177,34 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 				inputs = nil
 				continue
 			}
+			if tty && menu != nil {
+				result, done := menu.input(event)
+				if !done {
+					write(menu.render())
+					continue
+				}
+				leaveMenu()
+				if result == "" {
+					prompt()
+					continue
+				}
+				ed.set(result)
+				event = input{key: "submit"}
+			}
+			if tty && actions.capture != "" {
+				if msg := actions.input(w, event, &provider); msg != "" {
+					write("\n")
+					show(msg)
+					prompt()
+				}
+				continue
+			}
 			s := event.text
 			if tty && !event.cancel {
 				switch event.key {
 				case "submit":
 					s = string(ed.line)
-					if waiting == "" {
+					if waiting == "" && !deskCommand(s) {
 						ed.remember(s)
 					}
 				case "tools":
@@ -240,6 +274,13 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 				prompt()
 				continue
 			}
+			if tty && stop == nil && waiting == "" && once == "" {
+				if next := w.choices(s); next != nil {
+					menu = next
+					write("\x1b[?1049h\x1b[?25l" + menu.render())
+					continue
+				}
+			}
 			if stop != nil {
 				if steering == nil || strings.HasPrefix(s, "!") || strings.HasPrefix(s, "/") || s == "应用" || s == "应用。" {
 					show("Wait for the current action or press Esc. No command queued.")
@@ -302,6 +343,17 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 					output <- update{done: true, err: err}
 				}(waiting, typed)
 				waiting = ""
+			} else if tty && deskCommand(s) {
+				msg, e := actions.action(ctx, w, s, &provider)
+				if e != nil {
+					show("! " + e.Error())
+				} else {
+					show(msg)
+				}
+				if actions.capture != "" {
+					write("hidden › ")
+					continue
+				}
 			} else if tty && (strings.HasPrefix(s, "!") || strings.Fields(s)[0] == "/test" || strings.Fields(s)[0] == "/bash") {
 				var localCtx context.Context
 				localCtx, stop = context.WithCancel(ctx)

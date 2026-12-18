@@ -207,6 +207,9 @@ func (t turn) compact(ctx context.Context, left int) (bool, error) {
 	if w.trialProfile || w.inputEstimate(w.visible(), 2048) < w.capacity()-reserveTokens {
 		return false, nil
 	}
+	if w.noCompact {
+		return false, contextFull
+	}
 	end := w.cut()
 	if end == 0 || left < 2 {
 		return false, contextFull

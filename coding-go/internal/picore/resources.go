@@ -13,9 +13,11 @@ import (
 )
 
 type preferences struct {
-	Trusted bool
-	Effort  string
-	Theme   string
+	SteerAll, FollowAll, NoCompact, NoRetry bool     `json:",omitempty"`
+	Cycle                                   []string `json:",omitempty"`
+	Trusted                                 bool
+	Effort                                  string
+	Theme                                   string
 }
 type resource struct {
 	Name, Path, Description, Body string
@@ -51,6 +53,12 @@ func (w *Workspace) configure() error {
 	if opts.Theme == "" {
 		opts.Theme = "plain"
 	}
+	if len(opts.Cycle) > 0 {
+		if _, e := w.modelScope(strings.Join(opts.Cycle, ",")); e != nil {
+			return errScope
+		}
+	}
+	w.steerAll, w.followAll, w.noCompact, w.noRetry = opts.SteerAll, opts.FollowAll, opts.NoCompact, opts.NoRetry
 	w.options = opts
 	w.resources = catalog{}
 	if !opts.Trusted {
@@ -111,15 +119,47 @@ func (w *Workspace) configureCommand(name, arg string, tty bool) (string, error)
 		}
 		return "deepseek/" + w.modelID() + " · available: " + strings.Join(w.models(), ", "), nil
 	case "/scoped-models":
-		return w.modelScope(arg)
+		if arg == "" {
+			return w.modelScope(arg)
+		}
+		old := w.scoped
+		result, e := w.modelScope(arg)
+		if e != nil {
+			return "", e
+		}
+		opt.Cycle = w.scoped
+		if e = persist(filepath.Join(w.folder, "preferences.json"), opt); e != nil {
+			w.scoped = old
+			return "", e
+		}
+		w.options = opt
+		return result, nil
+	case "/steering", "/follow-up":
+		if arg != "one-at-a-time" && arg != "all" {
+			return "", errScope
+		}
+		if name == "/steering" {
+			opt.SteerAll = arg == "all"
+		} else {
+			opt.FollowAll = arg == "all"
+		}
+	case "/auto-compact", "/auto-retry":
+		if arg != "on" && arg != "off" {
+			return "", errScope
+		}
+		if name == "/auto-compact" {
+			opt.NoCompact = arg == "off"
+		} else {
+			opt.NoRetry = arg == "off"
+		}
 	case "/hotkeys":
 		return shortcuts, nil
 	case "/changelog":
-		return "0.5.0-rc.1 · named sessions, conversation branches, project resources, editor keys and structured I/O", nil
+		return "0.6.0-rc.1 · interactive selectors, login, Gist preview, clipboard, Pi v3 text import, queue and command controls\n0.5.0-rc.1 · named sessions, conversation branches, project resources, editor keys and structured I/O", nil
 	case "/resources", "/skills", "/templates":
 		return w.resources.list(), nil
 	case "/settings":
-		return fmt.Sprintf("deepseek/%s · thinking %s · theme %s · project trust %t · %d requests · %d output ceiling\n/thinking LEVEL   /trust on|off   /theme dark|light|plain", w.modelID(), w.effort, opt.Theme, opt.Trusted, w.limit(), w.outputCap()), nil
+		return fmt.Sprintf("deepseek/%s · thinking %s · theme %s · project trust %t · %d requests · %d output ceiling\n/thinking LEVEL   /trust on|off   /theme dark|light|plain\n/steering %s  /follow-up %s  /auto-compact %s  /auto-retry %s", w.modelID(), w.effort, opt.Theme, opt.Trusted, w.limit(), w.outputCap(), queueMode(w.steerAll), queueMode(w.followAll), flagName(!w.noCompact), flagName(!w.noRetry)), nil
 	default:
 		return "", errScope
 	}
@@ -136,6 +176,7 @@ func (w *Workspace) configureCommand(name, arg string, tty bool) (string, error)
 	if e := persist(filepath.Join(w.folder, "preferences.json"), opt); e != nil {
 		return "", e
 	}
+	w.steerAll, w.followAll, w.noCompact, w.noRetry = opt.SteerAll, opt.FollowAll, opt.NoCompact, opt.NoRetry
 	w.options = opt
 	w.resources = c
 	if name == "/thinking" {

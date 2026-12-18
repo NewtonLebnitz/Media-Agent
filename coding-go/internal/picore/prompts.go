@@ -9,7 +9,7 @@ import (
 	"unicode"
 )
 
-const commandNames = "ls grep find help scope history session network files checks new resume continue diff select apply rollback recovery read edit write test bash quit exit settings model tree thinking scoped-models export import share bug copy name changelog hotkeys fork clone trust login logout compact reload search resources skills templates expand theme"
+const commandNames = "ls grep find help scope history session network files checks new resume continue diff select apply rollback recovery read edit write test bash quit exit settings model tree thinking scoped-models export import share bug copy name steering follow-up auto-compact auto-retry changelog hotkeys fork clone trust login logout compact reload search resources skills templates expand theme"
 
 func reserved(name string) bool { return strings.Contains(" "+commandNames+" ", " "+name+" ") }
 func (w *Workspace) projectCommand(s string) (resource, bool) {

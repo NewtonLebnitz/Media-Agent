@@ -178,7 +178,7 @@ func (t turn) runInput(parent context.Context, prompt, typed string) (result err
 				return errUnverified
 			}
 			if left > 1 {
-				again, e := t.take(w.follow, "Follow-up started.")
+				again, e := t.takeMany(w.follow, w.followAll, "Follow-up started.")
 				if e != nil {
 					return e
 				}
@@ -263,7 +263,9 @@ func (t turn) exchange(ctx context.Context, b []byte, emit func(string)) (answer
 	if e := w.save(); e != nil {
 		return answer{}, e
 	}
-	a, issue := t.provider(context.WithValue(ctx, exchangeSink{}, w.Task), b, emit)
+	requestCtx := context.WithValue(ctx, exchangeSink{}, w.Task)
+	requestCtx = context.WithValue(requestCtx, retrySettings{}, w)
+	a, issue := t.provider(requestCtx, b, emit)
 	w.Pending = false
 	if a.Input > 0 && a.Output > 0 {
 		w.EstimatedUSD += w.estimateCost(a.Input, a.Output)
@@ -305,7 +307,24 @@ func (w *Workspace) recordCut(m Message) {
 		w.History = append(w.History, Message{Role: "tool", ID: c.ID, Content: "Reply truncated. This call did not run."})
 	}
 }
-func (t turn) guide() (bool, error) { return t.take(t.steer, "Additional instruction recorded.") }
+func (t turn) guide() (bool, error) {
+	return t.takeMany(t.steer, t.w.steerAll, "Additional instruction recorded.")
+}
+func (t turn) takeMany(q <-chan string, all bool, notice string) (bool, error) {
+	count := 1
+	if all {
+		count = max(1, len(q))
+	}
+	any := false
+	for i := 0; i < count; i++ {
+		ok, e := t.take(q, notice)
+		if e != nil || !ok {
+			return any, e
+		}
+		any = true
+	}
+	return any, nil
+}
 func (t turn) take(q <-chan string, notice string) (bool, error) {
 	select {
 	case msg, ok := <-q:
