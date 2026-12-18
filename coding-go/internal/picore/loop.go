@@ -45,6 +45,7 @@ func (t turn) run(parent context.Context, prompt string) error {
 	if w.requestLimit > 0 && w.requestLimit < limit {
 		limit = w.requestLimit
 	}
+	shortened := false
 	for left := limit; left > 0; left-- {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -74,6 +75,17 @@ func (t turn) run(parent context.Context, prompt string) error {
 		}
 		if left == 1 && len(a.Message.Calls) != 0 {
 			issue = errors.New("tools requested on final turn")
+		}
+		// Truncated arguments must never become tool calls. At most one fresh
+		// decision may follow a fully metered truncation within this task.
+		if errors.Is(issue, truncatedReply) && !shortened && left > 1 && ctx.Err() == nil && a.Input > 0 && a.Output > 0 && a.Output <= answerMax && w.Unknown == 0 {
+			shortened = true
+			t.emit("\n[Output limit reached. Discarded the incomplete response. Asking for a shorter decision within budget.]\n")
+			w.History = append(w.History, Message{Role: "user", Content: "[Host] Previous response was truncated. No call in it ran. Reply in under 150 tokens. If needed, use only one small tool call."})
+			if e = w.save(); e != nil {
+				return e
+			}
+			continue
 		}
 		if issue != nil {
 			if e = w.save(); e != nil {

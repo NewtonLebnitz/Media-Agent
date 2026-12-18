@@ -61,3 +61,25 @@ func TestLowerLimit(t *testing.T) {
 		t.Fatal("cap")
 	}
 }
+
+func TestTruncationNeverExecutesPartialCalls(t *testing.T) {
+	for _, known := range []bool{false, true} {
+		w, _, _ := fixture(t)
+		calls := 0
+		run := turn{w, Permit{Edit: true}, func(ctx context.Context, b []byte, _ func(string)) (answer, error) {
+			calls++
+			if calls == 2 && !strings.Contains(string(b), "truncated") {
+				t.Fatal("missing limit feedback")
+			}
+			a := answer{Message: Message{Role: "assistant", Calls: []Call{{"danger", "function", Function{"write", `{"path":"bad.go","content":"package wrong"}`}}}}}
+			if known {
+				a.Input = 20
+				a.Output = answerMax
+			}
+			return a, truncatedReply
+		}, func(string) {}, nil}
+		if run.run(context.Background(), "work") == nil || len(w.View) != 1 || calls != map[bool]int{true: 2, false: 1}[known] {
+			t.Fatal(known, calls)
+		}
+	}
+}
