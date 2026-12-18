@@ -54,3 +54,18 @@ func TestResumeExternalChanges(t *testing.T) {
 		t.Fatal("stale deleted file")
 	}
 }
+
+func TestGrepSelectedFiles(t *testing.T) {
+	view := files{"clip.go": "Frames one", "cue.go": "Frames two", "preview.go": "Frames three", "frames.go": "Frames hidden"}
+	for _, term := range []string{"grep Frames clip.go cue.go preview.go", "grep 'Frames one' clip.go", "grep Frames one"} {
+		s, e := shellRead(view, nil, term)
+		if e != nil || !strings.Contains(s, "clip.go:1 Frames one") || strings.Contains(s, "hidden") {
+			t.Fatal(term, s, e)
+		}
+	}
+	for _, arg := range []string{"grep Frames clip.go unknown.go", "grep Frames ../cue.go", "grep Frames *.go", "grep -x Frames", "grep 'unfinished"} {
+		if _, e := shellRead(view, nil, arg); e == nil {
+			t.Fatal(arg)
+		}
+	}
+}
