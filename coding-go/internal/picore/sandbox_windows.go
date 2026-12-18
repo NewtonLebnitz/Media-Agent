@@ -66,7 +66,20 @@ func (r *windowsRunner) close() {
 		r.done = nil
 	}
 	if r.dir != "" {
-		_ = os.RemoveAll(r.dir)
+		// Remove only our freshly allocated staging tree. VM handle
+		// release can lag behind Wait on Windows. Retry the empty root
+		// only, never recursively remove files that appeared afterwards.
+		if err := os.RemoveAll(r.dir); err != nil {
+			for _, pause := range []time.Duration{40, 100, 240, 480} {
+				time.Sleep(pause * time.Millisecond)
+				if err = os.Remove(r.dir); err == nil || os.IsNotExist(err) {
+					break
+				}
+			}
+			if err != nil && !os.IsNotExist(err) {
+				fmt.Fprintln(os.Stderr, "WSL staging cleanup incomplete. Inspect the private session folder.")
+			}
+		}
 		r.dir = ""
 	}
 	if r.lease != 0 {
@@ -270,7 +283,9 @@ func startWorker(ctx context.Context, folder string, export bool) (*windowsRunne
 		return nil, e
 	}
 	p := exec.Command(filepath.Join(system, "wsl.exe"), "-d", "Ubuntu-20.04", "--cd", wd, "--exec", "/usr/bin/env", "-i", "LC_ALL=C", "PATH=/usr/sbin:/usr/bin:/sbin:/bin", "/usr/bin/unshare", "--user", "--map-root-user", "--mount", "--net", "--fork", "--kill-child", "--propagation", "private", "/bin/bash", "--noprofile", "--norc", "driver.sh", b, a, mode, seed)
-	p.Dir = r.dir
+	// wsl.exe may keep its Windows cwd open after the client exits.
+	// --cd already selects the fresh Linux staging directory.
+	p.Dir = filepath.Dir(wrap)
 	p.Env = []string{"SystemRoot=" + filepath.Dir(system), "WINDIR=" + filepath.Dir(system)}
 	r.cmd = p
 	r.in, e = p.StdinPipe()
