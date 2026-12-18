@@ -45,6 +45,23 @@ jobs:
           go vet ./...
       - name: Start with one small offline workspace
         run: go test -count=1 -timeout=30s -v -run '^TestSmall$' ./internal/picore
+      - name: Build the standalone terminal and exercise the offline loop first
+        run: |
+          go test -count=1 -v ./internal/picore
+          CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$RUNNER_TEMP/pi-linux" ./cmd/media-code
+          "$RUNNER_TEMP/pi-linux" --demo --home "$RUNNER_TEMP/pi-demo"
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o "$RUNNER_TEMP/media-code.exe" ./cmd/media-code
+          sha256sum "$RUNNER_TEMP/pi-linux" "$RUNNER_TEMP/media-code.exe"
+      - name: Save both standalone terminals for offline verification
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pi-terminal
+          path: |
+            ${{ runner.temp }}/media-code.exe
+            ${{ runner.temp }}/pi-linux
+          if-no-files-found: error
+          retention-days: 1
       - name: Check the Pi loop, workspace and recovery offline
         run: go test -count=1 -race -parallel=1 -timeout=60s -v ./internal/picore
       - name: Verify one immutable source selection first

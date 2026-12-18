@@ -1,0 +1,299 @@
+package picore
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"golang.org/x/term"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+)
+
+const help = "media-code [chat] [-c | -r ID] [--live] [-p prompt] [--home PRIVATE_DIRECTORY] [--demo]\nWithout --live the console is offline. /help lists local tools."
+const commands = `/files  /read FILE  /bash grep TEXT  /bash git diff  /scope
+/write FILE :: CONTENT     /edit FILE :: OLD :: NEW   (read first)
+/diff   /select 1 3   /test   /apply or 应用   /recovery
+/session   /new   /resume [ID]   /quit
+Esc cancels running work. Enter steers. Alt+Enter queues the next prompt.
+Offline by default. Start with --live to ask DeepSeek. Local changes stay in the copy until reviewed.`
+
+func IsCommand(args []string) bool {
+	if len(args) == 0 {
+		return term.IsTerminal(int(os.Stdin.Fd()))
+	}
+	switch args[0] {
+	case "chat", "--live", "--demo", "-c", "--continue", "-r", "--resume", "-p", "--print", "--home":
+		return true
+	}
+	return false
+}
+func homePath() (string, error) {
+	if home := os.Getenv("MEDIA_CODE_HOME"); home != "" {
+		return home, nil
+	}
+	p, e := os.Executable()
+	if e != nil {
+		return "", e
+	}
+	return filepath.Join(filepath.Dir(p), ".runtime", "sessions"), nil
+}
+func Run(ctx context.Context, args []string) error {
+	if len(args) > 0 && args[0] == "chat" {
+		args = args[1:]
+	}
+	flags := flag.NewFlagSet("media-code", flag.ContinueOnError)
+	var live, demo, cont bool
+	var home, once, id string
+	flags.BoolVar(&live, "live", false, "use a privately entered DeepSeek key after task confirmation")
+	flags.BoolVar(&demo, "demo", false, "run an offline scripted example in a separate fixture")
+	for _, k := range []string{"c", "continue"} {
+		flags.BoolVar(&cont, k, false, "continue this project's latest interactive session")
+	}
+	for _, k := range []string{"r", "resume"} {
+		flags.StringVar(&id, k, "", "resume a session ID")
+	}
+	for _, k := range []string{"p", "print"} {
+		flags.StringVar(&once, k, "", "single prompt or offline slash command")
+	}
+	flags.StringVar(&home, "home", "", "private directory outside the project")
+	if e := flags.Parse(args); e != nil {
+		if errors.Is(e, flag.ErrHelp) {
+			return nil
+		}
+		return e
+	}
+	if flags.NArg() != 0 || cont && id != "" || once != "" && (id != "" || cont) || demo && (cont || live || id != "" || once != "") {
+		return errors.New(help)
+	}
+	if cont {
+		id = "latest"
+	}
+	if home == "" {
+		var e error
+		home, e = homePath()
+		if e != nil {
+			return e
+		}
+	}
+	if demo {
+		return Demo(ctx, home, os.Stdout)
+	}
+	wd, e := os.Getwd()
+	if e != nil {
+		return e
+	}
+	w, e := openWorkspace(wd, home)
+	if e != nil {
+		return e
+	}
+	defer w.close()
+	if e = w.start(id, once != ""); e != nil {
+		return e
+	}
+	interactive := term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stderr.Fd()))
+	if !live && once != "" {
+		text, err := w.local(ctx, once, false)
+		if err == nil {
+			fmt.Println(display(text))
+		}
+		return err
+	}
+	var modelFn Provider
+	if live {
+		if !interactive {
+			return errors.New("live mode requires an interactive terminal for private input and confirmation")
+		}
+		fmt.Fprintln(os.Stderr, display(w.info()))
+		fmt.Fprint(os.Stderr, "DeepSeek key (hidden, process only, no request yet): ")
+		key, e := term.ReadPassword(int(os.Stdin.Fd()))
+		fmt.Fprintln(os.Stderr)
+		if e != nil || len(key) < 12 || len(key) > 256 {
+			clear(key)
+			return errors.New("invalid key input")
+		}
+		modelFn = liveProvider(strings.TrimSpace(string(key)))
+		clear(key)
+	}
+	return console(ctx, w, modelFn, interactive, once)
+}
+func (w *Workspace) info() string {
+	tested := "not verified"
+	if w.Tested != "" && w.Tested == fingerprint(w.View) {
+		tested = "passed " + w.Test
+	}
+	return fmt.Sprintf("Project %s\nSession %s · %d files · %d excluded entries · %d changed · %s\nRequests %d · input %d · output %d · unknown charges %d · pending %t", w.dir, w.ID, len(w.View), w.skip, len(changes(w.Base, w.View)), tested, w.Requests, w.Input, w.Output, w.Unknown, w.Pending)
+}
+func (w *Workspace) scope() string {
+	return w.info() + "\nPermitted names and text in this copy, prior chat and tool results may be shared in live mode:\n" + strings.Join(w.View.sorted(), "\n")
+}
+func (w *Workspace) local(ctx context.Context, line string, interactive bool) (string, error) {
+	name, arg, _ := strings.Cut(strings.TrimSpace(line), " ")
+	arg = strings.TrimSpace(arg)
+	switch name {
+	case "/help":
+		return commands, nil
+	case "/scope":
+		return w.scope(), nil
+	case "/session":
+		return w.info(), nil
+	case "/files":
+		return strings.Join(w.View.sorted(), "\n"), nil
+	case "/new", "/resume":
+		if !interactive {
+			return "", errors.New("interactive sessions only")
+		}
+		if name == "/resume" && arg == "" {
+			return strings.Join(w.list(), "\n"), nil
+		}
+		if name == "/new" {
+			arg = ""
+		}
+		if e := w.start(arg, false); e != nil {
+			return "", e
+		}
+		return w.info(), nil
+	case "/diff":
+		return w.diff(nil)
+	case "/select":
+		var choices []int
+		for _, item := range strings.Fields(arg) {
+			i, e := strconv.Atoi(item)
+			if e != nil {
+				w.clearSelection()
+				return "", e
+			}
+			choices = append(choices, i)
+		}
+		if len(choices) == 0 {
+			w.clearSelection()
+			return "", errors.New("select file numbers")
+		}
+		return w.diff(choices)
+	case "应用", "应用。", "/apply":
+		if !interactive || arg != "" {
+			return "", errors.New("review /diff and explicitly apply in the terminal")
+		}
+		return w.apply()
+	case "/recovery":
+		return w.recovery()
+	case "/read":
+		content, ok := w.View[arg]
+		if !ok {
+			return "", errScope
+		}
+		w.seen[arg] = hash([]byte(content))
+		return content, nil
+	case "/edit", "/write":
+		if !interactive {
+			return "", errors.New("use interactive mode to edit")
+		}
+		parts := strings.Split(arg, " :: ")
+		if name == "/edit" && len(parts) != 3 || name == "/write" && len(parts) != 2 {
+			return "", errors.New(commands)
+		}
+		old := ""
+		if len(parts) == 3 {
+			old = parts[1]
+		}
+		v, e := change(w.View, w.seen, name[1:], parts[0], old, parts[len(parts)-1])
+		if e != nil {
+			return "", e
+		}
+		w.View = v
+		w.clearSelection()
+		delete(w.seen, parts[0])
+		if e = w.save(); e != nil {
+			return "", e
+		}
+		return w.diff(nil)
+	case "/test", "/bash":
+		view := w.View
+		if name == "/test" {
+			arg = w.Test
+			if arg == "" {
+				arg = "go test ./..."
+			}
+			if w.matching() {
+				view = w.selected
+			}
+		}
+		if !isRun(arg) {
+			return shellRead(view, w.Base, arg)
+		}
+		if !interactive {
+			return "", errors.New("run tests in an interactive session")
+		}
+		result, e := w.check(ctx, view, arg)
+		if se := w.save(); se != nil {
+			return "", se
+		}
+		return result, e
+	}
+	return "", errors.New("offline. Use /help or restart with --live for natural language")
+}
+func Demo(ctx context.Context, home string, out io.Writer) error {
+	if e := os.MkdirAll(home, 0700); e != nil {
+		return e
+	}
+	tmp, e := os.MkdirTemp(home, "demo-")
+	if e != nil {
+		return e
+	}
+	defer os.RemoveAll(tmp)
+	d := filepath.Join(tmp, "source")
+	if e = os.Mkdir(d, 0700); e != nil {
+		return e
+	}
+	f := filepath.Join(d, "README.md")
+	if e = os.WriteFile(f, []byte("Time: 1 second"), 0600); e != nil {
+		return e
+	}
+	w, e := openWorkspace(d, filepath.Join(tmp, "state"))
+	if e != nil {
+		return e
+	}
+	defer w.close()
+	if e = w.start("", false); e != nil {
+		return e
+	}
+	seq := []Function{
+		{"bash", "{\"command\":\"ls\"}"},
+		{"read", "{\"path\":\"README.md\"}"},
+		{"edit", "{\"path\":\"README.md\",\"oldText\":\"1 second\",\"newText\":\"1.750 seconds\"}"},
+		{"write", "{\"path\":\"docs/example.md\",\"content\":\"1.750 seconds\"}"},
+		{"bash", "{\"command\":\"grep 1.750\"}"},
+	}
+	i := 0
+	next := func(context.Context, []byte, func(string)) (answer, error) {
+		a := answer{Message: Message{Role: "assistant"}, Input: 1, Output: 1}
+		if i == len(seq) {
+			a.Message.Content = "Done"
+		} else {
+			a.Message.Calls = []Call{{fmt.Sprint(i), "function", seq[i]}}
+			i++
+		}
+		return a, nil
+	}
+	fmt.Fprintln(out, "Offline scripted demo. No model or project tests.")
+	t := turn{w, Permit{Edit: true}, next, func(s string) { fmt.Fprint(out, s) }, nil}
+	if e = t.run(ctx, "Preserve milliseconds in the docs."); e != nil {
+		return e
+	}
+	if e = w.start(w.ID, false); e != nil {
+		return e
+	}
+	diff, e := w.diff(nil)
+	if e != nil {
+		return e
+	}
+	b, e := os.ReadFile(f)
+	if e != nil || string(b) != "Time: 1 second" || w.View["docs/example.md"] != "1.750 seconds" || w.View["README.md"] != "Time: 1.750 seconds" {
+		return errors.New("demo failed")
+	}
+	fmt.Fprintln(out, diff, "Verified: 2 changes, resumed, original unchanged.")
+	return nil
+}

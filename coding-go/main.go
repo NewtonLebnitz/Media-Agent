@@ -1,6 +1,6 @@
 //go:build linux
 
-// media-code is a local, single-executor Go editing assistant. Only an explicit sample send can contact DeepSeek.
+// media-code is a local, single-executor Go editing assistant. The terminal needs explicit live mode and task consent.
 package main
 
 import (
@@ -13,9 +13,13 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"media-agent/coding/internal/picore"
 )
 
-const usage = `media-code 0.2.0-alpha.6 | Linux / WSL
+const usage = `media-code 0.2.0-alpha.7 | Linux / WSL
+  chat [--live] [-c | -r ID] [-p question]   interactive coding workspace
+  --demo                             run the offline coding demonstration
   repo start|preview|run|step|answer|cancel|status|replay  investigate selected Git blobs
   agent preview|mock|replay          inspect the fixed trial or run without a network
   agent public-run GRANT             one public question, private credential pipe
@@ -317,6 +321,13 @@ func btoi(b bool) int {
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if picore.IsCommand(os.Args[1:]) {
+		if e := picore.Run(ctx, os.Args[1:]); e != nil {
+			fmt.Fprintln(os.Stderr, "Stopped:", e)
+			os.Exit(2)
+		}
+		return
+	}
 	limit := 30 * time.Second
 	if len(os.Args) > 2 && os.Args[1] == "explore" && os.Args[2] == "run" {
 		limit = 60 * time.Second
