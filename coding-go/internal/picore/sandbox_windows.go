@@ -3,6 +3,7 @@ package picore
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
 	_ "embed"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 	"unsafe"
@@ -83,7 +85,7 @@ func (r *windowsRunner) receive(ctx context.Context, phase string) (Check, error
 		line, e := r.out.ReadString('\n')
 		if phase != "" {
 			if e != nil || line != phase+"\n" {
-				e = errors.New("WSL boundary or pinned tool check failed. No project command ran")
+				e = errors.New("WSL boundary, probe or pinned tool/cache check failed. No project command ran")
 			}
 			ready <- response{err: e}
 			return
@@ -122,6 +124,90 @@ func (r *windowsRunner) receive(ctx context.Context, phase string) (Check, error
 	}
 }
 func newRunner(ctx context.Context, folder string) (commandRunner, error) {
+	r, err := startWorker(ctx, folder, false)
+	if err != nil {
+		return nil, err
+	}
+	return r, nil
+}
+
+// Only the host probe runs in export mode. Save its cache in a new file,
+// never under the checkout and never after the worker accepts a project.
+func prepareCache(ctx context.Context, home string, out io.Writer) error {
+	if _, err := linuxMount(home); err != nil {
+		return err
+	}
+	real, err := filepath.EvalSymlinks(home)
+	if err != nil || !strings.EqualFold(real, filepath.Clean(home)) {
+		return errScope
+	}
+	cwd, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	cwd, err = filepath.EvalSymlinks(cwd)
+	if err != nil {
+		return err
+	}
+	rel, err := filepath.Rel(cwd, real)
+	if err == nil && (rel == "." || filepath.IsLocal(rel)) {
+		return errors.New("choose an existing private folder outside the current project")
+	}
+	r, err := startWorker(ctx, real, true)
+	if err != nil {
+		return err
+	}
+	defer r.close()
+	src := filepath.Join(r.dir, "seed.tgz")
+	f, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || !st.Mode().IsRegular() || st.Size() == 0 || st.Size() > 48<<20 || !singleFile(f) {
+		return errScope
+	}
+	h := sha256.New()
+	if n, err := io.Copy(h, io.LimitReader(f, (48<<20)+1)); err != nil || n != st.Size() {
+		return errors.New("invalid cache size")
+	}
+	if e := f.Close(); e != nil {
+		return e
+	}
+	path := filepath.Join(real, "go-probe-"+nonce()+".tar.gz")
+	from, e := windows.UTF16PtrFromString(src)
+	if e != nil {
+		return e
+	}
+	to, e := windows.UTF16PtrFromString(path)
+	if e != nil {
+		return e
+	}
+	if e := windows.MoveFileEx(from, to, 0); e != nil {
+		return e
+	}
+	fmt.Fprintf(out, "MEDIA_CODE_GO_SEED=%s\nMEDIA_CODE_GO_SEED_SHA256=%x\n", path, h.Sum(nil))
+	return nil
+}
+
+func startWorker(ctx context.Context, folder string, export bool) (*windowsRunner, error) {
+	mode, seed := "none", "-"
+	input, digest := os.Getenv("MEDIA_CODE_GO_SEED"), os.Getenv("MEDIA_CODE_GO_SEED_SHA256")
+	if export {
+		mode = "export"
+	} else if input != "" || digest != "" {
+		p, e := linuxMount(input)
+		if e != nil || !regexp.MustCompile("^[0-9a-f]{64}$").MatchString(digest) {
+			return nil, errors.New("seed needs an absolute path on F: and a pinned SHA-256")
+		}
+		st, e := os.Lstat(input)
+		if e != nil || !st.Mode().IsRegular() || st.Size() == 0 || st.Size() > 48<<20 {
+			return nil, errors.New("invalid probe cache")
+		}
+		mode, seed = digest, p
+	}
+
 	wrap, sdk := os.Getenv("MEDIA_CODE_BWRAP"), os.Getenv("MEDIA_CODE_GO_ARCHIVE")
 	if wrap == "" || sdk == "" {
 		return nil, errors.New("isolated WSL kit not configured. No command ran")
@@ -183,7 +269,7 @@ func newRunner(ctx context.Context, folder string) (commandRunner, error) {
 	if e = os.WriteFile(filepath.Join(r.dir, "driver.sh"), []byte(strings.ReplaceAll(wslDriver, "\r\n", "\n")), 0600); e != nil {
 		return nil, e
 	}
-	p := exec.Command(filepath.Join(system, "wsl.exe"), "-d", "Ubuntu-20.04", "--cd", wd, "--exec", "/usr/bin/env", "-i", "LC_ALL=C", "PATH=/usr/sbin:/usr/bin:/sbin:/bin", "/usr/bin/unshare", "--user", "--map-root-user", "--mount", "--net", "--fork", "--kill-child", "--propagation", "private", "/bin/bash", "--noprofile", "--norc", "driver.sh", b, a)
+	p := exec.Command(filepath.Join(system, "wsl.exe"), "-d", "Ubuntu-20.04", "--cd", wd, "--exec", "/usr/bin/env", "-i", "LC_ALL=C", "PATH=/usr/sbin:/usr/bin:/sbin:/bin", "/usr/bin/unshare", "--user", "--map-root-user", "--mount", "--net", "--fork", "--kill-child", "--propagation", "private", "/bin/bash", "--noprofile", "--norc", "driver.sh", b, a, mode, seed)
 	p.Dir = r.dir
 	p.Env = []string{"SystemRoot=" + filepath.Dir(system), "WINDIR=" + filepath.Dir(system)}
 	r.cmd = p
@@ -230,8 +316,8 @@ func newRunner(ctx context.Context, folder string) (commandRunner, error) {
 	return r, nil
 }
 func (r *windowsRunner) run(ctx context.Context, view files, cmd string) (Check, error) {
-	op := map[string]string{fullTest: "all", "go test .": "one", "go build ./...": "build"}[cmd]
-	if op == "" {
+	plan, ok := parseGo(cmd)
+	if !ok {
 		return Check{}, errScope
 	}
 	if e := view.validate(); e != nil {
@@ -259,7 +345,7 @@ func (r *windowsRunner) run(ctx context.Context, view files, cmd string) (Check,
 	if !verify() {
 		return Check{}, errors.New("staging mismatch")
 	}
-	if _, e := fmt.Fprintf(r.in, "%s %s\n", id, op); e != nil {
+	if _, e := fmt.Fprintf(r.in, "%s %s %s %s\n", id, plan.Op, plan.Target, plan.Focus); e != nil {
 		return Check{}, errors.New("WSL session ended")
 	}
 	result, e := r.receive(ctx, "")

@@ -115,6 +115,17 @@ func TestReviewedGoFixture(t *testing.T) {
 		t.Fatal(e)
 	}
 	t.Log("real sandbox test passed: failing test, read, edit, write, passing test and apply")
+	focus := files{"go.mod": view["go.mod"], "checks/focus_test.go": "package focused\nimport \"testing\"\nfunc TestA(t *testing.T){}\nfunc TestAB(t *testing.T){t.Fatal(\"wrong selection\")}\n"}
+	for _, c := range []struct {
+		name string
+		want bool
+	}{{"go test ./checks -run TestA", true}, {"go test -run TestMissing ./checks", false}, {"go test ./checks", false}} {
+		got, err := sandbox(context.Background(), t.TempDir(), focus, c.name)
+		if err != nil || got.Pass != c.want {
+			t.Fatalf("%s: %v %s", c.name, err, got.Output)
+		}
+	}
+	t.Log("focused checks: exact pass, empty selection rejected, package failure")
 }
 
 // A pipe reader need not implement io.WriterTo. Do not let io.Copy bypass Write.

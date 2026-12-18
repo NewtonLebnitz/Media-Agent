@@ -1,0 +1,171 @@
+package picore
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"go/format"
+	"path"
+	"regexp"
+	"strings"
+)
+
+// A plan survives only if both the host and the worker accept the same
+// grammar. Arguments are always data, including in the Linux shell wrapper.
+type goPlan struct{ Op, Target, Focus string }
+
+var packagePath = regexp.MustCompile(`^\./[a-zA-Z0-9_][a-zA-Z0-9_-]*(/[a-zA-Z0-9_][a-zA-Z0-9_-]*)*(/\.\.\.)?$`)
+var testName = regexp.MustCompile(`^Test[A-Za-z0-9_]+$`)
+
+func parseGo(cmd string) (goPlan, bool) {
+	var zero goPlan
+	if len(cmd) > 420 || !strings.HasPrefix(cmd, "go ") {
+		return zero, false
+	}
+	fields := strings.Split(cmd, " ")
+	if len(fields) < 3 || len(fields) > 5 {
+		return zero, false
+	}
+	p := goPlan{Op: fields[1], Focus: "-"}
+	if p.Op != "test" && p.Op != "build" {
+		return zero, false
+	}
+	left := fields[2:]
+	if len(left) > 1 {
+		if p.Op != "test" {
+			return zero, false
+		}
+		switch {
+		case left[0] == "-run":
+			p.Focus = left[1]
+			left = left[2:]
+		case len(left) == 3 && left[1] == "-run":
+			p.Focus = left[2]
+			left = left[:1]
+		default:
+			return zero, false
+		}
+		if !testName.MatchString(p.Focus) || len(p.Focus) > 128 {
+			return zero, false
+		}
+	}
+	if len(left) == 0 {
+		p.Target = "."
+	} else if len(left) == 1 {
+		p.Target = left[0]
+	} else {
+		return zero, false
+	}
+	if p.Target != "." && p.Target != "./..." && (!packagePath.MatchString(p.Target) || len(p.Target) > 256) {
+		return zero, false
+	}
+	return p, true
+}
+func isRun(cmd string) bool { _, ok := parseGo(cmd); return ok }
+
+func (p goPlan) in(view files) bool {
+	if p.Target == "." || p.Target == "./..." {
+		return true
+	}
+	sub := strings.TrimPrefix(p.Target, "./")
+	dir := strings.TrimSuffix(sub, "/...")
+	for name := range view {
+		if !strings.HasSuffix(name, ".go") {
+			continue
+		}
+		if path.Dir(name) == dir || (dir != sub && strings.HasPrefix(name, dir+"/")) {
+			return true
+		}
+	}
+	return false
+}
+
+func statusOf(view, base files) string {
+	var out strings.Builder
+	out.WriteString("Working copy vs session start (not the Git index)\n")
+	changed := changes(base, view)
+	if len(changed) == 0 {
+		return out.String() + "No changes."
+	}
+	for _, n := range changed {
+		kind := "M"
+		if _, ok := base[n]; !ok {
+			kind = "A"
+		}
+		fmt.Fprintf(&out, "%s %s\n", kind, n)
+	}
+	return short(out.String(), 4096)
+}
+
+func listPaths(view files, cmd string) (string, error) {
+	var prefix, glob string
+	if strings.HasPrefix(cmd, "ls ") {
+		dir := strings.TrimSuffix(strings.TrimPrefix(cmd, "ls "), "/")
+		if dir != "." {
+			dir = strings.TrimPrefix(dir, "./")
+			if !pathOK(dir + "/x.go") {
+				return "", errScope
+			}
+			prefix = dir + "/"
+		}
+	} else {
+		glob = strings.TrimPrefix(cmd, "find . -name ")
+		if len(glob) > 128 || glob == "" || strings.ContainsAny(glob, "/\\[]?\n\r") {
+			return "", errScope
+		}
+	}
+	var names []string
+	for _, n := range view.sorted() {
+		if !strings.HasPrefix(n, prefix) {
+			continue
+		}
+		if glob != "" {
+			match, e := path.Match(glob, path.Base(n))
+			if e != nil {
+				return "", errScope
+			}
+			if !match {
+				continue
+			}
+		}
+		names = append(names, n)
+	}
+	if len(names) == 0 {
+		return "No matching files in the copy.", nil
+	}
+	return short(strings.Join(names, "\n"), 4096), nil
+}
+
+// Use the Go formatter embedded in the host. No process, argument expansion,
+// or writes to the original. Only files changed in this copy are eligible.
+func (w *Workspace) formatGo(ctx context.Context, cmd string, p Permit) (string, error) {
+	if !p.Edit || !p.Commands || w.challenge {
+		return "", errScope
+	}
+	n := strings.TrimPrefix(cmd, "gofmt -w ")
+	old, ok := w.View[n]
+	if !ok || !pathOK(n) || !strings.HasSuffix(n, ".go") || protected(w.Base, n) || w.Base[n] == old {
+		return "", errors.New("format one changed .go file in the copy")
+	}
+	formatted, e := format.Source([]byte(old))
+	if e != nil {
+		return "", e
+	}
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	if string(formatted) == old {
+		return "Already formatted.", nil
+	}
+	next := w.View.clone()
+	next[n] = string(formatted)
+	if e := next.validate(); e != nil {
+		return "", e
+	}
+	w.View = next
+	w.Test = fullTest
+	w.Tested = ""
+	delete(w.seen, n)
+	w.clearSelection()
+	return "Formatted copy: " + n + ". Run the full suite again.", nil
+}

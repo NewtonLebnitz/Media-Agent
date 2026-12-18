@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,24 +16,29 @@ import (
 
 var noSandbox = errors.New("no usable Linux sandbox or Go SDK; no host fallback")
 
-func commandScript(cmd string) string {
-	// All shell input is fixed by the host. No model strings are interpolated.
+func prepareCache(context.Context, string, io.Writer) error {
+	return errors.New("probe cache export is Windows only")
+}
+
+// All shell text is constant. Pass validated targets and test names as
+// positional parameters, never as executable shell text.
+func commandScript(p goPlan) string {
 	pre := "ulimit -c 0; ulimit -n 128; ulimit -t 25; ulimit -u 96; ulimit -f 65536; "
-	switch cmd {
-	case "go test ./...":
-		return pre + "exec /sdk/bin/go test -json -count=1 -p=1 -timeout=12s ./..."
-	case "go test .":
-		return pre + "exec /sdk/bin/go test -json -count=1 -p=1 -timeout=12s ."
-	case "go build ./...":
-		return pre + "exec /sdk/bin/go build -p=1 -o /tmp/out/ ./..."
+	if p.Op == "build" {
+		return pre + "exec /sdk/bin/go build -p=1 -o /tmp/out/ \"$1\""
 	}
-	return ""
+	pre += "exec /sdk/bin/go test -json -count=1 -p=1 -timeout=12s "
+	if p.Focus != "-" {
+		return pre + `-run "^$2$" "$1"`
+	}
+	return pre + `"$1"`
 }
 func sandbox(ctx context.Context, dir string, view files, cmd string) (Check, error) {
-	script := commandScript(cmd)
-	if script == "" {
+	plan, ok := parseGo(cmd)
+	if !ok || !plan.in(view) {
 		return Check{}, errScope
 	}
+	script := commandScript(plan)
 	wrap := "/usr/bin/bwrap"
 	// Optional, explicitly configured local image. Never pull or select an image from a repository.
 	image := os.Getenv("MEDIA_CODE_TEST_IMAGE")
@@ -97,6 +103,7 @@ func sandbox(ctx context.Context, dir string, view files, cmd string) (Check, er
 			"-e", "GOFLAGS=-mod=readonly -buildvcs=false", "-e", "CGO_ENABLED=0", "-e", "GOMAXPROCS=1", "-e", "GOMEMLIMIT=128MiB", "-e", "GOCACHE=/tmp/cache",
 			"--entrypoint=/bin/bash", image, "--noprofile", "--norc", "-ec", script}
 	}
+	args = append(args, "media-code", plan.Target, plan.Focus)
 	ctx, cancel := context.WithTimeout(ctx, 85*time.Second)
 	defer cancel()
 	p := exec.CommandContext(ctx, wrap, args...)
