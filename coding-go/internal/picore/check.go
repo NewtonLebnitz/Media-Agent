@@ -36,11 +36,15 @@ func testReport(data []byte, command string, success bool) Check {
 	var logs, failure strings.Builder
 	lines := map[string]string{}
 	tests, packages := 0, 0
-	bad := !success
+	bad := false
+	failedKeys := map[string]bool{}
+	failedPackages := map[string]bool{}
+	abnormal := false
 	skipped := false
 	failedTest := ""
 	started := map[string]bool{}
 	ran := map[string]bool{}
+	passed := map[string]bool{}
 	for _, line := range bytes.Split(bytes.TrimSpace(data), []byte("\n")) {
 		var ev struct{ Action, Test, Output, Package string }
 		if json.Unmarshal(line, &ev) != nil {
@@ -76,6 +80,7 @@ func testReport(data []byte, command string, success bool) Check {
 				bad = true
 			}
 			if ev.Test != "" {
+				passed[ev.Package+"\x00"+ev.Test] = true
 				delete(ran, ev.Package+"\x00"+ev.Test)
 				delete(lines, ev.Package+"\x00"+ev.Test)
 				tests++
@@ -88,8 +93,24 @@ func testReport(data []byte, command string, success bool) Check {
 				failedTest = ev.Test
 				failure.WriteString(lines[ev.Package+"\x00"+ev.Test])
 			}
-			bad = true
-		case "output":
+			if ev.Action == "build-fail" || !started[ev.Package] {
+				bad = true
+			}
+			if ev.Test != "" {
+				k := ev.Package + "\x00" + ev.Test
+				if !ran[k] {
+					bad = true
+				}
+				failedKeys[k] = true
+				delete(ran, k)
+			} else {
+				failedPackages[ev.Package] = true
+				delete(started, ev.Package)
+			}
+		case "output", "build-output":
+			if ev.Action == "build-output" || strings.HasPrefix(ev.Output, "panic:") || strings.HasPrefix(ev.Output, "fatal error:") {
+				abnormal = true
+			}
 			logs.WriteString(ev.Output)
 			if ev.Test != "" && failedTest == "" {
 				key := ev.Package + "\x00" + ev.Test
@@ -98,6 +119,17 @@ func testReport(data []byte, command string, success bool) Check {
 		}
 	}
 	bad = bad || len(started) != 0 || len(ran) != 0
+	if bad || skipped || abnormal || success || len(failedPackages) != 1 {
+		failedKeys = nil
+	}
+	for k := range failedKeys {
+		pkg, _, _ := strings.Cut(k, "\x00")
+		if !failedPackages[pkg] {
+			failedKeys = nil
+			break
+		}
+	}
+	bad = bad || !success || len(failedPackages) > 0 || failedTest != ""
 	pass := !bad && !skipped && tests > 0 && packages > 0
 	if pass {
 		status = "TESTS PASSED"
@@ -118,7 +150,7 @@ func testReport(data []byte, command string, success bool) Check {
 			detail = "First failure:\n" + failure.String() + "\n" + detail
 		}
 	}
-	return Check{Output: fmt.Sprintf("%s (%d passed)\n%s", status, tests, detail), Pass: pass, FailedTest: failedTest}
+	return Check{Output: fmt.Sprintf("%s (%d passed)\n%s", status, tests, detail), Pass: pass, NoTests: !bad && !skipped && tests == 0, FailedTest: failedTest, PassedTests: passed, FailedKeys: failedKeys}
 }
 
 func tail(s string, n int) string {
@@ -137,6 +169,8 @@ type commandRunner interface {
 	close()
 }
 type CheckRecord struct {
+	Replay                             *ReplayRecord `json:",omitempty"`
+	NewTest                            string        `json:",omitempty"`
 	Exit                               int
 	FailedTest                         string
 	Command, Snapshot, Status, Summary string
@@ -165,15 +199,23 @@ func protect(base, view files) error {
 	return nil
 }
 func (w *Workspace) endCommands() {
+	w.passScope = ""
+	w.runnerBlocked = nil
 	if w.runner != nil {
 		w.runner.close()
 		w.runner = nil
 	}
 }
 func (w *Workspace) ensureRunner(ctx context.Context) error {
+	if w.runnerBlocked != nil {
+		return w.runnerBlocked
+	}
 	if w.runner == nil {
 		r, e := newRunner(ctx, w.folder)
 		if e != nil {
+			if errors.Is(e, errPressure) {
+				w.runnerBlocked = e
+			}
 			return e
 		}
 		w.runner = r
@@ -196,9 +238,24 @@ func (w *Workspace) check(ctx context.Context, f files, cmd string) (text string
 		}
 		w.Checks = append(w.Checks, rec)
 	}()
+	// Invalidate durable evidence before starting a recheck. A crash,
+	// failed build or interrupted replay must not revive the previous pass.
+	scope := w.checkScope()
+	keep := cmd != fullTest && w.runner != nil && w.Tested == rec.Snapshot &&
+		w.currentPass == rec.Snapshot && w.passScope == scope
+	review := w.currentReview()
+	hadPass := w.Tested != ""
+	w.Tested, w.currentPass, w.passScope = "", "", ""
+	if w.Task != nil {
+		w.Task.Review = nil
+	}
 	if strings.HasPrefix(cmd, "go test") {
-		w.Tested = ""
 		w.Test = fullTest
+	}
+	if hadPass && w.folder != "" {
+		if e := w.save(); e != nil {
+			return "", e
+		}
 	}
 	if e := protect(w.Base, f); e != nil {
 		return "", e
@@ -212,12 +269,16 @@ func (w *Workspace) check(ctx context.Context, f files, cmd string) (text string
 	result, e := w.runner.run(ctx, f, cmd)
 	if e != nil {
 		w.endCommands()
+		// Do not cold-start again on a later tool call in this task.
+		if errors.Is(e, errPressure) {
+			w.runnerBlocked = e
+		}
 		return "", e
 	}
 	if ctx.Err() != nil {
 		return "", ctx.Err()
 	}
-	if fingerprint(f) != rec.Snapshot {
+	if fingerprint(f) != rec.Snapshot || w.checkScope() != scope {
 		return "", errors.New("copy changed while checking")
 	}
 	rec.Status = "failed"
@@ -226,8 +287,36 @@ func (w *Workspace) check(ctx context.Context, f files, cmd string) (text string
 	if result.Pass {
 		rec.Status = "passed"
 		if cmd == fullTest {
+			rec.NewTest = newPassingTest(w.Base, f, result.PassedTests)
+			if (w.NeedsNewTest || w.NeedsReplay) && rec.NewTest == "" {
+				rec.Status = "unverified"
+				return "", errors.New("suite passed but no new regression test was observed. Write a new _test.go file and run go test ./...")
+			}
+			if w.NeedsReplay {
+				rec.Status = "unverified"
+				if e := w.replay(ctx, f, &rec, result.PassedTests); e != nil {
+					return "", e
+				}
+				if fingerprint(f) != rec.Snapshot || w.checkScope() != scope {
+					return "", errors.New("copy changed during replay")
+				}
+				rec.Status = "passed"
+				result.Output = "Regression replay matched: " + rec.NewTest + " failed on original and passed here.\n" + result.Output
+			}
 			w.Tested = rec.Snapshot
+			w.currentPass = rec.Snapshot
+			w.passScope = scope
+		} else if keep {
+			// Reattach the same evidence only after an observed success.
+			// No saved session or focused-only run can mint a full pass.
+			w.Tested, w.currentPass, w.passScope = rec.Snapshot, rec.Snapshot, scope
+			if review != nil {
+				w.Task.Review = review
+			}
 		}
+	}
+	if plan.Focus != "-" && result.NoTests {
+		result.Output = plan.focusHelp(f) + "\n" + result.Output
 	}
 	return fmt.Sprintf("Snapshot %s · %s · exit %d · %d ms\n%s", rec.Snapshot[:12], cmd, rec.Exit, time.Since(started).Milliseconds(), result.Output), nil
 }

@@ -13,6 +13,7 @@ import (
 )
 
 type backup struct {
+	Reversing            bool `json:",omitempty"`
 	Project, Session, ID string
 	Before, After        files
 	Created              []string
@@ -22,8 +23,14 @@ func (w *Workspace) matching() bool {
 	return w.selected != nil && w.reviewed == fingerprint([]files{w.Base, w.View, w.selected})
 }
 func (w *Workspace) apply() (string, error) {
+	if w.launch.noSession {
+		return "", errors.New("apply requires a saved session")
+	}
 	if !w.matching() {
 		return "", errors.New("review the current /diff or /select first")
+	}
+	if cmd := w.pendingBuild(fingerprint(w.selected)); cmd != "" {
+		return "", fmt.Errorf("retry the unresolved build before applying: %s", cmd)
 	}
 	if w.Test != "" && w.Tested != fingerprint(w.selected) {
 		return "", errors.New("run /test on this selection and pass before applying")
@@ -74,7 +81,12 @@ func (w *Workspace) apply() (string, error) {
 	if e = w.install(b); e != nil {
 		return "", fmt.Errorf("%w; inspect backup %s before proceeding", e, path)
 	}
+	w.LastApply, w.BackupDigest = b.ID, fingerprint(b)
+	w.previewUndo = ""
 	w.Base = w.selected
+	w.NeedsNewTest = false
+	w.NeedsReplay = false
+	w.currentPass = ""
 	w.clearSelection()
 	if e = w.save(); e != nil {
 		return "", fmt.Errorf("applied but session save failed; inspect %s", path)
@@ -183,6 +195,9 @@ func (w *Workspace) recovery() (string, error) {
 	}
 	defer r.Close()
 	out := "Pending application " + b.ID + " (no automatic retry)\n"
+	if b.Reversing {
+		out += "Rollback in progress. Written means still applied. Original means restored.\n"
+	}
 	for _, n := range b.After.sorted() {
 		value, ok, e := original(r, n)
 		flag := "outside expected versions"

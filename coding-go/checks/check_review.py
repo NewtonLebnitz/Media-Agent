@@ -96,7 +96,8 @@ with tempfile.TemporaryDirectory() as temp:
     check("T02", finish(bad, "Active uses a 2000 ms cutoff.", (1, 2), (2, 2)))
 
     commit = git(source, "rev-parse", "HEAD")
-    actual = ["coding-go/" + n + ".go" for n in ["budget", "gateway", "accounting", "agent_loop"]]
+    workflow = "coding-go/cmd/media-code-linux"
+    actual = [f"{workflow}/{name}.go" for name in ("budget", "gateway", "accounting", "agent_loop")]
 
     def locate(needle, file):
         lines = git(source, "show", commit + ":" + actual[file]).splitlines()

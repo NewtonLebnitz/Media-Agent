@@ -1,25 +1,18 @@
 package picore
 
 import (
-	"bufio"
 	"context"
-	"crypto/sha256"
-	_ "embed"
 	"errors"
 	"fmt"
-	"golang.org/x/sys/windows"
-	"io"
+	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 	"unsafe"
-)
 
-//go:embed wsl.sh
-var wslDriver string
+	"golang.org/x/sys/windows"
+)
 
 var memoryStatus = windows.NewLazySystemDLL("kernel32.dll").NewProc("GlobalMemoryStatusEx")
 
@@ -35,342 +28,143 @@ func headroom() (uint64, uint64) {
 	}
 	return m.Free >> 20, m.Remaining >> 20
 }
-func linuxMount(path string) (string, error) {
-	abs, e := filepath.Abs(path)
-	if e != nil || !filepath.IsAbs(path) || len(abs) < 4 || !strings.EqualFold(abs[:3], "F:\\") || strings.ContainsAny(abs, "\r\n\"") {
-		return "", errors.New("WSL tools and state need absolute paths on F:")
-	}
-	return "/mnt/f/" + filepath.ToSlash(abs[3:]), nil
+
+type nativeRunner struct {
+	goexe, system, folder string
+	lease                 windows.Handle
 }
 
-type windowsRunner struct {
-	cmd   *exec.Cmd
-	in    io.WriteCloser
-	out   *bufio.Reader
-	dir   string
-	lease windows.Handle
-	done  chan error
+func newRunner(ctx context.Context, folder string) (commandRunner, error) {
+	// Never upgrade old isolated-test grants silently to host execution.
+	exe := os.Getenv("MEDIA_CODE_NATIVE_GO")
+	if !filepath.IsAbs(exe) || !strings.EqualFold(filepath.Base(exe), "go.exe") || strings.HasPrefix(exe, `\\`) {
+		return nil, errors.New("native Go is off. For trusted code only, set MEDIA_CODE_NATIVE_GO to an absolute go.exe path. Tests run with your Windows permissions")
+	}
+	st, err := os.Lstat(exe)
+	if err != nil || !st.Mode().IsRegular() {
+		return nil, errors.New("invalid native Go executable")
+	}
+	system, err := windows.GetSystemDirectory()
+	if err != nil {
+		return nil, err
+	}
+	folder, err = filepath.Abs(folder)
+	if err != nil {
+		return nil, err
+	}
+	if err = ctx.Err(); err != nil {
+		return nil, err
+	}
+	name, _ := windows.UTF16PtrFromString(`Local\MediaCodeNativeGo`)
+	lease, err := windows.CreateMutex(nil, false, name)
+	if err != nil {
+		if lease != 0 {
+			windows.CloseHandle(lease)
+		}
+		return nil, errors.New("another native job is active or locking is unavailable")
+	}
+	return &nativeRunner{exe, system, folder, lease}, nil
 }
 
-func (r *windowsRunner) close() {
-	if r.in != nil {
-		_ = r.in.Close()
-	}
-	if r.done != nil {
-		select {
-		case <-r.done:
-		case <-time.After(3 * time.Second):
-			_ = r.cmd.Process.Kill()
-			<-r.done
-		}
-		r.done = nil
-	}
-	if r.dir != "" {
-		// Remove only our freshly allocated staging tree. VM handle
-		// release can lag behind Wait on Windows. Retry the empty root
-		// only, never recursively remove files that appeared afterwards.
-		if err := os.RemoveAll(r.dir); err != nil {
-			for _, pause := range []time.Duration{40, 100, 240, 480} {
-				time.Sleep(pause * time.Millisecond)
-				if err = os.Remove(r.dir); err == nil || os.IsNotExist(err) {
-					break
-				}
-			}
-			if err != nil && !os.IsNotExist(err) {
-				fmt.Fprintln(os.Stderr, "WSL staging cleanup incomplete. Inspect the private session folder.")
-			}
-		}
-		r.dir = ""
-	}
+func (r *nativeRunner) close() {
 	if r.lease != 0 {
-		_ = windows.CloseHandle(r.lease)
+		windows.CloseHandle(r.lease)
 		r.lease = 0
 	}
 }
 
-func (r *windowsRunner) receive(ctx context.Context, phase string) (Check, error) {
-	type response struct {
-		c   Check
-		err error
-	}
-	ready := make(chan response, 1)
-	go func() {
-		line, e := r.out.ReadString('\n')
-		if phase != "" {
-			if e != nil || line != phase+"\n" {
-				e = errors.New("WSL boundary, probe or pinned tool/cache check failed. No project command ran")
-			}
-			ready <- response{err: e}
-			return
-		}
-		var exit, size int
-		n, parse := fmt.Sscanf(line, "RESULT %d %d", &exit, &size)
-		if e != nil || parse != nil || n != 2 || size < 0 || size > 256<<10 || exit < 0 || exit > 1 {
-			ready <- response{err: errors.New("isolated command interrupted, unavailable or timed out")}
-			return
-		}
-		data := make([]byte, size)
-		if _, e = io.ReadFull(r.out, data); e != nil {
-			ready <- response{err: errors.New("truncated runner output")}
-			return
-		}
-		ready <- response{c: Check{Output: string(data), Pass: exit == 0, Exit: exit}}
-	}()
-	poll := time.NewTicker(350 * time.Millisecond)
-	defer poll.Stop()
-	limit := time.NewTimer(85 * time.Second)
-	defer limit.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return Check{}, ctx.Err()
-		case <-limit.C:
-			return Check{}, context.DeadlineExceeded
-		case <-poll.C:
-			ram, commit := headroom()
-			if unsafePressure(ram, commit) {
-				return Check{}, errors.New("insufficient memory during isolated check")
-			}
-		case v := <-ready:
-			return v.c, v.err
-		}
-	}
-}
-func newRunner(ctx context.Context, folder string) (commandRunner, error) {
-	r, err := startWorker(ctx, folder, false)
-	if err != nil {
-		return nil, err
-	}
-	return r, nil
-}
-
-// Only the host probe runs in export mode. Save its cache in a new file,
-// never under the checkout and never after the worker accepts a project.
-func prepareCache(ctx context.Context, home string, out io.Writer) error {
-	if _, err := linuxMount(home); err != nil {
-		return err
-	}
-	real, err := filepath.EvalSymlinks(home)
-	if err != nil || !strings.EqualFold(real, filepath.Clean(home)) {
-		return errScope
-	}
-	cwd, err := os.Getwd()
-	if err != nil {
-		return err
-	}
-	cwd, err = filepath.EvalSymlinks(cwd)
-	if err != nil {
-		return err
-	}
-	rel, err := filepath.Rel(cwd, real)
-	if err == nil && (rel == "." || filepath.IsLocal(rel)) {
-		return errors.New("choose an existing private folder outside the current project")
-	}
-	r, err := startWorker(ctx, real, true)
-	if err != nil {
-		return err
-	}
-	defer r.close()
-	src := filepath.Join(r.dir, "seed.tgz")
-	f, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	st, err := f.Stat()
-	if err != nil || !st.Mode().IsRegular() || st.Size() == 0 || st.Size() > 48<<20 || !singleFile(f) {
-		return errScope
-	}
-	h := sha256.New()
-	if n, err := io.Copy(h, io.LimitReader(f, (48<<20)+1)); err != nil || n != st.Size() {
-		return errors.New("invalid cache size")
-	}
-	if e := f.Close(); e != nil {
-		return e
-	}
-	path := filepath.Join(real, "go-probe-"+nonce()+".tar.gz")
-	from, e := windows.UTF16PtrFromString(src)
-	if e != nil {
-		return e
-	}
-	to, e := windows.UTF16PtrFromString(path)
-	if e != nil {
-		return e
-	}
-	if e := windows.MoveFileEx(from, to, 0); e != nil {
-		return e
-	}
-	fmt.Fprintf(out, "MEDIA_CODE_GO_SEED=%s\nMEDIA_CODE_GO_SEED_SHA256=%x\n", path, h.Sum(nil))
-	return nil
-}
-
-func startWorker(ctx context.Context, folder string, export bool) (*windowsRunner, error) {
-	mode, seed := "none", "-"
-	input, digest := os.Getenv("MEDIA_CODE_GO_SEED"), os.Getenv("MEDIA_CODE_GO_SEED_SHA256")
-	if export {
-		mode = "export"
-	} else if input != "" || digest != "" {
-		p, e := linuxMount(input)
-		if e != nil || !regexp.MustCompile("^[0-9a-f]{64}$").MatchString(digest) {
-			return nil, errors.New("seed needs an absolute path on F: and a pinned SHA-256")
-		}
-		st, e := os.Lstat(input)
-		if e != nil || !st.Mode().IsRegular() || st.Size() == 0 || st.Size() > 48<<20 {
-			return nil, errors.New("invalid probe cache")
-		}
-		mode, seed = digest, p
-	}
-
-	wrap, sdk := os.Getenv("MEDIA_CODE_BWRAP"), os.Getenv("MEDIA_CODE_GO_ARCHIVE")
-	if wrap == "" || sdk == "" {
-		return nil, errors.New("isolated WSL kit not configured. No command ran")
-	}
-	b, e := linuxMount(wrap)
-	if e != nil {
-		return nil, e
-	}
-	a, e := linuxMount(sdk)
-	if e != nil {
-		return nil, e
-	}
-	if _, e = linuxMount(folder); e != nil {
-		return nil, e
-	}
-	for _, path := range []string{wrap, sdk} {
-		st, err := os.Lstat(path)
-		if err != nil || !st.Mode().IsRegular() {
-			return nil, errors.New("missing pinned WSL kit file")
-		}
-	}
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
-	}
-	system, e := windows.GetSystemDirectory()
-	if e != nil {
-		return nil, e
-	}
-	ram, commit := headroom()
-	if !startAllowed(ram, commit) {
-		return nil, fmt.Errorf("WSL deferred: %d MiB free, %d MiB commit headroom", ram, commit)
-	}
-	name, _ := windows.UTF16PtrFromString("Local\\MediaCodeIsolatedGo")
-	handle, e := windows.CreateMutex(nil, false, name)
-	if e != nil {
-		if handle != 0 {
-			windows.CloseHandle(handle)
-		}
-		return nil, errors.New("another WSL check is active or the lock is unavailable")
-	}
-	r := &windowsRunner{lease: handle}
-	started := false
-	defer func() {
-		if !started {
-			r.close()
-		}
-	}()
-	r.dir, e = os.MkdirTemp(folder, "wsl-")
-	if e != nil {
-		return nil, e
-	}
-	wd, e := linuxMount(r.dir)
-	if e != nil {
-		return nil, e
-	}
-	if e = os.Mkdir(filepath.Join(r.dir, "ram"), 0700); e != nil {
-		return nil, e
-	}
-	if e = os.WriteFile(filepath.Join(r.dir, "driver.sh"), []byte(strings.ReplaceAll(wslDriver, "\r\n", "\n")), 0600); e != nil {
-		return nil, e
-	}
-	p := exec.Command(filepath.Join(system, "wsl.exe"), "-d", "Ubuntu-20.04", "--cd", wd, "--exec", "/usr/bin/env", "-i", "LC_ALL=C", "PATH=/usr/sbin:/usr/bin:/sbin:/bin", "/usr/bin/unshare", "--user", "--map-root-user", "--mount", "--net", "--fork", "--kill-child", "--propagation", "private", "/bin/bash", "--noprofile", "--norc", "driver.sh", b, a, mode, seed)
-	// wsl.exe may keep its Windows cwd open after the client exits.
-	// --cd already selects the fresh Linux staging directory.
-	p.Dir = filepath.Dir(wrap)
-	p.Env = []string{"SystemRoot=" + filepath.Dir(system), "WINDIR=" + filepath.Dir(system)}
-	r.cmd = p
-	r.in, e = p.StdinPipe()
-	if e != nil {
-		return nil, e
-	}
-	pipe, e := p.StdoutPipe()
-	if e != nil {
-		return nil, e
-	}
-	r.out = bufio.NewReader(pipe)
-	if e = p.Start(); e != nil {
-		return nil, e
-	}
-	r.done = make(chan error, 1)
-	go func() { r.done <- p.Wait() }()
-	if _, e = r.receive(ctx, "BOOT"); e != nil {
-		return nil, e
-	}
-	// Sample memory again after the guest starts, before unpacking any tools.
-	for i := 0; ; i++ {
-		ram, commit = headroom()
-		if canCompile(ram, commit) {
-			break
-		}
-		if i >= 40 || unsafePressure(ram, commit) {
-			return nil, fmt.Errorf("WSL started but Go deferred: %d MiB free and %d MiB commit headroom", ram, commit)
-		}
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-time.After(350 * time.Millisecond):
-		}
-	}
-	if _, e = io.WriteString(r.in, "prepare\n"); e != nil {
-		return nil, e
-	}
-	_, e = r.receive(ctx, "READY")
-	if e != nil {
-		return nil, e
-	}
-	started = true
-	return r, nil
-}
-func (r *windowsRunner) run(ctx context.Context, view files, cmd string) (Check, error) {
+func (r *nativeRunner) run(ctx context.Context, view files, cmd string) (Check, error) {
 	plan, ok := parseGo(cmd)
-	if !ok {
+	if !ok || !plan.in(view) || r.lease == 0 {
 		return Check{}, errScope
 	}
-	if e := view.validate(); e != nil {
-		return Check{}, e
+	if err := view.validate(); err != nil {
+		return Check{}, err
 	}
-	id := nonce()
-	stage := filepath.Join(r.dir, id)
-	if e := os.Mkdir(stage, 0700); e != nil {
-		return Check{}, e
+	if err := runGo.wait(ctx, headroom, 200*time.Millisecond); err != nil {
+		return Check{}, err
 	}
-	defer os.RemoveAll(stage)
-	for n, v := range view {
-		if e := ctx.Err(); e != nil {
-			return Check{}, e
+
+	job, err := os.MkdirTemp(r.folder, "native-")
+	if err != nil {
+		return Check{}, err
+	}
+	defer func() {
+		if os.RemoveAll(job) != nil {
+			fmt.Fprintln(os.Stderr, "Temporary native Go files remain in this project's session folder.")
 		}
-		dst := filepath.Join(stage, filepath.FromSlash(n))
-		if os.MkdirAll(filepath.Dir(dst), 0700) != nil || os.WriteFile(dst, []byte(v), 0600) != nil {
-			return Check{}, errors.New("cannot stage snapshot")
+	}()
+	src := filepath.Join(job, "source")
+	temp := filepath.Join(job, "tmp")
+	cache := filepath.Join(r.folder, "go-build")
+	for _, d := range []string{src, temp, cache} {
+		if os.MkdirAll(d, 0700) != nil {
+			return Check{}, errScope
 		}
 	}
-	verify := func() bool {
-		got, skipped, err := snapshot(stage)
-		return err == nil && skipped == 0 && fingerprint(got) == fingerprint(view)
+	for name, content := range view {
+		if err = ctx.Err(); err != nil {
+			return Check{}, err
+		}
+		path := filepath.Join(src, filepath.FromSlash(name))
+		if os.MkdirAll(filepath.Dir(path), 0700) != nil || os.WriteFile(path, []byte(content), 0600) != nil {
+			return Check{}, errors.New("cannot stage native Go source")
+		}
 	}
-	if !verify() {
-		return Check{}, errors.New("staging mismatch")
+	modules := filepath.Join(job, "modules")
+	enabled, err := stageModules(ctx, view, modules)
+	if err != nil {
+		return Check{}, err
 	}
-	if _, e := fmt.Fprintf(r.in, "%s %s %s %s\n", id, plan.Op, plan.Target, plan.Focus); e != nil {
-		return Check{}, errors.New("WSL session ended")
+	proxy := "off"
+	if enabled {
+		u := url.URL{Scheme: "file", Path: "/" + filepath.ToSlash(modules)}
+		proxy = strings.ReplaceAll(u.String(), ",", "%2C")
 	}
-	result, e := r.receive(ctx, "")
-	if e != nil {
-		return Check{}, e
+	bin := filepath.Dir(r.goexe)
+	// Allowlist environment variables. In particular, never forward credentials,
+	// global Go settings, proxy variables, a shell command or the caller's PATH.
+	env := []string{
+		"SystemRoot=" + filepath.Dir(r.system), "WINDIR=" + filepath.Dir(r.system), "PATH=" + bin + ";" + r.system,
+		"TEMP=" + temp, "TMP=" + temp, "USERPROFILE=" + temp, "APPDATA=" + temp, "LOCALAPPDATA=" + temp,
+		"GOENV=off", "GOWORK=off", "GOTOOLCHAIN=local", "GOTELEMETRY=off", "CGO_ENABLED=0",
+		"GOROOT=" + filepath.Dir(bin), "GOPROXY=" + proxy, "GOSUMDB=off", "GOVCS=*:off",
+		"GOPATH=" + filepath.Join(job, "gopath"), "GOCACHE=" + cache, "GOMAXPROCS=1", "GOMEMLIMIT=112MiB",
+		"GOFLAGS=-mod=readonly -modcacherw -buildvcs=false",
 	}
-	if !verify() {
-		return Check{}, errors.New("snapshot changed during execution")
+	args := []string{r.goexe, "test", "-json", "-p=1", "-vet=off", "-count=1", "-parallel=1", "-timeout=30s"}
+	if plan.Op == "build" {
+		// A directory output asks Go to find main packages and rejects
+		// library-only modules. The null device verifies all targets
+		// without leaving a binary in the staged source tree.
+		args = []string{r.goexe, "build", "-p=1", "-o", os.DevNull}
+	} else if plan.Focus != "-" {
+		args = append(args, "-run", "^"+plan.Focus+"$")
 	}
-	report := testReport([]byte(result.Output), cmd, result.Pass)
-	report.Exit = result.Exit
+	args = append(args, plan.Target)
+	if err = runGo.wait(ctx, headroom, 200*time.Millisecond); err != nil {
+		return Check{}, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 180*time.Second)
+	defer cancel()
+	result, err := runJob(ctx, args, env, src, nativeJobBytes)
+	if err != nil {
+		return Check{}, err
+	}
+	if result.exit != 0 && result.exit != 1 {
+		return Check{}, fmt.Errorf("native Go stopped with status %d", result.exit)
+	}
+	after, skipped, err := snapshot(src)
+	if err != nil || skipped != 0 || fingerprint(after) != fingerprint(view) {
+		return Check{}, errors.New("staged source changed during native check")
+	}
+	data := moduleOutput(result.output, view, enabled)
+	report := testReport(data, cmd, result.exit == 0)
+	report.Exit = result.exit
+	detail := strings.ReplaceAll(report.Output, job, "<job>")
+	detail = strings.ReplaceAll(detail, filepath.ToSlash(job), "<job>")
+	report.Output = fmt.Sprintf("Windows native Go (job peak %d MiB)\n%s", result.peak>>20, detail)
 	return report, nil
 }
+
+const goConsent = "native Go (your Windows rights)"

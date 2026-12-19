@@ -52,8 +52,8 @@ func TestLowerLimit(t *testing.T) {
 	count := 0
 	run := turn{w, Permit{}, func(_ context.Context, b []byte, _ func(string)) (answer, error) {
 		count++
-		if strings.Contains(string(b), `"tools":`) {
-			t.Fatal("tools on last request")
+		if !strings.Contains(string(b), `"tools":`) || strings.Contains(string(b), `"name":"edit"`) {
+			t.Fatal("read-only tools missing or elevated")
 		}
 		return answer{Message: Message{Role: "assistant", Content: "ok"}, Input: 10, Output: 1}, nil
 	}, func(string) {}, nil}
@@ -80,6 +80,13 @@ func TestTruncationNeverExecutesPartialCalls(t *testing.T) {
 		}, func(string) {}, nil}
 		if run.run(context.Background(), "work") == nil || len(w.View) != 1 || calls != map[bool]int{true: 2, false: 1}[known] {
 			t.Fatal(known, calls)
+		}
+		want := "usage unresolved"
+		if known {
+			want = "output limit reached"
+		}
+		if err := w.start(w.ID, false); err != nil || w.Task.Status != want {
+			t.Fatalf("expected %q after restart, got %q (%v)", want, w.Task.Status, err)
 		}
 	}
 }

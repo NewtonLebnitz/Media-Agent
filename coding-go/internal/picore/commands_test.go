@@ -32,8 +32,8 @@ func TestFocusedGoGrammar(t *testing.T) {
 	if _, e := w.check(ctx, w.View, "go test ./..."); e != nil || w.Tested == "" {
 		t.Fatal(e)
 	}
-	if _, e := w.check(ctx, w.View, "go test ./... -run TestOne"); e != nil || w.Tested != "" {
-		t.Fatal("focused pass is not a full pass")
+	if _, e := w.check(ctx, w.View, "go test ./... -run TestOne"); e != nil || w.Tested != fingerprint(w.View) {
+		t.Fatal("focused pass lost a current full pass")
 	}
 }
 func TestCopyNavigationAndFormatting(t *testing.T) {

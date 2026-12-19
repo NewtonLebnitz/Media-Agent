@@ -1,16 +1,17 @@
 # Media Agent
 
-**Edit existing videos, photos and recordings in Codex.** Talk through an idea, try a short edit, then compare it with the original. Each change gets its own version.
+Two projects share this repository. **Coding Agent** is a standalone terminal for programming. **Media Agent** helps you decide what to change in existing videos, photos and recordings, make the edit and review the result.
 
-[Features](#what-you-can-do-today) · [Install](#install-on-windows) · [Try it](#try-it-in-codex) · [Roadmap](ROADMAP.md) · [Contribute](#contributing) · [Release notes](CHANGELOG.md) · [Tests](tests/README.md) · [MIT](LICENSE)
+| Start here | What you can do today | What you need |
+| --- | --- | --- |
+| [Coding Agent 0.8.0-rc.1](coding-go/README.md) | Explore a small project, edit a working copy, inspect the diff and apply selected changes. | Windows or Linux. Build with Go. The demo runs offline. Live tasks use DeepSeek. |
+| [Media Agent 2.1.7](#install-on-windows) | Discuss an edit in Codex, compare drafts, check the result and save another version. | Windows and the [media tools](#install-on-windows). The commands also run from PowerShell. |
 
-**v2.1.7** runs on Windows. Codex handles the conversation. Local tools edit your files. You can also run the media commands directly from PowerShell.
+You can use either project on its own. The coding terminal needs no media packages. Media commands need no Go installation or model API key.
 
-**For developers** - [Coding Agent 0.2.0-alpha.10](coding-go/README.md) includes a [Pi-inspired terminal](coding-go/PI.md) for Windows and Linux. Explore a project, edit a working copy, resume a conversation and apply selected files after review. Start offline or opt into DeepSeek. Run isolated Go tests on Linux or use the optional Windows WSL bridge.
+**How they fit together.** Codex currently guides the media workflow. We are building the coding terminal first so we can test model calls, tool permissions and session recovery on real projects. We plan to reuse those parts for media work. The creative assistant still needs its own judgment about the audience, story and edits. See the [roadmap](ROADMAP.md).
 
-[Project layout and build](coding-go/README.md) · [How the test worker works](coding-go/docs/alpha10.md) · [Earlier Linux tools](coding-go/docs/linux-workflows.md)
-
-Media editing requires neither Go nor a model API key.
+[Run the coding demo](coding-go/README.md#first-run) · [Media features](#what-you-can-do-today) · [Try it in Codex](#try-it-in-codex) · [Tests](tests/README.md) · [Contribute](#contributing) · [Release notes](CHANGELOG.md) · [MIT](LICENSE)
 
 ## What a conversation looks like
 
@@ -118,11 +119,11 @@ Git ignores these folders. Keep your own backups. Avoid editing managed records 
 
 ## Where this is going
 
-1. **A creative partner.** Review a whole piece, notice missing context and explain when a familiar editing choice could work against your goal.
-2. **Finer version control.** Take the opening from one cut and captions from another. Flag timing conflicts before combining them.
-3. **Our own agent infrastructure.** Build on the [Go runtime](coding-go/README.md) to let a model propose changes and use tools under your control. Model APIs come first. Optional on-device support is a longer-term goal.
-4. **[A benchmark for video editing agents](docs/video-editing-benchmark.md).** Build on existing video editing benchmarks to test how well an agent understands a brief, edits real footage, handles feedback and checks the finished cut.
-5. **[Skydive](ROADMAP.md#5-skydive).** Make computer use much faster. The goal is to let the agent react to changes on screen with very little delay while you stay in control.
+- **Coding Agent.** Make it easier to work in real repositories, run tests on the actual changes and resume interrupted work. Keep a standalone release.
+- **Multi-agent collaboration (planned for a later phase).** First make single-agent development and review reliable. Then add coordination across isolated tasks, with explicit ownership, shared resource limits and human control over integration.
+- **Creative guidance.** Help a creator compare options and follow the consequences of a decision across the whole piece. Keep the reasoning behind each revision.
+- **Editing and review.** Build on the version history and read-only preview. A proposed [Media Canvas](ROADMAP.md#media-canvas) would let you adjust a draft directly, undo a change and save a new version.
+- **Research.** Design a [benchmark for video editing agents](docs/video-editing-benchmark.md) and investigate fast desktop control through [Skydive](ROADMAP.md#5-skydive).
 
 Read the [roadmap](ROADMAP.md) for examples and how we plan to test each step.
 

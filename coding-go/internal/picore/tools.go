@@ -11,13 +11,17 @@ import (
 )
 
 type ToolArgs struct {
-	Path    string `json:"path"`
-	Offset  int    `json:"offset,omitempty"`
-	Limit   int    `json:"limit,omitempty"`
-	Content string `json:"content,omitempty"`
-	Old     string `json:"oldText,omitempty"`
-	New     string `json:"newText,omitempty"`
-	Command string `json:"command,omitempty"`
+	Edits      []replacement `json:"edits,omitempty"`
+	Pattern    string        `json:"pattern,omitempty"`
+	IgnoreCase bool          `json:"ignoreCase,omitempty"`
+	Literal    bool          `json:"literal,omitempty"`
+	Path       string        `json:"path"`
+	Offset     int           `json:"offset,omitempty"`
+	Limit      int           `json:"limit,omitempty"`
+	Content    string        `json:"content,omitempty"`
+	Old        string        `json:"oldText,omitempty"`
+	New        string        `json:"newText,omitempty"`
+	Command    string        `json:"command,omitempty"`
 }
 type Permit struct{ Edit, Commands bool }
 
@@ -31,24 +35,27 @@ func toolset(permissions Permit) []any {
 				typ = "integer"
 			}
 			fields[n] = map[string]any{"type": typ}
+			if n == "edits" {
+				fields[n] = record{"type": "array", "minItems": 1, "maxItems": maxEdits, "items": record{"type": "object", "required": []string{"oldText", "newText"}, "properties": record{"oldText": record{"type": "string", "minLength": 1}, "newText": record{"type": "string"}}, "additionalProperties": false}}
+			}
 		}
 		list = append(list, map[string]any{"type": "function", "function": map[string]any{"name": name, "description": desc, "parameters": map[string]any{"type": "object", "properties": fields, "required": required, "additionalProperties": false}}})
 	}
 	makeTool("read", "Read a relative text file. Lines start at 1. Follow the next offset.", []string{"path"}, "offset", "limit")
 	if permissions.Edit {
 		makeTool("write", "Create a new text file in the copy. Never overwrite.", []string{"path", "content"})
-		makeTool("edit", "Replace one unique literal in an existing file you have read. Re-read after edits.", []string{"path", "oldText", "newText"})
+		makeTool("edit", "Use one edit call per file. Group every change to that file in edits. Use exact text. Each oldText must identify one unique range in the original read, with no overlapping ranges. After write you know the new file. Re-read after edits or formatting.", []string{"path", "edits"})
 	}
-	commands := "ls [DIR], find . -name *.go, cat PATH, grep LITERAL [FILE ...], git status (session changes), git diff. Quote multiword search text. No operators."
+	commands := "ls [DIR], find . -name *.go, cat PATH, grep -rn \"literal text\" . (or exact files), git status, git diff [--stat | --name-only | --page N | -- PATH ...]. Snapshot only. No history, pipes, shell or extra flags. Use separate calls."
 	if permissions.Commands {
-		commands += " Also go test ./..., go test ./pkg [-run TestName], go build ./... or ./pkg. gofmt -w PATH formats a changed Go file in the copy."
+		commands += " Also go test ./..., go test ./pkg [-run TestName] (one exact test per call), go build ./... or ./pkg. gofmt -w PATH [PATH...] formats changed Go files. Only allowed chain: gofmt -w PATH && go test ./... ."
 	}
 	makeTool("bash", commands, []string{"command"})
 	return list
 }
 func parseArgs(c Call) (ToolArgs, error) {
 	var a ToolArgs
-	allowed := map[string][]string{"read": {"path", "offset", "limit"}, "edit": {"path", "oldText", "newText"}, "write": {"path", "content"}, "bash": {"command"}}[c.Function.Name]
+	allowed := map[string][]string{"ls": {"path", "limit"}, "grep": {"pattern", "path", "ignoreCase", "literal", "limit"}, "find": {"pattern", "path", "limit"}, "read": {"path", "offset", "limit"}, "edit": {"path", "edits", "oldText", "newText"}, "write": {"path", "content"}, "bash": {"command"}}[c.Function.Name]
 	bad := errors.New("invalid tool arguments")
 	d := json.NewDecoder(strings.NewReader(c.Function.Arguments))
 	if t, e := d.Token(); e != nil || t != json.Delim('{') {
@@ -76,10 +83,20 @@ func parseArgs(c Call) (ToolArgs, error) {
 	if _, e := d.Token(); e != nil {
 		return a, bad
 	}
-	if _, e := d.Token(); e != io.EOF || json.Unmarshal([]byte(c.Function.Arguments), &a) != nil || len(allowed) == 0 || !used[allowed[0]] {
+	if _, e := d.Token(); e != io.EOF || json.Unmarshal([]byte(c.Function.Arguments), &a) != nil || len(allowed) == 0 || !used[allowed[0]] && c.Function.Name != "ls" {
 		return a, bad
 	}
-	if c.Function.Name != "read" && len(used) != len(allowed) {
+	if c.Function.Name == "edit" {
+		if used["edits"] {
+			if len(used) != 2 || len(a.Edits) < 1 || len(a.Edits) > maxEdits {
+				return a, bad
+			}
+		} else if !used["oldText"] || !used["newText"] {
+			return a, bad
+		}
+		return a, nil
+	}
+	if !strings.Contains(" read ls find grep ", " "+c.Function.Name+" ") && len(used) != len(allowed) {
 		return a, bad
 	}
 	return a, nil
@@ -94,6 +111,10 @@ func short(s string, n int) string {
 	return s[:n] + "\n[truncated]"
 }
 func shellRead(view files, base files, cmd string) (string, error) {
+	if isDiff(cmd) {
+		v, _, e := copyDiff(view, base, cmd)
+		return v, e
+	}
 	if cmd == "go version" {
 		return "", errors.New("go version is unavailable. Read go.mod for the project language version")
 	}
@@ -107,14 +128,10 @@ func shellRead(view files, base files, cmd string) (string, error) {
 		return listPaths(view, cmd)
 	case cmd == "git status" || cmd == "git status --short":
 		return statusOf(view, base), nil
-	case cmd == "git diff":
-		w := Workspace{Session: &Session{Base: base, View: view}}
-		d, e := w.diff(nil)
-		return short(d, 4096), e
 	case strings.HasPrefix(cmd, "cat "):
 		return read(view, strings.TrimSpace(cmd[4:]), 1, 100)
 	case strings.HasPrefix(cmd, "grep "):
-		term, names, e := grepTargets(view, strings.TrimSpace(cmd[5:]))
+		term, names, e := searchArgs(view, strings.TrimSpace(cmd[5:]))
 		if e != nil {
 			return "", e
 		}
@@ -138,10 +155,13 @@ func shellRead(view files, base files, cmd string) (string, error) {
 }
 
 type Check struct {
-	Output     string
-	Pass       bool
-	FailedTest string
-	Exit       int
+	Output      string
+	Pass        bool
+	NoTests     bool
+	PassedTests map[string]bool
+	FailedKeys  map[string]bool
+	FailedTest  string
+	Exit        int
 }
 
 func (w *Workspace) execute(ctx context.Context, c Call, p Permit) (string, error) {
@@ -152,8 +172,16 @@ func (w *Workspace) execute(ctx context.Context, c Call, p Permit) (string, erro
 	if e != nil {
 		return "", e
 	}
+	if !w.permittedTool(c.Function.Name) {
+		return "", errScope
+	}
 	switch c.Function.Name {
+	case "ls", "find", "grep":
+		return searchSnapshot(ctx, w.View, c.Function.Name, a)
 	case "read":
+		if body, ok := w.resources.Readable[a.Path]; ok {
+			return read(files{a.Path: body}, a.Path, a.Offset, a.Limit)
+		}
 		result, e := read(w.View, a.Path, a.Offset, a.Limit)
 		if e == nil {
 			w.seen[a.Path] = hash([]byte(w.View[a.Path]))
@@ -172,7 +200,7 @@ func (w *Workspace) execute(ctx context.Context, c Call, p Permit) (string, erro
 		if c.Function.Name == "write" {
 			a.New = a.Content
 		}
-		v, e := change(w.View, w.seen, c.Function.Name, a.Path, a.Old, a.New)
+		v, e := changeFile(w.View, w.seen, c.Function.Name, a.Path, a.Old, a.New, a.Edits)
 		if e != nil {
 			return "", e
 		}
@@ -186,15 +214,22 @@ func (w *Workspace) execute(ctx context.Context, c Call, p Permit) (string, erro
 		if p.Commands {
 			w.Test = fullTest
 		}
-		w.Tested = ""
-		w.clearSelection()
-		delete(w.seen, a.Path)
+		w.markChange(a.Path, c.Function.Name == "write")
 		return "Changed copy: " + a.Path + " · " + fingerprint(v)[:12] + ". Original untouched.", nil
 	case "bash":
+		if isDiff(a.Command) {
+			return w.inspectDiff(a.Command)
+		}
 		if strings.HasPrefix(a.Command, "gofmt -w ") {
-			return w.formatGo(ctx, a.Command, p)
+			return w.formatAndCheck(ctx, a.Command, p)
 		}
 		if !isRun(a.Command) {
+			if strings.HasPrefix(a.Command, "go test ") {
+				return "", errors.New("use go test ./... or go test ./pkg -run TestName. Use one TestName per call, no regex, pipes or chains")
+			}
+			if strings.HasPrefix(a.Command, "git log") {
+				return "", errors.New("the snapshot has no Git history. Use git status or git diff")
+			}
 			return shellRead(w.View, w.Base, a.Command)
 		}
 		if !p.Commands {
@@ -210,7 +245,7 @@ func (w *Workspace) execute(ctx context.Context, c Call, p Permit) (string, erro
 
 // Paths select entries in the same snapshot. No shell, flags or glob expansion.
 func grepTargets(view files, arg string) (string, []string, error) {
-	bad := errors.New("use grep LITERAL [FILE ...]; quote multiword text and use exact file names")
+	bad := errors.New("use grep -rn \"literal text\" . or grep -n \"text\" file.go. No extra flags. Use the grep tool for directories if enabled")
 	if arg == "" || strings.HasPrefix(arg, "-") {
 		return "", nil, bad
 	}
