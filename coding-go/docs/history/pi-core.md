@@ -1,6 +1,6 @@
 # Pi core parity in 0.3.0-rc.1
 
-Historical notes. For the current terminal see the [v1.10.0 comparison](pi-stage-one.md).
+Historical notes. For the current terminal see the [v1.10.0 comparison](../pi-stage-one.md).
 
 A task can now use the last paid response to run a check. The terminal tells you what happened to the copy even if there is no further model request. Review the diff before applying anything.
 
@@ -27,10 +27,10 @@ The reference is [Pi at 5586a86](https://github.com/earendil-works/pi/tree/5586a
 
 ## Where to read the code
 
-1. [Terminal](../internal/picore/terminal.go) handles consent, follow-ups and cancellation.
-2. [Task loop](../internal/picore/loop.go) records a pending charge, requests a decision, persists each result and reports the last task status. The [adapter](../internal/picore/provider.go) parses streamed or single responses.
-3. [Context packing](../internal/picore/context.go) works on an in-memory projection of [saved messages](../internal/picore/session.go). The host recovery hint never starts a new task.
-4. [Tool dispatch](../internal/picore/tools.go), [commands](../internal/picore/commands.go) and [checks](../internal/picore/check.go) operate on the copy. [Evidence](../internal/picore/regression.go) and [review](../internal/picore/apply.go) are separate steps.
+1. [Terminal](../../internal/picore/terminal.go) handles consent, follow-ups and cancellation.
+2. [Task loop](../../internal/picore/loop.go) records a pending charge, requests a decision, persists each result and reports the last task status. The [adapter](../../internal/picore/provider.go) parses streamed or single responses.
+3. [Context packing](../../internal/picore/context.go) works on an in-memory projection of [saved messages](../../internal/picore/session.go). The host recovery hint never starts a new task.
+4. [Tool dispatch](../../internal/picore/tools.go), [commands](../../internal/picore/commands.go) and [checks](../../internal/picore/check.go) operate on the copy. [Evidence](../../internal/picore/regression.go) and [review](../../internal/picore/apply.go) are separate steps.
 
 ## Reproduce the offline checks
 

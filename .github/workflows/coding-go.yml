@@ -38,6 +38,7 @@ jobs:
         run: |
           python3 -IBS checks/check_links.py
           bash -n internal/picore/wsl.sh
+          sh -n scripts/build-mounted.sh
           go version
           go mod download
           go mod verify
@@ -90,27 +91,28 @@ jobs:
       - name: Check the Pi loop, workspace and recovery offline
         run: go test -count=1 -race -parallel=1 -timeout=150s -v ./internal/picore
       - name: Verify one immutable source selection first
-        run: go test -count=1 -v -timeout=30s -run '^TestReviewSnapshot$' .
+        run: go test -count=1 -v -timeout=30s -run '^TestReviewSnapshot$' ./cmd/media-code-linux
       - name: Check atomic batches and evidence before the full suite
-        run: go test -count=1 -v -timeout=30s -run '^TestReview(Batch|Search)$' .
+        run: go test -count=1 -v -timeout=30s -run '^TestReview(Batch|Search)$' ./cmd/media-code-linux
       - name: Exercise the new review without network credentials
-        run: go test -count=1 -v -timeout=30s -run '^TestReview(Session|Recovery|Interrupted|Final|Race|Budgets|Context|NoLeak|NoRetry|Feedback|EnvelopeMutations)$' .
+        run: go test -count=1 -v -timeout=30s -run '^TestReview(Session|Recovery|Interrupted|Final|Race|Budgets|Context|NoLeak|NoRetry|Feedback|EnvelopeMutations)$' ./cmd/media-code-linux
       - name: Gate one model decision, evidence and loop limits first
-        run: go test -count=1 -v -timeout=30s -run '^TestAgent(FirstGate|ArgumentGate|LoopSmall|Closing|LegacyReplayOnly|RecheckAfterRead|Limits|Context|RealPathWithoutNetwork|ProviderBoundaries|AdaptedView)$' .
+        run: go test -count=1 -v -timeout=30s -run '^TestAgent(FirstGate|ArgumentGate|LoopSmall|Closing|LegacyReplayOnly|RecheckAfterRead|Limits|Context|RealPathWithoutNetwork|ProviderBoundaries|AdaptedView)$' ./cmd/media-code-linux
       - name: Check local refusals, pipe ownership and repository scope first
-        run: go test -count=1 -v -timeout=30s -run '^Test(RejectedLocalAction|ReplyDoesNotBlockWorkspace|FiveFileReadOnly|ScopeLimits|TraceAcrossFiles)$' .
+        run: go test -count=1 -v -timeout=30s -run '^Test(RejectedLocalAction|ReplyDoesNotBlockWorkspace|FiveFileReadOnly|ScopeLimits|TraceAcrossFiles)$' ./cmd/media-code-linux
       - name: Check a shared allowance and the original public request first
-        run: go test -count=1 -v -timeout=30s -run '^TestGateway(Gate|HistoricalRequest|Offline)$' .
+        run: go test -count=1 -v -timeout=30s -run '^TestGateway(Gate|HistoricalRequest|Offline)$' ./cmd/media-code-linux
       - name: Check two task types sharing the last slot
-        run: go test -count=1 -v -timeout=30s -run '^TestGateway(SharedLimit|Race|Atomicity|Crash|LateReceipt)$' .
+        run: go test -count=1 -v -timeout=30s -run '^TestGateway(SharedLimit|Race|Atomicity|Crash|LateReceipt)$' ./cmd/media-code-linux
       - name: Check one repair, one wrong answer and cancellation first
-        run: go test -count=1 -v -timeout=30s -run '^TestRepairGate$' .
+        run: go test -count=1 -v -timeout=30s -run '^TestRepairGate$' ./cmd/media-code-linux
       - name: Check proposal, review, approval and file readback
-        run: go test -count=1 -v -timeout=30s -run '^TestRepairWorkflow$' .
+        run: go test -count=1 -v -timeout=30s -run '^TestRepairWorkflow$' ./cmd/media-code-linux
       - name: Check a small read-only example before running the suite
-        run: go test -count=1 -v -timeout=30s -run '^TestReadOnlySurface$' .
+        run: go test -count=1 -v -timeout=30s -run '^TestReadOnlySurface$' ./cmd/media-code-linux
       - name: Test the isolated public sample without credentials
         run: |
+          cd cmd/media-code-linux
           files="sample_probe.go research_core.go research_tools.go deepseek.go budget.go"
           go test -modfile=probe.mod -mod=readonly -count=1 -v $files sample_probe_test.go
           CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -modfile=probe.mod -mod=readonly -trimpath -ldflags="-s -w" -o "$RUNNER_TEMP/public-probe.exe" $files
@@ -130,16 +132,16 @@ jobs:
           go test -count=1 -parallel=1 -v -timeout=3m ./... | tee "$RUNNER_TEMP/tests"
           if grep -q -- '--- SKIP:' "$RUNNER_TEMP/tests"; then exit 1; fi
       - name: Mutate the offline action decoder briefly
-        run: go test -run '^$' -fuzz '^FuzzInquiryInput$' -fuzztime=2s -parallel=1 -timeout=30s .
+        run: go test -run '^$' -fuzz '^FuzzInquiryInput$' -fuzztime=2s -parallel=1 -timeout=30s ./cmd/media-code-linux
       - name: Mutate the model function input without network access
-        run: go test -run '^$' -fuzz '^FuzzAgentProposal$' -fuzztime=2s -parallel=1 -timeout=30s .
+        run: go test -run '^$' -fuzz '^FuzzAgentProposal$' -fuzztime=2s -parallel=1 -timeout=30s ./cmd/media-code-linux
       - name: Mutate repository decisions without credentials
-        run: go test -run '^$' -fuzz '^FuzzReviewInput$' -fuzztime=2s -parallel=1 -timeout=30s .
+        run: go test -run '^$' -fuzz '^FuzzReviewInput$' -fuzztime=2s -parallel=1 -timeout=30s ./cmd/media-code-linux
       - name: Check concurrent controls with the race detector
-        run: go test -count=1 -race -parallel=1 -v -timeout=2m -run '^Test(ControlWhileVerifying|ControllerDuringFirstRequest|ResearchControls|RepairControls|RepairTrial|GatewayRace|GatewayAccounting|ReplyDoesNotBlockWorkspace|SurveyControls|SurveyRecovery|TraceAcrossFiles|AgentRealPathWithoutNetwork|AgentLimits|AgentProviderBoundaries|ReviewSession|ReviewRecovery|ReviewInterrupted|ReviewRace)$' .
+        run: go test -count=1 -race -parallel=1 -v -timeout=2m -run '^Test(ControlWhileVerifying|ControllerDuringFirstRequest|ResearchControls|RepairControls|RepairTrial|GatewayRace|GatewayAccounting|ReplyDoesNotBlockWorkspace|SurveyControls|SurveyRecovery|TraceAcrossFiles|AgentRealPathWithoutNetwork|AgentLimits|AgentProviderBoundaries|ReviewSession|ReviewRecovery|ReviewInterrupted|ReviewRace)$' ./cmd/media-code-linux
       - name: Build and check the public CLI
         run: |
-          go build -tags netgo,osusergo,sqlite_omit_load_extension -trimpath -ldflags="-s -w -linkmode external -extldflags -static" -o "$RUNNER_TEMP/media-code" .
+          go build -tags netgo,osusergo,sqlite_omit_load_extension -trimpath -ldflags="-s -w -linkmode external -extldflags -static" -o "$RUNNER_TEMP/media-code" ./cmd/media-code-linux
           "$RUNNER_TEMP/media-code" agent mock
           python3 -IBS checks/check_review.py "$RUNNER_TEMP/media-code"
           python3 -IBS checks/check_cli.py "$RUNNER_TEMP/media-code"

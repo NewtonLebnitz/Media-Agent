@@ -1,5 +1,7 @@
 # Working on a small Go project
 
+Historical design notes. See the [current command guide](../pi-commands.md) for supported commands.
+
 ## Decisions in alpha.10
 
 The baseline is Pi commit [7eb1b9f](https://github.com/earendil-works/pi/tree/7eb1b9f8f5d25d458a2e1bedb8bebd1e0dc6d81f). This release keeps the existing four tools. It does not introduce a second planner, a new model, or a background server.
@@ -27,6 +29,6 @@ The optional cache must be created on a trusted machine from the pinned kit. A d
 ## Test in stages
 
 1. Run `go test -count=1 -run 'TestFocusedGoGrammar|TestCopyNavigationAndFormatting|TestKeepFirstFailure' ./internal/picore` from coding-go.
-2. Follow [the Linux CI checks](../../.github/workflows/coding-go.yml) for isolated execution, full tests, fuzzing, selected race checks and CLI verification. These jobs use no provider credentials.
+2. Follow [the Linux CI checks](../../../.github/workflows/coding-go.yml) for isolated execution, full tests, fuzzing, selected race checks and CLI verification. These jobs use no provider credentials.
 3. On Windows, compare the offline rehearsal with and without the optional cache. Test cancellation and restore a reviewed selection in a disposable project.
 4. Keep paid model checks separate. Export only the agreed public files. Give the model a user-facing requirement and check its result independently. A failed live run is evidence even if offline checks pass.

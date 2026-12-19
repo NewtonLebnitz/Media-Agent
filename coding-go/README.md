@@ -1,27 +1,41 @@
 # Coding Agent 0.8.0-rc.1
 
-[Attachments, local packages, launch options, SDK extensions and remaining Pi gaps](docs/pi-compatibility.md)
+**Run `media-code` in a terminal on Windows or Linux.** Ask about code, edit a separate working copy, review the diff and apply selected changes. You can use this project without Codex, Python or the media tools.
 
-Use the [coding terminal](PI.md) on Windows or Linux. Start in a small trusted folder, review the text the model can see and ask for a change. The agent edits a separate copy. Only your explicit approval in the terminal can apply it.
-
-In a terminal, use Page Up to read earlier output, Ctrl+J to insert a line and Ctrl+O to expand tools. Use `--plain` to keep a scrolling transcript.
-
-See [connection diagnostics and retry limits](docs/transport.md) for details on the new `/network` command.
-
-[Terminal features and limits](docs/pi-commands.md) · [Go SDK](sdk) · [Original loop tests](docs/pi-stage-one.md)
-
-Use `/settings` to choose a model, thinking level or queue mode. Filter `/resume` and `/tree` by typing. [Import a Pi v3 text history](docs/pi-commands.md#exchange-a-text-history) or export a review page without starting a web server.
+[Terminal guide](docs/terminal.md) · [Commands](docs/pi-commands.md) · [Model connections](docs/transport.md) · [Go SDK](sdk) · [Repository home](../README.md)
 
 ## First run
 
-From this directory, build the standalone terminal with Go 1.25 or later. Keep the binary outside the project you want to edit.
+Build the standalone terminal with Go 1.25 or later. From the repository root, run the commands for your platform. The demo uses a temporary example and makes no model requests.
+
+**Windows PowerShell**
+
+```powershell
+cd coding-go
+go build -o ..\media-code.exe ./cmd/media-code
+..\media-code.exe --demo
+```
+
+**Linux**
 
 ```sh
+cd coding-go
 go build -o ../media-code ./cmd/media-code
 ../media-code --demo
 ```
 
-On Windows, use `..\media-code.exe` for both paths. The demo stays offline. See the [terminal guide](PI.md) for DeepSeek, permissions, Windows setup and working examples. You can read, search and edit without a Linux worker. Build and test commands require a configured worker.
+For your first project, keep the executable and private session directory outside the files you plan to edit. Start in a small, trusted folder. Inspect `/scope` and `/files` before using a model. **Git ignore rules do not limit the text snapshot.** Live tasks can send code to DeepSeek. See [setup and consent](docs/terminal.md#ask-a-model).
+
+Use `/diff` to review proposed edits. A passing syntax check alone does not show that project tests ran. Building and testing inside the agent needs an [isolated worker](docs/terminal.md#test-fix-and-test-again). See [supported behavior and limits](docs/pi-compatibility.md).
+
+## Which command should I build?
+
+| Use | Go target | Scope |
+| --- | --- | --- |
+| Everyday coding | [`./cmd/media-code`](cmd/media-code/main.go) | Standalone terminal for Windows and Linux |
+| Earlier Linux workflows | [`./cmd/media-code-linux`](cmd/media-code-linux/main.go) | Terminal plus the SQLite task, review and investigation commands. Requires Linux and cgo. |
+
+**Upgrading a source build.** Replace the old Linux package target `.` with `./cmd/media-code-linux` for `go build`, package tests and fuzzing. The executable can still be named `media-code`. Use `go test ./...` for all packages on the current platform. Run `sh scripts/build-mounted.sh` for the optional WSL build and `.\scripts\save-deepseek-key.ps1` for the optional [Windows key helper](scripts/save-deepseek-key.ps1). The former `PI.md` guide is now [docs/terminal.md](docs/terminal.md).
 
 ## Where things live
 
@@ -31,11 +45,20 @@ On Windows, use `..\media-code.exe` for both paths. The demo stays offline. See 
 | Follow one model turn | [Loop](internal/picore/loop.go), [provider](internal/picore/provider.go) and [tools](internal/picore/tools.go) |
 | Understand the copy and review | [Workspace](internal/picore/workspace.go), [session](internal/picore/session.go) and [application](internal/picore/apply.go) |
 | Check one package or the full project | [Command grammar](internal/picore/commands.go), [evidence](internal/picore/check.go), [Linux](internal/picore/sandbox_linux.go) and [Windows](internal/picore/sandbox_windows.go) |
-| Understand the design and tradeoffs | [Scope and comparison with Pi v1.10.0](docs/pi-stage-one.md) · [Prior notes](docs/alpha10.md) |
+| Understand the design and tradeoffs | [Scope and comparison with Pi v1.10.0](docs/pi-stage-one.md) · [Prior notes](docs/history/alpha10.md) |
 | Change or test the CLI | Tests sit beside the Go code. [End-to-end checks](checks/) run in [CI](../.github/workflows/coding-go.yml). |
-| Find an earlier command | [Linux workflows](docs/linux-workflows.md) and the full build below |
+| Find an earlier command | [Linux workflows](docs/workflows/README.md) and the full build below |
 
-Keep personal projects, session history, credentials, build caches and exported samples outside the checkout. The terminal does not use Git ignore rules to decide what may be shared.
+### Naming and ownership
+
+- Put runnable commands under `cmd/<command>`. Keep private Go code in `internal/` and the embedding API in `sdk/`.
+- Name Go files after their responsibility and keep `*_test.go` beside the code they exercise. Use `checks/check_*.py` for offline executable checks.
+- Start with [the terminal guide](docs/terminal.md) for current usage. Use [workflows](docs/workflows/README.md) for the Linux commands and [history](docs/history/) for earlier decisions. Pi is the [behavioral reference](docs/pi-stage-one.md) for the loop.
+- Keep personal projects, session history, credentials, caches and exported samples out of Git. Never commit a local session directory.
+
+### Local checks
+
+From `coding-go` run `python -IBS checks/check_links.py`, then `go test -count=1 -parallel=1 ./internal/picore ./sdk`. Linux CI also runs the full CLI, race, sandbox and compatibility checks. [See the workflow](../.github/workflows/coding-go.yml).
 
 ## Build
 
@@ -51,7 +74,7 @@ mkdir -p .runtime
 export CGO_ENABLED=1
 go mod verify
 go test -count=1 -tags sqlite_omit_load_extension ./...
-go build -tags sqlite_omit_load_extension -o .runtime/media-code .
+go build -tags sqlite_omit_load_extension -o .runtime/media-code ./cmd/media-code-linux
 cli="$PWD/.runtime/media-code"
 ```
 
@@ -59,6 +82,6 @@ On an x86-64 WSL mount that rejects linker timestamps, use the following alterna
 
 ```sh
 cd coding-go
-sh build-mounted.sh
+sh scripts/build-mounted.sh
 cli="$PWD/.runtime/build/media-code"
 ```

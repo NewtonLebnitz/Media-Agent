@@ -1,18 +1,19 @@
 # Where Media Agent is going
 
-[Home](README.md) · [What already works](CHANGELOG.md)
+[Home](README.md) · [Coding Agent](coding-go/README.md) · [Media release notes](CHANGELOG.md)
 
-Today, Codex handles the conversation and calls local tools to edit media. You can compare drafts, keep different versions of a story and return to a project later. We want to build on that in five directions.
+**Current priority.** Make the standalone Coding Agent easy to build, use and verify outside our development environment. Keep the existing Codex media workflow working while we do that. The two products can ship on separate schedules from this repository.
 
-| Goal | What works today | What we want to add |
+| Area | Working today | Next outcome |
 | --- | --- | --- |
-| A stronger creative partner | Discuss the brief, check evidence and review samples | Reason about the entire piece and track how a new decision changes it |
-| Version control for media | Branch, compare and restore whole versions | Reuse individual changes from different drafts, spot conflicts and undo selected edits |
-| Our own agent infrastructure | [Investigate selected Go files from a Git commit](coding-go/REVIEW.md) | Run an independent agent with model APIs or optional on-device models |
-| A benchmark for video editing agents | Run [software tests](tests/README.md) for individual tools and workflows | Measure how well an agent works with a creator across several rounds of editing |
-| [Skydive](#5-skydive) | Preview media in a local browser | Let the agent operate desktop apps with very little delay between seeing a change and taking the next action |
+| [Coding Agent](#3-build-our-own-agent-infrastructure) | Go terminal, reviewed copies, model tool calls and isolated Go checks | Complete unfamiliar changes in a real project, show the evidence and recover after interruption |
+| [Creative partner](#1-help-creators-make-better-decisions) | Discuss the brief, check recorded evidence and compare samples in Codex | Reason about the entire piece and track which decisions a new instruction changes |
+| [Media versions](#2-give-media-some-of-the-flexibility-of-git) | Branch, compare and restore whole versions | Reuse individual edits, spot conflicts and undo selected changes |
+| [Media Canvas](#media-canvas) | Read-only comparisons, playback and selection | Adjust a draft interactively and save a new version |
+| [Video editing benchmark](#4-build-a-benchmark-for-video-editing-agents) | [Tests](tests/README.md) for individual tools and workflows | Assess judgment, execution and revision quality across several rounds |
+| [Skydive](#5-skydive) | Research goal | Develop open-source desktop control with low delay and measure accuracy as well as speed |
 
-These are plans. The order can change as we test them. We have no fixed release dates.
+The section numbers are stable links. They do not set release dates or a development order.
 
 ## 1. Help creators make better decisions
 
@@ -61,17 +62,25 @@ A branch already lets you try another direction without losing the first. Next, 
 
 **How we will test it.** Replacing captions should preserve the picture. Changing color should preserve the audio. Conflicts should point to exact ranges. All earlier versions should remain readable after a failed attempt.
 
+### Media Canvas
+
+The [current browser preview](media_agent/web/index.html) is read-only. You can compare drafts, select an image region or play a time range. We want a lightweight local page where you and the assistant can work on the same draft.
+
+For a first test, select part of a photo, drag a control to adjust its brightness and undo the change. Ask the assistant to refine the same selection. Save explicitly, reopen the project and check that the new version matches the preview and that the original is unchanged. A stale preview must never replace a newer edit.
+
+For video, test short ranges or lower-resolution previews before rendering the final output. Verify the saved file separately. These editing controls are planned.
+
 ## 3. Build our own agent infrastructure
 
-Codex currently handles conversation, reasoning and tool calls. Media Agent supplies the editing tools, project records and checks.
+The [standalone terminal](coding-go/docs/terminal.md) already supports live DeepSeek tasks, file tools, session branches, reviewed edits and a restricted Go runner. The [earlier Linux experiments](coding-go/docs/workflows/README.md) remain available separately.
 
-The [Go runtime](coding-go/README.md) can walk through scripted timing exercises across files you choose. It records requests before dispatch and checks the input again before saving a separate candidate. The [repair command](coding-go/REPAIR.md) can also check four small timing functions, reject a wrong fix and allow one correction after a public test failure. Ordinary literal edits still receive syntax checks only.
+Our next test starts in a clean checkout. Build the terminal without media dependencies. Ask it to reproduce a bug in a real Go package, write a regression test, observe the failure, fix the code and run the test again. Independently verify the selected changes. Track any intervention from the developer. A successful host CI run alone cannot establish what the agent did.
 
-The [public investigation](coding-go/INVESTIGATE.md) lets a model choose read-only tools for two fixed Go files. A separate opt-in trial asks for a repair to the built-in subtitle example. We want to evaluate real model suggestions on unfamiliar tasks and measure how often the agent accepts a bad fix or rejects a useful one. Later we want to apply these controls to creative work, including edits where the right response is to ask the creator a question.
+Then repeat with a different change across files. Check which files were excluded, whether dependencies were available, and which tests actually ran. Preserve the source and show the user exactly what will change before applying it.
 
-Both trials can use a [shared request budget](coding-go/BUDGET.md). The [offline explorer](coding-go/EXPLORE.md) follows a literal across a selected Go directory and returns candidate declarations with source references. The [five-file exercise](coding-go/AGENT.md) lets a model choose tools after each observation. It uses a separate per-session budget. The [repository review](coding-go/REVIEW.md) supports a question, a committed source selection, a sharing preview and serial batches of read-only tools. Next we want to compare unfamiliar tasks, improve relevance and evaluate proposed changes across files before enabling writes.
+### Reuse for media work
 
-We plan to keep the Codex workflow and add an independent agent that can understand a task, choose tools, check results and pause to discuss a decision. The first priority is the software that coordinates this work.
+Keep the standalone coding release available. Reuse the model, session and tool interfaces where they fit. The media workflow should keep its own skills, revision rules and review criteria. Compare the existing Codex workflow and the new implementation on the same brief before changing the default.
 
 ### Two ways to connect a model
 
@@ -103,7 +112,7 @@ If a model becomes unavailable, save the current progress. Never silently switch
 
 Start with a single photo. Ask the independent agent to brighten it and compare the result with the original. It should explain its plan, call the existing tool, check the new image, preserve both versions and continue from the right one in the next conversation.
 
-Then connect one API and one optional on-device model. Run the same task through each. Compare the result, time, resource use and data sent. Move on to video once that small example works.
+Start with an API. Leave room for an optional on-device provider in the future. A local model is not required.
 
 ## 4. Build a benchmark for video editing agents
 

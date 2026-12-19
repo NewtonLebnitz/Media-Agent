@@ -1,5 +1,7 @@
 # Why the model trial is separate
 
+Historical design notes. Start with the [current terminal](../terminal.md) for everyday use.
+
 The first offline loop can only choose the tool assigned to its current phase. Connecting an API directly to that loop would still leave the program in charge of the search order. For investigations the provider supplies a decision, and the host checks what that decision is allowed to do.
 
 ## 1. Keep local files out of the network path
@@ -10,17 +12,17 @@ This limits usefulness on new code. It also gives the first trial a scope that a
 
 ## 2. Separate deciding from doing
 
-The [provider contract](deepseek.go) takes the goal, bounded observations and remaining turn count. It builds the request and returns one action with a usage receipt. The host [interprets the action](research_tools.go) using numbered inputs. There is no write action, shell, arbitrary URL or permission change.
+The [provider contract](../../cmd/media-code-linux/deepseek.go) takes the goal, bounded observations and remaining turn count. It builds the request and returns one action with a usage receipt. The host [interprets the action](../../cmd/media-code-linux/research_tools.go) using numbered inputs. There is no write action, shell, arbitrary URL or permission change.
 
 The first adapter uses [DeepSeek Chat Completions](https://api-docs.deepseek.com/api/create-chat-completion/) and [tool calls](https://api-docs.deepseek.com/guides/tool_calls/). The service can return several calls. Reject the whole response if there is more than one. Use complete JSON and a bounded body. Check field names, duplicates, size, completion status, model, call type, usage totals and tool arguments locally. Do not forward opaque messages or hidden reasoning. Keep streaming and parallel actions out of this experiment.
 
 ## 3. Reserve a request before sending
 
-The [CLI driver](research_driver.go) rebuilds the reviewed body, compares its digest, commits a request ID and reserves a slot before calling the provider. It releases the database transaction before the network operation. The executor lock prevents two running turns in the same workspace. Pause and cancel can still change the head. A response with a stale head cannot advance the task.
+The [CLI driver](../../cmd/media-code-linux/research_driver.go) rebuilds the reviewed body, compares its digest, commits a request ID and reserves a slot before calling the provider. It releases the database transaction before the network operation. The executor lock prevents two running turns in the same workspace. Pause and cancel can still change the head. A response with a stale head cannot advance the task.
 
 A server may bill a request even when the connection fails. Keep the pending record. Explicit discard counts it as unknown. Never refund or resend automatically. A repeated response ID in the same investigation cannot count twice. Accepted usage totals exclude unknown outcomes. Four calls, response and body limits are per public task. Dollar amounts depend on the provider.
 
-The [portable probe](sample_probe.go) has a narrower purpose. It has one exclusive local receipt and syncs each reservation before calling the same provider. It stops on errors and cannot recover in place. A different directory would have a new receipt, so this is not an account-wide limit.
+The [portable probe](../../cmd/media-code-linux/sample_probe.go) has a narrower purpose. It has one exclusive local receipt and syncs each reservation before calling the same provider. It stops on errors and cannot recover in place. A different directory would have a new receipt, so this is not an account-wide limit.
 
 ## 4. Check the evidence separately
 

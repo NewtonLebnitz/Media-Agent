@@ -1,23 +1,24 @@
 # Earlier Linux workflows
 
-[Full CLI build](../README.md#build) · [Current terminal](../PI.md)
+[Full CLI build](../../README.md#build) · [Current terminal](../terminal.md)
 
+The [Linux command](../../cmd/media-code-linux/main.go) contains these workflows. Follow the build instructions above before running the examples with `"$cli"`.
 
 This is an early Go runtime for reviewing one code change at a time. It runs on Linux, including WSL. It is separate from the Windows media tools.
 
 You choose an existing Go file and give the exact text to replace. The program checks the input and shows a proposal. You decide whether to create a separate candidate. You can inspect the evidence later, including after an interruption.
 
-**New in alpha.6** - [Investigate selected files from a real Git commit](../REVIEW.md). Start with a question, preview the full permitted snapshot and choose offline steps or one approved DeepSeek session. The model can request up to three independent reads per turn and pause for one clarification. Review never edits your checkout. The Windows review executable supports this command family only.
+**Repository review** - [Investigate selected files from a real Git commit](review.md). Start with a question, preview the full permitted snapshot and choose offline steps or one approved DeepSeek session. The model can request up to three independent reads per turn and pause for one clarification. Review never edits your checkout. The Windows review executable supports this command family only.
 
-**Built-in exercise** - [Let a model investigate a caption bug](../AGENT.md) using read-only tools. Preview the five built-in Go samples, rehearse the loop offline or opt into one metered DeepSeek session. A small Windows executable supports just this public exercise.
+**Built-in exercise** - [Let a model investigate a caption bug](agent.md) using read-only tools. Preview the five built-in Go samples, rehearse the loop offline or opt into one metered DeepSeek session. A small Windows executable supports just this public exercise.
 
-**Local exploration** - [Explore a Go directory offline](../EXPLORE.md). Follow a literal error message or choose read-only tools yourself. Each read creates a reference that you can check against the source. Use a fresh state directory outside the source tree.
+**Local exploration** - [Explore a Go directory offline](explore.md). Follow a literal error message or choose read-only tools yourself. Each read creates a reference that you can check against the source. Use a fresh state directory outside the source tree.
 
-**Request controls** - [Try the offline rehearsal or share a request budget](../BUDGET.md). The earlier `trial` and `repair-trial` tasks created without a batch are preview only. Existing tasks keep their history. To send a request, start a public trial in a batch, inspect its preview and use the task-specific approval.
+**Request controls** - [Try the offline rehearsal or share a request budget](budget.md). The earlier `trial` and `repair-trial` tasks created without a batch are preview only. Existing tasks keep their history. To send a request, start a public trial in a batch, inspect its preview and use the task-specific approval.
 
-**Timing repairs** - [Repair a single timing expression](../REPAIR.md). Reproduce the bug, check a suggested change against independent expectations and review the exact expression before creating a copy. The offline solver uses a few built-in rules. An optional DeepSeek experiment can propose an expression only for the built-in public example.
+**Timing repairs** - [Repair a single timing expression](repair.md). Reproduce the bug, check a suggested change against independent expectations and review the exact expression before creating a copy. The offline solver uses a few built-in rules. An optional DeepSeek experiment can propose an expression only for the built-in public example.
 
-[Investigate a small Go problem](../INVESTIGATE.md) for read-only analysis. Local investigations use manual tool choices. The earlier scripted exercises and literal edits remain offline.
+[Investigate a small Go problem](investigate.md) for read-only analysis. Local investigations use manual tool choices. The earlier scripted exercises and literal edits remain offline.
 
 ## Try the offline task loop
 
@@ -113,7 +114,7 @@ At 40 ms the original gives 0 and the proposed expression gives 1. Review the pr
 - `inspect` reads one file and requires no history. Inputs must be relative, non-hidden, single-link, regular UTF-8 `.go` files up to 128 KiB. Each side of a replacement is limited to 4 KiB. The old text must occur exactly once.
 - `plan` records the proposal and hashes. It cannot create the candidate. Keep secrets out of command arguments and proposals. Shell history and the local database may retain the text.
 - `apply` checks the source again, exclusively creates one new file, syncs the file and directory, checks the candidate in a child process and rereads both files. An existing file at that path blocks creation.
-- **For literal edits and scripted edits to local files, success means Go syntax only.** The separate [repair command](../REPAIR.md) checks behavior for four narrow exercises. Always review the result before using it.
+- **For literal edits and scripted edits to local files, success means Go syntax only.** The separate [repair command](repair.md) checks behavior for four narrow exercises. Always review the result before using it.
 
 ## Interruptions and recovery
 
@@ -132,11 +133,11 @@ A successful observation describes the files at check time. It cannot establish 
 
 ## Design and tests
 
-- [Proposal and checks](../plans.go) bind the provider's one reply to the project, task and source hash. The provider supplies text. The host controls paths and actions.
-- [Execution](../runtime.go) uses one executor lock per workspace. No write transaction spans a verifier call. A controller can pause or cancel while checks are running.
-- [History](../store.go) uses SQLite, short transactions, a per-task hash chain and explicit state transitions. Version 2 allows up to eight grants and 192 events per task. New grants reserve space for receipts. [CLI](../main.go) requests cancellation after 30 seconds. A check has a five-second timeout.
-- [Loop](../loop.go) owns input selection, transitions and the bounded search. [Driver](../driver.go) reserves requests, checks replies and dispatches tools. [Loop tests](../loop_test.go), [fault tests](../failure_test.go) and [limit tests](../limits_test.go) cover late replies, interruptions, read-only tasks and resource limits.
-- [Process tests](../runtime_test.go) stop child processes at 15 points, including mid-write and before database commits. [Safety tests](../safety_test.go) cover stale proposals, corrupt history, altered files, denied operations and failed checks.
+- [Proposal and checks](../../cmd/media-code-linux/plans.go) bind the provider's one reply to the project, task and source hash. The provider supplies text. The host controls paths and actions.
+- [Execution](../../cmd/media-code-linux/runtime.go) uses one executor lock per workspace. No write transaction spans a verifier call. A controller can pause or cancel while checks are running.
+- [History](../../cmd/media-code-linux/store.go) uses SQLite, short transactions, a per-task hash chain and explicit state transitions. Version 2 allows up to eight grants and 192 events per task. New grants reserve space for receipts. [CLI](../../cmd/media-code-linux/main.go) requests cancellation after 30 seconds. A check has a five-second timeout.
+- [Loop](../../cmd/media-code-linux/loop.go) owns input selection, transitions and the bounded search. [Driver](../../cmd/media-code-linux/driver.go) reserves requests, checks replies and dispatches tools. [Loop tests](../../cmd/media-code-linux/loop_test.go), [fault tests](../../cmd/media-code-linux/failure_test.go) and [limit tests](../../cmd/media-code-linux/limits_test.go) cover late replies, interruptions, read-only tasks and resource limits.
+- [Process tests](../../cmd/media-code-linux/runtime_test.go) stop child processes at 15 points, including mid-write and before database commits. [Safety tests](../../cmd/media-code-linux/safety_test.go) cover stale proposals, corrupt history, altered files, denied operations and failed checks.
 
 Use one Linux environment per workspace. Keep `.runtime/` private. Do not open the database from both Windows and WSL, move a live workspace or use an untrusted directory. The program has no OS sandbox. File checks cannot defend against a hostile process replacing paths or rewriting history. The tests cover process exits and injected errors. They do not simulate physical power loss.
 

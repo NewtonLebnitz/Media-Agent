@@ -1,10 +1,10 @@
 # Verify a small timing repair
 
-Use this exercise when you know what the function should do. If units, frame rate or interval rules are unclear, ask first. For explanation alone use [investigate](INVESTIGATE.md). An investigation never turns into an edit.
+Use this exercise when you know what the function should do. If units, frame rate or interval rules are unclear, ask first. For explanation alone use [investigate](investigate.md). An investigation never turns into an edit.
 
 ## Try it offline
 
-[Build the Linux CLI](README.md#build) and set `cli` to its absolute path. Work in a new, trusted directory. The following example uses a new subdirectory under the project's `.runtime`.
+[Build the Linux CLI](../../README.md#build) and set `cli` to its absolute path. Work in a new, trusted directory. The following example uses a new subdirectory under the project's `.runtime`.
 
 ```sh
 mkdir -p .runtime
@@ -74,6 +74,6 @@ The host first checks public examples. Once those pass, it picks a fresh seed an
 
 `repair-trial` starts a new task for the built-in public subtitle example. It reads no local source. `repair-preview ID HEAD` shows the exact request, destination, model, size, digest and remaining calls. Review these before authorizing any cost or data transfer.
 
-The command above is preview only. To enable sending, [open a batch](BUDGET.md) and start a new task with `repair-trial BATCH`. Preview the new task. Use the returned `Approval` value with `repair-send ID HEAD APPROVAL`. The body digest alone will fail. It requires a key over a private pipe. Never write keys into chat, command arguments, source or history. Each call requires a separate preview and approval. At most two calls are possible in this task, each limited to 16 KiB of request data and 512 output tokens. Investigations and repairs in the same batch share its remaining calls, bytes and output tokens. Limits apply to one batch, never to the entire provider account. Network failures can still incur charges.
+The command above is preview only. To enable sending, [open a batch](budget.md) and start a new task with `repair-trial BATCH`. Preview the new task. Use the returned `Approval` value with `repair-send ID HEAD APPROVAL`. The body digest alone will fail. It requires a key over a private pipe. Never write keys into chat, command arguments, source or history. Each call requires a separate preview and approval. At most two calls are possible in this task, each limited to 16 KiB of request data and 512 output tokens. Investigations and repairs in the same batch share its remaining calls, bytes and output tokens. Limits apply to one batch, never to the entire provider account. Network failures can still incur charges.
 
 The reply must be a single JSON object containing only an expression. No tool calls are accepted. After a public failure, a second preview can include one numerical counterexample. Local tasks cannot enter this network path. A model reply has no file approval authority. The same checks and `approve` step apply. Automated tests use fake HTTP responses and no real API credentials.

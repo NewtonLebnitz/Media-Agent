@@ -4,7 +4,7 @@ The Linux CLI has two offline rehearsals and two optional public trials. Ordinar
 
 ## Try one decision without an account
 
-After [building the CLI](README.md#build), run these commands in any directory. No workspace initialization, file selection or key is needed.
+After [building the CLI](../../README.md#build), run these commands in any directory. No workspace initialization, file selection or key is needed.
 
 ```sh
 media-code rehearse mock
@@ -50,8 +50,8 @@ Task status can show both `Metering` and `Action` for the same request. A known 
 
 The preview includes `SHA256` for checking the body. An eligible preview also has `Approval`, which binds that body to its endpoint, model, task, current task head and batch. This value protects against selecting the wrong request. Anyone with access to the workspace can compute it. It is neither a secret nor proof of a person's identity.
 
-- [Investigation](INVESTIGATE.md) uses `send ID HEAD APPROVAL`.
-- [Repair](REPAIR.md) uses `repair-send ID HEAD APPROVAL`. Creating a candidate still requires separate review and approval.
+- [Investigation](investigate.md) uses `send ID HEAD APPROVAL`.
+- [Repair](repair.md) uses `repair-send ID HEAD APPROVAL`. Creating a candidate still requires separate review and approval.
 
 Both commands require a private pipe on standard input for a temporary DeepSeek key. Keep keys out of arguments, source, chat and logs. The CLI never saves a key for future use. A task with an old head, a closed batch or an insufficient balance cannot authorize another call. Each new request needs its own preview.
 
@@ -66,6 +66,6 @@ Use `batch BATCH` for spending and `status ID` for task progress. The two histor
 
 ## Scope and design
 
-The [gateway](gateway.go) validates approval and the current public task. [One SQLite transaction](batch.go) records a reservation in the task and batch before dispatch. The network call runs outside the transaction. The host checks task controls again before applying the decision. Public task and batch histories use the existing version 2 database. No new service, driver or model is required.
+The [gateway](../../cmd/media-code-linux/gateway.go) validates approval and the current public task. [One SQLite transaction](../../cmd/media-code-linux/batch.go) records a reservation in the task and batch before dispatch. The network call runs outside the transaction. The host checks task controls again before applying the decision. Public task and batch histories use the existing version 2 database. No new service, driver or model is required.
 
-These limits cover **one batch in one trusted workspace**. Other batches, other workspaces and the [portable probe](INVESTIGATE.md#3-optional-portable-trial) have independent budgets. Restoring an older database can restore old balances. Local history cannot protect against someone who controls the files. Request bytes are not input tokens. Provider billing may differ from the recorded usage. There is no currency or account-wide cap.
+These limits cover **one batch in one trusted workspace**. Other batches, other workspaces and the [portable probe](investigate.md#3-optional-portable-trial) have independent budgets. Restoring an older database can restore old balances. Local history cannot protect against someone who controls the files. Request bytes are not input tokens. Provider billing may differ from the recorded usage. There is no currency or account-wide cap.

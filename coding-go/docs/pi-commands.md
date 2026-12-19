@@ -2,7 +2,7 @@
 
 [Attachments, local packages, launch options, SDK extensions and remaining Pi gaps](pi-compatibility.md)
 
-Use [the terminal guide](../PI.md) for setup and [the original decision record](pi-stage-one.md) for the model loop. This revision compares the [24 built-ins](https://github.com/earendil-works/pi/blob/23b38e60d3506a7fefc2b31db65e680f4d7a8350/packages/coding-agent/src/core/slash-commands.ts) of Pi v1.10.0 with what you can run today. It does not claim file, SDK or extension compatibility.
+Use [the terminal guide](terminal.md) for setup and [the original decision record](pi-stage-one.md) for the model loop. This revision compares the [24 built-ins](https://github.com/earendil-works/pi/blob/23b38e60d3506a7fefc2b31db65e680f4d7a8350/packages/coding-agent/src/core/slash-commands.ts) of Pi v1.10.0 with what you can run today. It does not claim file, SDK or extension compatibility.
 
 ## Try two approaches
 

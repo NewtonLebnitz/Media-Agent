@@ -11,7 +11,7 @@ Neither mode verifies program behavior or resolves every Go call. Treat the resu
 
 ## Start with an error message
 
-[Build the Linux CLI](README.md#build) first. Put its absolute path in `CLI`. Use a new, private state directory outside the source tree. In this example, `SOURCE` is the absolute path to a small Go package you want to investigate.
+[Build the Linux CLI](../../README.md#build) first. Put its absolute path in `CLI`. Use a new, private state directory outside the source tree. In this example, `SOURCE` is the absolute path to a small Go package you want to investigate.
 
 ```sh
 mkdir -m 700 investigation-state
@@ -76,4 +76,4 @@ Send the question, answer, revised goal or note through standard input. Close th
 
 ## Check the design
 
-The [Linux workflow](../.github/workflows/coding-go.yml) exercises tiny fixtures first. It also builds the previous CLI from a pinned revision, checks format isolation, traces a 34-file public snapshot, moves and renames files, changes a decision threshold, verifies each excerpt and compares the source hashes before and after. These checks measure offline behavior only.
+The [Linux workflow](../../../.github/workflows/coding-go.yml) exercises tiny fixtures first. It also builds the previous CLI from a pinned revision, checks format isolation, traces a 34-file public snapshot, moves and renames files, changes a decision threshold, verifies each excerpt and compares the source hashes before and after. These checks measure offline behavior only.

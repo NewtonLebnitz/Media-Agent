@@ -25,8 +25,8 @@ export CGO_CFLAGS="-O0 -g0 -I$out/lib" CGO_LDFLAGS="-g0 -L$out/lib"
 export LD_LIBRARY_PATH="$out/lib"
 tags=libsqlite3,sqlite_omit_load_extension
 flags='-linkmode=internal -s -w -r $ORIGIN/lib'
-go build -p 1 -tags "$tags" -ldflags "$flags" -o "$out/media-code" .
-go test -p 1 -tags "$tags" -vet=off -c -ldflags "$flags" -o "$out/checks" .
+go build -p 1 -tags "$tags" -ldflags "$flags" -o "$out/media-code" ./cmd/media-code-linux
+go test -p 1 -tags "$tags" -vet=off -c -ldflags "$flags" -o "$out/checks" ./cmd/media-code-linux
 go vet -tags "$tags" ./...
 unset LD_LIBRARY_PATH
 "$out/checks" -test.v -test.parallel=1 -test.timeout=180s

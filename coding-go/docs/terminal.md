@@ -1,14 +1,14 @@
 # Coding terminal · 0.8.0-rc.1
 
-[Attachments, local packages, launch options, SDK extensions and remaining Pi gaps](docs/pi-compatibility.md)
+[Attachments, local packages, launch options, SDK extensions and remaining Pi gaps](pi-compatibility.md)
 
 Start in a small, trusted project. Use `/hotkeys` for input controls and `/trust` for Markdown resources. Ask questions, inspect files and change a separate working copy. Review the exact files you want to keep. Only a command you type in the interactive terminal can write those changes back.
 
-[Commands, project resources and SDK](docs/pi-commands.md) · [Core loop decisions](docs/pi-stage-one.md)
+[Commands, project resources and SDK](pi-commands.md) · [Core loop decisions](pi-stage-one.md)
 
 ## Work in the terminal
 
-The interactive view keeps your draft and model status visible during replies. Page Up and Page Down scroll the conversation. Ctrl+O expands or folds tool results. Ctrl+J adds a line. Escape cancels. Use [the keyboard guide](docs/pi-commands.md#terminal-display-and-input) for editing, limits and fallback modes. Start with `media-code --plain` to keep the older scrolling interface.
+The interactive view keeps your draft and model status visible during replies. Page Up and Page Down scroll the conversation. Ctrl+O expands or folds tool results. Ctrl+J adds a line. Escape cancels. Use [the keyboard guide](pi-commands.md#terminal-display-and-input) for editing, limits and fallback modes. Start with `media-code --plain` to keep the older scrolling interface.
 
 ## Try it offline
 
@@ -49,7 +49,7 @@ Check the numbered paths before applying. In this example only README.md goes to
 
 ## Ask a model
 
-Run `media-code --live` from the target directory. Choose `/login deepseek` for a temporary key or `/login deepseek save` on Windows to store a new encrypted project key. Enter the key only at the hidden prompt. See [account, sharing and import controls](docs/pi-commands.md). Never paste a key in a chat, command argument or plain text file. Check `/scope` and `/history` before granting access. Try “Find where the duration loses milliseconds. Explain what happens before making any edits.”
+Run `media-code --live` from the target directory. Choose `/login deepseek` for a temporary key or `/login deepseek save` on Windows to store a new encrypted project key. Enter the key only at the hidden prompt. See [account, sharing and import controls](pi-commands.md). Never paste a key in a chat, command argument or plain text file. Check `/scope` and `/history` before granting access. Try “Find where the duration loses milliseconds. Explain what happens before making any edits.”
 
 Each new interactive task asks once. Programmatic mode requires an explicit process allowance for one paid task. Type **1** for reading and searching, **2** to also edit the copy or **3** to also allow isolated Go checks on Linux or WSL. Permission ends with that task. Press Esc to decline. A model cannot approve its own actions, apply changes, install packages, delete files or push code.
 
@@ -62,10 +62,10 @@ Each new interactive task asks once. Programmatic mode requires an explicit proc
 
 ## Save a key on Windows
 
-Optional. Use the [PowerShell helper](media-code.ps1) once with an absolute path in an existing private directory outside the checkout. It asks for hidden input, encrypts the key using Windows DPAPI for the current user and refuses to overwrite a file. Other processes running as that user may also decrypt it. Protect the account and keep the file private.
+Optional. From `coding-go`, use the [PowerShell helper](../scripts/save-deepseek-key.ps1) once with an absolute path in an existing private directory outside the checkout. It asks for hidden input, encrypts the key using Windows DPAPI for the current user and refuses to overwrite a file. Other processes running as that user may also decrypt it. Protect the account and keep the file private.
 
 ```powershell
-.\media-code.ps1 -KeyFile $privateKeyPath
+.\scripts\save-deepseek-key.ps1 -KeyFile $privateKeyPath
 .\media-code.exe --live --key-file $privateKeyPath
 ```
 
@@ -73,7 +73,7 @@ The variable holds a path only. The interactive terminal still asks for task per
 
 ## Run one small coding trial
 
-Preview the entire [embedded source](internal/picore/trial.go) and question without a network call. Pick `explain`, `repair` or `feature`. These tasks start from independent copies of the same caption project.
+Preview the entire [embedded source](../internal/picore/trial.go) and question without a network call. Pick `explain`, `repair` or `feature`. These tasks start from independent copies of the same caption project.
 
 ```powershell
 .\media-code.exe --trial explain
@@ -99,7 +99,7 @@ The current working copy is a text snapshot. Start with small, self-contained pr
 
 This experimental bridge requires WSL 2, an existing Ubuntu-20.04 x86-64 distribution with unprivileged user namespaces, and private session storage on F:. It uses two explicit local paths. Set these for one process only. The runner does not install packages or download missing files.
 
-| Variable | Input verified by the [worker](internal/picore/wsl.sh) |
+| Variable | Input verified by the [worker](../internal/picore/wsl.sh) |
 | --- | --- |
 | MEDIA_CODE_GO_ARCHIVE | Official Go 1.27.4 linux-amd64 tar.gz on F:. SHA-256 `7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840` |
 | MEDIA_CODE_BWRAP | Extracted usr/bin/bwrap from Ubuntu's bubblewrap 0.4.0-1ubuntu4.1 amd64 package, on F:. Executable SHA-256 `af662c55cd85178a58da083220a9348c4a7d3c24333fd0bc7badb18c93392987` |
@@ -154,7 +154,7 @@ These exercises allow only the full test command and edits to existing small int
 
 ## Everyday controls
 
-Use `/network` for the last task’s connection history. The terminal can reconnect once on a proven temporary failure before sending the request. When delivery is uncertain the session stops. See [connection diagnostics](docs/transport.md).
+Use `/network` for the last task’s connection history. The terminal can reconnect once on a proven temporary failure before sending the request. When delivery is uncertain the session stops. See [connection diagnostics](transport.md).
 
 Use `/continue` in a live terminal to resume a task with new approval. In a Go module, `--live --require-new-tests` adds a requirement at permission 3. A full suite must run a test declared in a new file. Inspect `/checks` to see which test ran. This requirement stays with the copy until application.
 
@@ -175,11 +175,11 @@ The built-in command tool also accepts `git diff --name-only`, recursive literal
 
 ## What to trust
 
-**Source and state.** The current directory is the project. The copy includes recognized UTF-8 text, including untracked and uncommitted work. Git ignore rules do not set the sharing scope. Hidden paths, links, common build directories and some suspected secrets are excluded. Detection is incomplete. Use a trusted, sanitized folder. Limits are 512 files, 256 KiB per file, 4 MiB of text and 4,096 directory entries. See [the filter](internal/picore/workspace.go).
+**Source and state.** The current directory is the project. The copy includes recognized UTF-8 text, including untracked and uncommitted work. Git ignore rules do not set the sharing scope. Hidden paths, links, common build directories and some suspected secrets are excluded. Detection is incomplete. Use a trusted, sanitized folder. Limits are 512 files, 256 KiB per file, 4 MiB of text and 4,096 directory entries. See [the filter](../internal/picore/workspace.go).
 
 Session snapshots, provider reasoning fields needed for tool history, conversation logs and backups are **plain text**. The terminal omits private reasoning from display and reports. Use a private directory outside the project. The default is `.runtime/sessions` beside the executable. Override it with `--home` or `MEDIA_CODE_HOME`. Use one state directory per installation. Concurrent sessions for the same project and state directory are locked out. Print runs also save records. Resume checks the current source, preserves independent changes and refuses conflicts.
 
-**Commands.** The four tools share the same copy. The `bash` tool understands a small set of commands. Listing, file name search, literal search, reading, Go formatting and Git-style diffs are built in. Only approved Go build and test forms can launch project commands. See [the argument parser](internal/picore/commands.go). These require a Linux Go SDK and working Bubblewrap, or an explicitly configured local Docker image ID in `MEDIA_CODE_TEST_IMAGE` (`sha256:` plus 64 lowercase hex digits, with Bash and its libraries). No image is pulled. Tests run without network or cgo, with read-only source and a fresh cache. Projects that need downloaded dependencies or excluded files may fail. Windows requires the optional WSL worker described above. Use trusted projects only.
+**Commands.** The four tools share the same copy. The `bash` tool understands a small set of commands. Listing, file name search, literal search, reading, Go formatting and Git-style diffs are built in. Only approved Go build and test forms can launch project commands. See [the argument parser](../internal/picore/commands.go). These require a Linux Go SDK and working Bubblewrap, or an explicitly configured local Docker image ID in `MEDIA_CODE_TEST_IMAGE` (`sha256:` plus 64 lowercase hex digits, with Bash and its libraries). No image is pulled. Tests run without network or cgo, with read-only source and a fresh cache. Projects that need downloaded dependencies or excluded files may fail. Windows requires the optional WSL worker described above. Use trusted projects only.
 
 **Application.** The host checks selected Go and JSON syntax. If a test ran, the selected combination must have a matching pass. A build alone is not a test. Without test evidence the review says so. Application checks the snapshot for conflicts, saves and verifies a backup, writes the selected files and reads them back. Multiple files do not form one atomic transaction. Avoid concurrent external writes. Partial application requires manual recovery. No Git commit is created.
 
@@ -187,4 +187,4 @@ Session snapshots, provider reasoning fields needed for tool history, conversati
 
 This Go implementation follows Pi's [agent loop](https://github.com/earendil-works/pi/blob/23b38e60d3506a7fefc2b31db65e680f4d7a8350/packages/agent/src/agent-loop.ts), [four tools](https://github.com/earendil-works/pi/blob/23b38e60d3506a7fefc2b31db65e680f4d7a8350/packages/coding-agent/src/core/tools/index.ts) and [CLI](https://github.com/earendil-works/pi/blob/23b38e60d3506a7fefc2b31db65e680f4d7a8350/packages/coding-agent/docs/cli.md). The separate copy, limited commands, per-task permission and reviewed application are local choices. Pi's extension system, full terminal UI and other providers are outside this release.
 
-[Tests](internal/picore) cover model protocol handling with simulated responses, session recovery, tool permissions and application. [CI](../.github/workflows/coding-go.yml) also drives a Linux terminal, cross-builds Windows and runs real Go tests in an isolated sample. Offline checks do not measure a live model's ability to choose the right fix.
+[Tests](../internal/picore) cover model protocol handling with simulated responses, session recovery, tool permissions and application. [CI](../../.github/workflows/coding-go.yml) also drives a Linux terminal, cross-builds Windows and runs real Go tests in an isolated sample. Offline checks do not measure a live model's ability to choose the right fix.

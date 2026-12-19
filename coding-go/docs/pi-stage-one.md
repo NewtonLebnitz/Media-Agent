@@ -37,4 +37,4 @@ go build -o ../media-code ./cmd/media-code
 python3 -IBS checks/check_pi.py ../media-code
 ```
 
-See the [terminal guide](../PI.md) for interactive use. Provider breadth, extensions, Skills loading, branching UI, RPC, session file compatibility and matching Pi's screen layout are outside this release.
+See the [terminal guide](terminal.md) for interactive use. Provider breadth, extensions, Skills loading, branching UI, RPC, session file compatibility and matching Pi's screen layout are outside the original loop comparison. See the [current limits](pi-compatibility.md) for later work.

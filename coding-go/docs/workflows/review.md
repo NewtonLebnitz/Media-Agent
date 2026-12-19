@@ -1,12 +1,12 @@
 # Investigate selected Go files from a Git commit
 
-[Go runtime](README.md) · [Local working tree explorer](EXPLORE.md) · [Built-in caption exercise](AGENT.md)
+[Go runtime](../../README.md) · [Local working tree explorer](explore.md) · [Built-in caption exercise](agent.md)
 
 Ask a question about one committed version of a repository. Choose exactly which Go files the investigator may inspect. Use offline steps or separately approve a bounded session with DeepSeek. The program can search, read, ask one question and report findings. It cannot run a build, edit code or execute a command proposed by the model.
 
 ## Start with a small selection
 
-Use a trusted local checkout with a real `.git` directory, a recent Git with `--no-lazy-fetch`, and a private state directory outside the checkout. The following Linux example assumes you have [built the CLI](README.md#build) and set `cli` to its absolute path. Run this from the Media Agent repository root.
+Use a trusted local checkout with a real `.git` directory, a recent Git with `--no-lazy-fetch`, and a private state directory outside the checkout. The following Linux example assumes you have [built the CLI](../../README.md#build) and set `cli` to its absolute path. Run this from the Media Agent repository root.
 
 ```sh
 repo="$PWD"
@@ -14,12 +14,12 @@ rev=$(git rev-parse HEAD)
 mkdir -m 700 ../review-state
 cd ../review-state
 printf '%s' 'Why can a call be refused when some requests remain?' |
-  "$cli" repo start "$repo" "$rev" cross coding-go/budget.go coding-go/gateway.go
+  "$cli" repo start "$repo" "$rev" cross coding-go/cmd/media-code-linux/budget.go coding-go/cmd/media-code-linux/gateway.go
 ```
 
 Copy the returned `ID` and `Head`. `one` accepts evidence from a single file. `cross` requires at least two different files. Either mode can inspect several selected files. Starting, previewing and replaying a review never send model requests. The earlier `media-code review ID` still shows a local replacement.
 
-On Windows, use `review.exe start ...`, `review.exe preview ID` and so on. Omit the word `repo`. The standalone executable is built by the [workflow](../.github/workflows/coding-go.yml) from the same review files. Use UTF-8 input. The separate `agent-public.exe` still runs the built-in caption exercise only.
+On Windows, use `review.exe start ...`, `review.exe preview ID` and so on. Omit the word `repo`. The standalone executable is built by the [workflow](../../../.github/workflows/coding-go.yml) from the same review files. Use UTF-8 input. The separate `agent-public.exe` still runs the built-in caption exercise only.
 
 ## Check the sharing scope
 
@@ -83,4 +83,4 @@ Replay checks consistency of available records. It cannot detect a full rollback
 
 ## How we check this
 
-[CLI tests](checks/check_review.py) use scripted steps on small fixtures and the repository itself. [Session tests](review_session_test.go) drive the actual transport parser with simulated HTTP. [Limit tests](review_limits_test.go) cover competing starts, large observations and cancellation. These checks measure host behavior. Live model quality must be measured separately.
+[CLI tests](../../checks/check_review.py) use scripted steps on small fixtures and the repository itself. [Session tests](../../cmd/media-code-linux/review_session_test.go) drive the actual transport parser with simulated HTTP. [Limit tests](../../cmd/media-code-linux/review_limits_test.go) cover competing starts, large observations and cancellation. These checks measure host behavior. Live model quality must be measured separately.

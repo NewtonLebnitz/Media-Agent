@@ -1,14 +1,14 @@
 # Let a model investigate a caption bug
 
-[Go runtime](README.md) · [Offline directory explorer](EXPLORE.md) · [Earlier trials](BUDGET.md)
+[Go runtime](../../README.md) · [Offline directory explorer](explore.md) · [Earlier trials](budget.md)
 
-A caption should end at 2.75 seconds. Why is it already gone at 2500 milliseconds? The exercise has one fixed question and five short [Go files](agent_tools.go). The network mode gives DeepSeek the question and a set of functions. It chooses what to inspect, sees the results and decides when it has enough evidence.
+A caption should end at 2.75 seconds. Why is it already gone at 2500 milliseconds? The exercise has one fixed question and five short [Go files](../../cmd/media-code-linux/agent_tools.go). The network mode gives DeepSeek the question and a set of functions. It chooses what to inspect, sees the results and decides when it has enough evidence.
 
-No command in this exercise takes a source path, private question or custom endpoint. There is no code execution or editing tool. For work on your own files, use the [local explorer](EXPLORE.md) offline.
+No command in this exercise takes a source path, private question or custom endpoint. There is no code execution or editing tool. For work on your own files, use the [local explorer](explore.md) offline.
 
 ## Start offline
 
-Use a trusted [Linux build](README.md#build) and a fresh private working directory. The examples assume `cli` contains the absolute path to the binary.
+Use a trusted [Linux build](../../README.md#build) and a fresh private working directory. The examples assume `cli` contains the absolute path to the binary.
 
 ```sh
 "$cli" agent preview
@@ -56,7 +56,7 @@ Run `"$cli" agent replay` or `.\agent-public.exe replay` in the same directory. 
 
 Read the JSON status even when the command exits successfully. Replaying a recorded failure can succeed. A live run that exhausts its turns without an answer exits with an error.
 
-The first public exercise reached both relevant files, repeated a read and exhausted its eight requests without a report. The updated protocol lists covered ranges and isolates the closing request from previous tool calls. [Offline regression tests](agent_closing_test.go) exercise this pattern with synthetic answers. In one repeat of the same live exercise, the revised version returned a report on the eighth request. It identified both relevant lines and the 750 ms difference. It also read all five files. One successful repeat gives no estimate of reliability on unfamiliar tasks. The old grant works only for offline replay. Both protocols use the same receipt filename to avoid accidental retries.
+The first public exercise reached both relevant files, repeated a read and exhausted its eight requests without a report. The updated protocol lists covered ranges and isolates the closing request from previous tool calls. [Offline regression tests](../../cmd/media-code-linux/agent_closing_test.go) exercise this pattern with synthetic answers. In one repeat of the same live exercise, the revised version returned a report on the eighth request. It identified both relevant lines and the 750 ms difference. It also read all five files. One successful repeat gives no estimate of reliability on unfamiliar tasks. The old grant works only for offline replay. Both protocols use the same receipt filename to avoid accidental retries.
 
 | Result | Meaning |
 | --- | --- |
@@ -69,9 +69,9 @@ For this example, look for the visibility test in `render.go` and conversion in 
 
 ## Design and checks
 
-- The [provider](agent_provider.go) uses [DeepSeek function calls](https://api-docs.deepseek.com/guides/tool_calls/). A short plan is optional on any action. This avoids an extra paid planning turn. The host keeps the original question and the latest accepted plan. It may discard older navigation calls together with their results. If source reads and corrections cannot fit, it stops.
-- The [host](agent_loop.go) reserves capacity and syncs a receipt before dispatch. After metering a reply, it checks one action. Multiple calls in one reply execute nothing. A repeated successful action cannot count as a new step just by changing the plan. Three turns without progress stop the loop.
-- The [tools](agent_tools.go) use numeric file IDs. Listing, matching, literal search and symbol lookup help navigate. Only a physical line read can support a citation. An early answer can pass later after the model reads the missing lines. The last turn uses a separate [JSON response](https://api-docs.deepseek.com/guides/json_mode/) with the original question and only the actual source reads. It accepts a conclusion with checked references or an explanation of missing evidence. The host never fills in a missing answer.
-- [Offline tests](agent_loop_test.go) cover cancellation, lost usage, journal failures and context limits. [Simulated HTTP tests](agent_transport_test.go) exercise the real request parser and file writer with fake responses, including a changed source view, invalid replies and rejections. These checks establish host behavior. One live exercise cannot establish general coding ability.
+- The [provider](../../cmd/media-code-linux/agent_provider.go) uses [DeepSeek function calls](https://api-docs.deepseek.com/guides/tool_calls/). A short plan is optional on any action. This avoids an extra paid planning turn. The host keeps the original question and the latest accepted plan. It may discard older navigation calls together with their results. If source reads and corrections cannot fit, it stops.
+- The [host](../../cmd/media-code-linux/agent_loop.go) reserves capacity and syncs a receipt before dispatch. After metering a reply, it checks one action. Multiple calls in one reply execute nothing. A repeated successful action cannot count as a new step just by changing the plan. Three turns without progress stop the loop.
+- The [tools](../../cmd/media-code-linux/agent_tools.go) use numeric file IDs. Listing, matching, literal search and symbol lookup help navigate. Only a physical line read can support a citation. An early answer can pass later after the model reads the missing lines. The last turn uses a separate [JSON response](https://api-docs.deepseek.com/guides/json_mode/) with the original question and only the actual source reads. It accepts a conclusion with checked references or an explanation of missing evidence. The host never fills in a missing answer.
+- [Offline tests](../../cmd/media-code-linux/agent_loop_test.go) cover cancellation, lost usage, journal failures and context limits. [Simulated HTTP tests](../../cmd/media-code-linux/agent_transport_test.go) exercise the real request parser and file writer with fake responses, including a changed source view, invalid replies and rejections. These checks establish host behavior. One live exercise cannot establish general coding ability.
 
-The Windows build uses the named files and pinned terminal module in the [workflow](../.github/workflows/coding-go.yml). It contains no workspace loader or SQLite runtime. No local model is required.
+The Windows build uses the named files and pinned terminal module in the [workflow](../../../.github/workflows/coding-go.yml). It contains no workspace loader or SQLite runtime. No local model is required.
