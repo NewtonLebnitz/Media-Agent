@@ -51,7 +51,7 @@ Check the numbered paths before applying. In this example only README.md goes to
 
 Run `media-code --live` from the target directory. Choose `/login deepseek` for a temporary key or `/login deepseek save` on Windows to store a new encrypted project key. Enter the key only at the hidden prompt. See [account, sharing and import controls](pi-commands.md). Never paste a key in a chat, command argument or plain text file. Check `/scope` and `/history` before granting access. Try “Find where the duration loses milliseconds. Explain what happens before making any edits.”
 
-Each new interactive task asks once. Programmatic mode requires an explicit process allowance for one paid task. Type **1** for reading and searching, **2** to also edit the copy or **3** to also allow isolated Go checks on Linux or WSL. Permission ends with that task. Press Esc to decline. A model cannot approve its own actions, apply changes, install packages, delete files or push code.
+Each new interactive task asks once. Programmatic mode requires an explicit process allowance for one paid task. Type **1** for reading and searching, **2** to also edit the copy or **3** to also allow Go checks. On Windows this grants native execution with your user permissions. Permission ends with that task. Press Esc to decline. The model has no direct apply, install, delete or push tool. Native test code can still perform actions outside the copy.
 
 - A live task can send the prompt, file names, requested text, previous messages and tool output to `api.deepseek.com`. The default is `deepseek-flash`. Use `/model` to inspect the selected model before approving. Inspect what you share. Prior history can include text from earlier versions of files.
 - Interactive tasks allow 32 model requests by default. Change the allowance with `--requests N`. Each request has a ten-minute deadline. Press Esc to stop earlier. A new task gets a new allowance.
@@ -93,55 +93,38 @@ Streaming is the interactive default. Use `--stream=false` for complete JSON rep
 
 Start the interactive terminal on a trusted Go project. Ask for a repair and choose **3**. The model can run the existing test suite, see failures, change implementation files and run the suite again. Existing Go tests, go.mod and go.sum are protected. New Go tests are allowed in a regular session. Run `/checks` to see the checked snapshots, results, exit codes and times. Only a successful `go test ./...` on the exact selected files satisfies the application gate in this mode. A build, a package-only check, skipped tests and an earlier pass do not qualify.
 
-The current working copy is a text snapshot. Start with small, self-contained projects. A missing compiler, unsupported dependency, low memory or unavailable isolation can leave a task unverified. Escape stops active work. Use `/diff`, `/select` and `/test` to review a different combination. Only an explicit interactive application writes to the original directory.
+The current working copy is a text snapshot. Start with small, self-contained projects. A missing compiler, unsupported dependency, low memory or unavailable runner can leave a task unverified. Escape stops active work. Use `/diff`, `/select` and `/test` to review a different combination. The terminal applies selected changes only after explicit review. Native tests can have independent side effects.
 
 ### Optional offline Go dependencies
 
-The test worker has no network access. Leave `MEDIA_CODE_GO_DOWNLOADS` unset to use the original standard-library-only environment. For a trusted project with existing Go dependencies, set it for this process to the absolute path of a **dedicated, reviewed** Go download directory. The layout is the one under `GOMODCACHE/cache/download`. Use a separate copy containing only dependencies that project code may read. Do not point it at a shared cache with private modules.
+The Linux worker runs without a network. On Windows only Go dependency resolution is offline. Leave `MEDIA_CODE_GO_DOWNLOADS` unset to use the original standard-library-only environment. For a trusted project with existing Go dependencies, set it for this process to the absolute path of a **dedicated, reviewed** Go download directory. The layout is the one under `GOMODCACHE/cache/download`. Use a separate copy containing only dependencies that project code may read. Do not point it at a shared cache with private modules.
 
 For example, a module named `example.org/lib` at version `v1.2.3` needs `example.org/lib/@v/v1.2.3.mod` and `example.org/lib/@v/v1.2.3.zip` below that directory. Both checksums must be present in the project's root `go.sum`. No extra packages are installed by the terminal.
 
-1. The host selects pinned pairs from the working snapshot, rejects links in the selected paths and creates fresh version metadata. The worker sees a read-only copy. It does not receive the host directory, credentials or build cache.
-2. Inside the worker, Go reads a local file proxy and checks the modules against the project's read-only checksums. Its progress message can say `downloading` for a local file read.
+1. The host selects pinned pairs from the working snapshot, rejects links in the selected paths and creates fresh version metadata. Linux mounts the staged bundle read-only. On Windows the runner uses a temporary copy.
+2. Inside the worker, Go reads a local file proxy and checks the modules against the project's checksums. Its progress message can say `downloading` for a local file read.
 3. Try `/bash go test ./internal/picore -run TestCopyNavigationAndFormatting` in a copy of this repository's `coding-go` module. Verify the named test in the result. A focused pass does not authorize applying changes.
 
 This initial path supports simple lowercase module paths and ordinary canonical versions. It stages at most 128 archive pins and 24 MiB of module files. Missing pairs can be irrelevant to a focused test. A required import without a usable pair will fail offline. No automatic network fallback, workspace replacement discovery, vendor mode or cgo support is provided. The Linux workflow commands still need SQLite and cgo for a full build. Protect source selection separately from dependency selection.
 
-### Windows test worker
+### Windows native Go checks
 
-This experimental bridge requires WSL 2, an existing Ubuntu-20.04 x86-64 distribution with unprivileged user namespaces, and private session storage on F:. It uses two explicit local paths. Set these for one process only. The runner does not install packages or download missing files.
-
-| Variable | Input verified by the [worker](../internal/picore/wsl.sh) |
-| --- | --- |
-| MEDIA_CODE_GO_ARCHIVE | Official Go 1.27.4 linux-amd64 tar.gz on F:. SHA-256 `7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840` |
-| MEDIA_CODE_BWRAP | Extracted usr/bin/bwrap from Ubuntu's bubblewrap 0.4.0-1ubuntu4.1 amd64 package, on F:. Executable SHA-256 `af662c55cd85178a58da083220a9348c4a7d3c24333fd0bc7badb18c93392987` |
-
-The Windows process handles the provider and credentials. A task can have one active worker. The Linux worker starts with an empty environment apart from a fixed path and locale. It verifies both tools, unpacks the SDK into a private memory mount, checks isolation and primes a cache with a trusted probe. Each check gets read-only source, a fresh copy of that cache and an isolated network namespace. The test command uses one Go scheduler thread, count=1, an eight-second test timeout and vet disabled. CI runs vet separately. Windows checks RAM and commit headroom before starting WSL, after boot and during execution. These checks cannot cap the memory of the WSL VM or protect against hostile code. Use reviewed projects only.
-
-#### How the Windows worker uses memory
-
-Reading, searching and editing the snapshot do not start WSL. The first Go command in a model task starts one worker. Later commands in that task reuse its verified tools, with a fresh source copy and private test cache each time. The trusted boundary probe warms the seed directly. Project tests only get a separate copy. Standalone manual commands end their worker when they return.
-
-| Stage | Available RAM | Commit headroom | Check |
-| --- | ---: | ---: | --- |
-| Launch a worker | 2,202 MiB | 3,248 MiB | Three consecutive samples, up to 3.5 seconds |
-| After the guest acknowledges startup | 820 MiB | 1,670 MiB | Three consecutive samples, up to 14 seconds |
-| Before each Go command | 820 MiB | 1,670 MiB | Recheck after staging, up to 3.5 seconds |
-| Emergency floor | 410 MiB | 1,200 MiB | Stop below either value, including while running |
-
-The launch allowance uses the largest early drops in available RAM and commit headroom over the first eight seconds of ten local runs (1,702 and 1,874 MiB). Each is rounded up to the next 256 MiB step and added to the emergency floor. These readings include other system activity. They do not measure the VM in isolation or predict every machine. The thresholds are admission estimates, not allocations. On Windows the commit reading is the amount available to the terminal process, which may be lower than the system total.
-
-An admission failure leaves the check unverified and prevents a second automatic launch during the same model task. Review `/checks` and retry in a new turn after pressure subsides. There is no host execution fallback. No global WSL setting is changed.
-
-### Optional Windows probe cache
-
-To reuse standard library compilation work, run the following once outside the project you edit. Use an existing private directory on F: and the two verified inputs above. This launches WSL. It does not read a checkout, start a model task or accept project commands.
+Build the current source and use a trusted Windows Go SDK. There is no WSL startup. Older release binaries keep their original behavior. The terminal does not install Go or look up an executable from the project. In a PowerShell session dedicated to **one trusted project**, set the full path to your SDK's `go.exe`. For example, if the SDK is installed in the standard location, run the following.
 
 ```powershell
-.\media-code.exe --prepare-cache --home $privateDirectory
+$env:MEDIA_CODE_NATIVE_GO = 'C:\Program Files\Go\bin\go.exe'
+.\media-code.exe --cwd 'C:\work\trusted-project' --home 'C:\private\agent'
 ```
 
-The command prints a new archive path and its SHA-256 digest. Set MEDIA_CODE_GO_SEED and MEDIA_CODE_GO_SEED_SHA256 to those values in the terminal process. Keep the digest in a separate trusted location. Do not accept cache settings from a project. Omit both variables to use the cold path. A missing or mismatched configured cache stops the worker. No project results enter the archive. The startup probe still runs.
+Omit this variable to disable native execution. Test permission is still required. A previous Linux kit cannot enable native checks. To disable this option again, close that PowerShell session or clear the process variable.
+
+**Only use this mode for code you trust, including changes proposed by a model.** Go tests, dependencies and initialization functions run with your Windows account's permissions. They can access local files, services and the network. A working copy and process limits do not provide security isolation. For unfamiliar projects, use reading and copy edits only. Review the changes before executing anything.
+
+- Each check stages a fresh snapshot outside the source directory. The terminal checks that the snapshot still matches after the command. This does not detect or prevent writes elsewhere.
+- The runner calls the configured executable directly. It supplies a small environment, excludes caller credentials and uses one Go scheduler thread. Automatic dependency downloads, toolchain switching, cgo, workspace files and VCS stamping are disabled. The compiler uses a build cache in the project's private state directory. Test result caching is disabled.
+- A Windows job object limits the process tree to 12 processes and 512 MiB of committed memory. A check has a 180-second deadline, a 30-second Go test timeout per package and a 256 KiB output limit. Cancellation and shutdown stop the job. A missing job facility leaves the check unverified.
+- Windows checks require at least 922 MiB of available RAM and 1,712 MiB of commit headroom. A short wait tolerates temporary drops. Below 410 or 1,200 MiB respectively, the terminal stops the job. These are local guardrails and cannot guarantee system stability.
+- The results apply to Windows with cgo disabled. A successful Windows run cannot verify Linux-only packages. The old `--prepare-cache` command is retired.
 
 ### Navigate and test
 
@@ -206,7 +189,7 @@ The built-in command tool also accepts `git diff --name-only`, recursive literal
 
 Session snapshots, provider reasoning fields needed for tool history, conversation logs and backups are **plain text**. The terminal omits private reasoning from display and reports. Use a private directory outside the project. The default is `.runtime/sessions` beside the executable. Override it with `--home` or `MEDIA_CODE_HOME`. Use one state directory per installation. Concurrent sessions for the same project and state directory are locked out. Print runs also save records. Resume checks the current source, preserves independent changes and refuses conflicts.
 
-**Commands.** The four tools share the same copy. The `bash` tool understands a small set of commands. Listing, file name search, literal search, reading, Go formatting and Git-style diffs are built in. Only approved Go build and test forms can launch project commands. See [the argument parser](../internal/picore/commands.go). These require a Linux Go SDK and working Bubblewrap, or an explicitly configured local Docker image ID in `MEDIA_CODE_TEST_IMAGE` (`sha256:` plus 64 lowercase hex digits, with Bash and its libraries). No image is pulled. Tests run without network or cgo, with read-only source and a fresh cache. Projects that need downloaded dependencies or excluded files may fail. Windows requires the optional WSL worker described above. Use trusted projects only.
+**Commands.** The four tools share the same copy. The `bash` tool understands a small set of commands. Listing, file name search, literal search, reading, Go formatting and Git-style diffs are built in. Only approved Go build and test forms can launch project commands. See [the argument parser](../internal/picore/commands.go). Linux checks require a Linux Go SDK and working Bubblewrap, or an explicitly configured local Docker image ID in `MEDIA_CODE_TEST_IMAGE` (`sha256:` plus 64 lowercase hex digits, with Bash and its libraries). No image is pulled. Linux tests run without network or cgo, with read-only source and a fresh cache. Projects that need downloaded dependencies or excluded files may fail. Windows uses the [native runner](#windows-native-go-checks) described above. Use trusted projects only.
 
 **Application.** The host checks selected Go and JSON syntax. If a test ran, the selected combination must have a matching pass. A build alone is not a test. Without test evidence the review says so. Application checks the snapshot for conflicts, saves and verifies a backup, writes the selected files and reads them back. Multiple files do not form one atomic transaction. Avoid concurrent external writes. Partial application requires manual recovery. No Git commit is created.
 

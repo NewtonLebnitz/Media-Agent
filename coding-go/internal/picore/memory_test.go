@@ -17,19 +17,14 @@ func TestMemoryAdmission(t *testing.T) {
 		allow   bool
 		calls   int
 	}{
-		{"prior near miss", launchWSL, []reading{{2214, 3546}}, true, 3},
-		{"short dip", launchWSL, []reading{high, high, {2024, 4000}, high}, true, 6},
-		{"ram pressure", launchWSL, []reading{{1800, 4000}}, false, 11},
-		{"low commit", launchWSL, []reading{{4000, 3100}}, false, 11},
-		{"low physical despite commit", launchWSL, []reading{{2163, 3949}}, false, 11},
-		{"cold floor", launchWSL, []reading{{launchWSL.ram, launchWSL.commit}}, true, 3},
-		{"no counters", launchWSL, []reading{{0, 0}}, false, 1},
-		{"setup recovered", prepareGo, []reading{{600, 1650}, {1000, 2000}}, true, 4},
-		{"setup sustained", prepareGo, []reading{{1000, 1500}}, false, 41},
-		{"warm worker", runGo, []reading{{820, 1670}}, true, 1},
-		{"command dipped", runGo, []reading{{819, 3000}}, false, 11},
-		{"command low commit", runGo, []reading{{1000, 1669}}, false, 11},
-		{"emergency during wait", prepareGo, []reading{high, {409, 4000}}, false, 2},
+
+		{"ordinary", runGo, []reading{{2026, 3526}}, true, 1},
+		{"recovered", runGo, []reading{{910, 2000}, high}, true, 2},
+		{"no counters", runGo, []reading{{0, 0}}, false, 1},
+		{"boundary", runGo, []reading{{runGo.ram, runGo.commit}}, true, 1},
+		{"low RAM", runGo, []reading{{runGo.ram - 1, 4000}}, false, 11},
+		{"low commit", runGo, []reading{{2000, runGo.commit - 1}}, false, 11},
+		{"emergency", runGo, []reading{{600, 1300}, {409, 4000}}, false, 2},
 		{"critical commit", runGo, []reading{{1800, 1199}}, false, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -49,7 +44,7 @@ func TestMemoryAdmission(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	err := launchWSL.wait(ctx, func() (uint64, uint64) { cancel(); return 3000, 5000 }, time.Second)
+	err := runGo.wait(ctx, func() (uint64, uint64) { cancel(); return 3000, 5000 }, time.Second)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}

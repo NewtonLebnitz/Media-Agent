@@ -34,7 +34,7 @@ func IsCommand(args []string) bool {
 		return term.IsTerminal(int(os.Stdin.Fd()))
 	}
 	switch args[0] {
-	case "--agent-dir", "--cwd", "--session-id", "--tui-mode", "--offline", "--no-themes", "--prompt-template", "--skill", "--theme", "--use-theme", "--no-builtin-tools", "--verbose", "--version", "-v", "--no-session", "--stdin", "--provider", "--export", "--fork", "--models", "--system-prompt", "--append-system-prompt", "--no-extensions", "--no-skills", "--no-context-files", "--no-prompt-templates", "--images", "--plain", "--tools", "-t", "--no-tools", "-nt", "--mode", "--rpc-commands", "--list-models", "--allow", "--model", "--session-dir", "--name", "--session", "--thinking", "chat", "--requests", "--stream", "--max-output", "--require-new-tests", "--prepare-cache", "--rehearse", "--trial", "--key-file", "--live", "--demo", "-c", "--continue", "-r", "--resume", "-p", "--print", "--home":
+	case "--agent-dir", "--cwd", "--session-id", "--tui-mode", "--offline", "--no-themes", "--prompt-template", "--skill", "--theme", "--use-theme", "--no-builtin-tools", "--verbose", "--version", "-v", "--no-session", "--stdin", "--provider", "--export", "--fork", "--models", "--system-prompt", "--append-system-prompt", "--no-extensions", "--no-skills", "--no-context-files", "--no-prompt-templates", "--images", "--plain", "--tools", "-t", "--no-tools", "-nt", "--mode", "--rpc-commands", "--list-models", "--allow", "--model", "--session-dir", "--name", "--session", "--thinking", "chat", "--requests", "--stream", "--max-output", "--require-new-tests", "--rehearse", "--trial", "--key-file", "--live", "--demo", "-c", "--continue", "-r", "--resume", "-p", "--print", "--home":
 		return true
 	}
 	return false
@@ -58,8 +58,7 @@ func Run(ctx context.Context, args []string) error {
 	plain := flags.Bool("plain", false, "use the scrolling terminal instead of the full-screen view")
 	var opts launchOptions
 	opts.flags(flags)
-	var live, demo, cont, stream, rehearse, prepare bool
-	flags.BoolVar(&prepare, "prepare-cache", false, "Windows only. Export the trusted WSL probe cache into an existing private --home directory")
+	var live, demo, cont, stream, rehearse bool
 	flags.BoolVar(&rehearse, "rehearse", false, "exercise the offline test runner on a fixed public repair")
 	var limit, outputLimit int
 	var mode, allow, selectedModel, title, rpcCommands string
@@ -126,11 +125,11 @@ func Run(ctx context.Context, args []string) error {
 	if opts.stdin && (mode != "json" || !live || term.IsTerminal(int(os.Stdin.Fd()))) {
 		return errors.New("--stdin needs piped text and an explicitly authorized live JSON task")
 	}
-	if opts.noSession && (cont || id != "" || opts.fork != "" || opts.export != "" || demo || trial != "" || rehearse || prepare) {
+	if opts.noSession && (cont || id != "" || opts.fork != "" || opts.export != "" || demo || trial != "" || rehearse) {
 		return errScope
 	}
 	if opts.fork != "" || opts.export != "" {
-		if opts.fork != "" && opts.export != "" || cont || id != "" || once != "" || demo || trial != "" || prepare || rehearse || mode != "text" || opts.export != "" && live {
+		if opts.fork != "" && opts.export != "" || cont || id != "" || once != "" || demo || trial != "" || rehearse || mode != "text" || opts.export != "" && live {
 			return errScope
 		}
 		id = opts.fork
@@ -142,7 +141,7 @@ func Run(ctx context.Context, args []string) error {
 		}
 	}
 	enabled, optionErr := selectTools(filter, noTools)
-	if optionErr != nil || enabled != nil && (trial != "" || demo || prepare) {
+	if optionErr != nil || enabled != nil && (trial != "" || demo) {
 		return errors.New("choose an explicit tool list or --no-tools for a regular session")
 	}
 	if listModels {
@@ -187,7 +186,7 @@ func Run(ctx context.Context, args []string) error {
 	}
 	machine := mode != "text"
 	permission, authorized := consent(allow)
-	if allow != "" && (!machine || !live) || machine && (demo || prepare || trial != "" || rehearse || mode == "rpc" && once != "" || mode == "json" && once == "" || live && (!authorized || keyFile == "")) {
+	if allow != "" && (!machine || !live) || machine && (demo || trial != "" || rehearse || mode == "rpc" && once != "" || mode == "json" && once == "" || live && (!authorized || keyFile == "")) {
 		return errors.New("use --mode json PROMPT or --mode rpc. Live structured tasks require --key-file and explicit --allow read, work or test")
 	}
 	if rpcCommands != "" {
@@ -218,12 +217,6 @@ func Run(ctx context.Context, args []string) error {
 	}
 	if limit < 1 || trial != "" && limit > trialRequests {
 		return errors.New("invalid request limit or streaming mode")
-	}
-	if prepare {
-		if live || demo || cont || id != "" || once != "" || keyFile != "" || trial != "" || rehearse || home == "" || limit != defaultRequests {
-			return errors.New("use --prepare-cache with --home only")
-		}
-		return prepareCache(ctx, home, os.Stdout)
 	}
 	if keyFile != "" && !live {
 		return errors.New("--key-file needs --live")

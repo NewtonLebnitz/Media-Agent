@@ -37,7 +37,6 @@ jobs:
       - name: Verify modules and source
         run: |
           python3 -IBS checks/check_links.py
-          bash -n internal/picore/wsl.sh
           sh -n scripts/build-mounted.sh
           go version
           go mod download

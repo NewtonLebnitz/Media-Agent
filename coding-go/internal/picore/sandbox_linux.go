@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,10 +14,6 @@ import (
 )
 
 var noSandbox = errors.New("no usable Linux sandbox or Go SDK; no host fallback")
-
-func prepareCache(context.Context, string, io.Writer) error {
-	return errors.New("probe cache export is Windows only")
-}
 
 // All shell text is constant. Pass validated targets and test names as
 // positional parameters, never as executable shell text.
@@ -168,3 +163,5 @@ func (r *localRunner) close() {}
 func (r *localRunner) run(ctx context.Context, f files, cmd string) (Check, error) {
 	return sandbox(ctx, r.folder, f, cmd)
 }
+
+const goConsent = "run Go tests/build"

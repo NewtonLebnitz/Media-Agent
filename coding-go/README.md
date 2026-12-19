@@ -26,7 +26,7 @@ go build -o ../media-code ./cmd/media-code
 
 For your first project, keep the executable and private session directory outside the files you plan to edit. Start in a small, trusted folder. Inspect `/scope` and `/files` before using a model. **Git ignore rules do not limit the text snapshot.** Live tasks can send code to DeepSeek. See [setup and consent](docs/terminal.md#ask-a-model).
 
-Use `/diff` to review proposed edits. A passing syntax check alone does not show that project tests ran. Building and testing inside the agent needs an [isolated worker](docs/terminal.md#test-fix-and-test-again). See [supported behavior and limits](docs/pi-compatibility.md).
+Use `/diff` to review proposed edits. A passing syntax check alone does not show that project tests ran. [Windows native Go checks](docs/terminal.md#windows-native-go-checks) require a trusted project and an explicit SDK path. Tests run with your Windows permissions. Linux uses an [isolated worker](docs/terminal.md#test-fix-and-test-again). See [supported behavior and limits](docs/pi-compatibility.md).
 
 ## Which command should I build?
 

@@ -62,7 +62,7 @@ A trusted Go host can register tools, listen to public events, veto tool calls w
 | --- | --- | --- |
 | Providers | DeepSeek CLI and a Go provider callback | Other built-in providers, browser OAuth and credential refresh |
 | Extensions | Go hooks, commands, picker, widget, status, registered tools, local data packages | TypeScript compatibility, npm and Git package installation and updates, arbitrary UI components |
-| Tools | Selected text tools, grouped edits, restricted commands and isolated Go checks | General PowerShell and Bash, JavaScript code mode, deferred tool search |
+| Tools | Selected text tools, grouped edits, restricted commands and [native Windows or isolated Linux checks](terminal.md#windows-native-go-checks) | General PowerShell and Bash, JavaScript code mode, deferred tool search |
 | MCP | Host-supplied streams and local stdio in the Go SDK | Remote transport, OAuth, server manager and tools on demand |
 | Sessions | Branches, forks, visible-text Pi v3 import and export, local HTML and optional Gist | Lossless tool and media round trips, branch summaries and Radius sharing |
 | Terminal | Multiline input, completion, shortcuts, syntax colors and palettes | Arbitrary key remaps, exact highlighting and layout parity, rendered image previews |

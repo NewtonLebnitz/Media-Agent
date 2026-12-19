@@ -264,7 +264,7 @@ func (v *screen) draw(ed *editor, mode string) string {
 		divider = "working · Esc stop · Enter steer · Alt+Enter follow-up"
 		style = "accent"
 	case "allow":
-		divider = "1 read/search   2 + edit copy   3 + run Go tests/build   Esc cancels"
+		divider = "1 read/search   2 + edit copy   3 + " + goConsent + "   Esc cancels"
 		style = "allow"
 	case "compact":
 		divider = "1 read/search · summarize history   Esc cancels"

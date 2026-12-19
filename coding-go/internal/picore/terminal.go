@@ -185,7 +185,7 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 			show(fmt.Sprintf("DeepSeek · read-only · up to %d requests, up to %d output tokens each including reasoning. The text copy may be shared. /scope to inspect. 1 read/search, Esc cancels", limit, w.outputCap()))
 			return
 		}
-		show(fmt.Sprintf("DeepSeek · up to %d requests, up to %d output tokens each including reasoning. The entire text copy, history and tool results are eligible. /scope to inspect.\n1 read/search   2 + edit copy   3 + run Go tests/build   Esc cancels", limit, w.outputCap()))
+		show(fmt.Sprintf("DeepSeek · up to %d requests, up to %d output tokens each including reasoning. The entire text copy, history and tool results are eligible. /scope to inspect.\n1 read/search   2 + edit copy   3 + "+goConsent+"   Esc cancels", limit, w.outputCap()))
 	}
 	if once == "" {
 		show("media-code · 0.8.0-rc.1   /help   /diff   /session   /quit")
