@@ -212,6 +212,11 @@ func (t turn) runInput(parent context.Context, prompt, typed string) (result err
 		}
 		if len(a.Message.Calls) == 0 {
 			if t.permissions.Commands && (w.challenge || w.NeedsNewTest || len(changes(w.Base, w.View)) > 0) && w.Tested != fingerprint(w.View) {
+				if left > 1 && !reminded && w.needsReview(t.permissions) && w.verification(initialChecks).Status == "partial" {
+					reminded = true
+					t.emit("\n[Only partial checks current. One reminder within the current allowance.]\n")
+					continue
+				}
 				if w.lastFailed(initialChecks) {
 					return errCheckFailed
 				}

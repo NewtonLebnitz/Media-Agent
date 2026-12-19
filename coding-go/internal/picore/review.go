@@ -218,6 +218,12 @@ func (w *Workspace) reviewRules(p Permit) string {
 	r := w.currentReview()
 	if r == nil {
 		if w.currentPass == "" {
+			if n := len(w.Checks); n > 0 {
+				latest := w.Checks[n-1]
+				if latest.Command != fullTest && latest.Status == "passed" && latest.Snapshot == fingerprint(w.View) {
+					return " Only partial checks are current. A focused test or build replaces previous evidence. Run go test ./... LAST, then inspect the diff without another focused run."
+				}
+			}
 			return " There are pending changes. Review the highest-risk data transformation now, before spending the remaining budget. Derive a counterexample from a real value handled there and check the public result. Prior turns do not count. Run go test ./... on this turn before handing off, even if a previous turn passed."
 		}
 		return " Inspect the supplied diff. If missing, call git diff."

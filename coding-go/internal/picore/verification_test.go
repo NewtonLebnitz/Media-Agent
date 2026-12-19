@@ -218,3 +218,43 @@ func TestVerificationEarlyReview(t *testing.T) {
 		t.Fatal("duplicate hint")
 	}
 }
+
+func TestVerificationPartialReminder(t *testing.T) {
+	for _, recover := range []bool{true, false} {
+		w, _, _ := fixture(t)
+		w.online = true
+		w.View["x.md"] = "change"
+		w.Base["go.mod"] = "module sample"
+		w.Base["x.go"] = "package sample"
+		w.View["go.mod"] = w.Base["go.mod"]
+		w.View["x.go"] = w.Base["x.go"]
+		w.runner = &stubRunner{fn: func(context.Context, files, string) (Check, error) { return Check{Pass: true}, nil }}
+		step := 0
+		tr := turn{w, Permit{true, true}, func(_ context.Context, b []byte, _ func(string)) (answer, error) {
+			step++
+			m := Message{Role: "assistant", Content: "Done"}
+			if step == 1 || step == 3 && recover {
+				cmd := "go test . -run TestX"
+				if step == 3 {
+					cmd = fullTest
+				}
+				m.Content = ""
+				m.Calls = []Call{{string(rune('A' + step)), "function", Function{"bash", `{"command":"` + cmd + `"}`}}}
+			}
+			if step == 3 && !strings.Contains(string(b), "Only partial checks") {
+				t.Fatal("missing guidance")
+			}
+			if step == 4 {
+				m.Content = "[review " + w.Tested[:12] + "]\nReview"
+			}
+			return answer{m, 20, 20}, nil
+		}, func(string) {}, nil}
+		err := tr.run(context.Background(), "change")
+		if recover && (err != nil || step != 4 || !w.Task.Review.Acknowledged) {
+			t.Fatal(err, step)
+		}
+		if !recover && (err != errUnverified || step != 3) {
+			t.Fatal(err, step)
+		}
+	}
+}
