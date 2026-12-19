@@ -150,7 +150,7 @@ func testReport(data []byte, command string, success bool) Check {
 			detail = "First failure:\n" + failure.String() + "\n" + detail
 		}
 	}
-	return Check{Output: fmt.Sprintf("%s (%d passed)\n%s", status, tests, detail), Pass: pass, FailedTest: failedTest, PassedTests: passed, FailedKeys: failedKeys}
+	return Check{Output: fmt.Sprintf("%s (%d passed)\n%s", status, tests, detail), Pass: pass, NoTests: !bad && !skipped && tests == 0, FailedTest: failedTest, PassedTests: passed, FailedKeys: failedKeys}
 }
 
 func tail(s string, n int) string {
@@ -199,6 +199,7 @@ func protect(base, view files) error {
 	return nil
 }
 func (w *Workspace) endCommands() {
+	w.passScope = ""
 	w.runnerBlocked = nil
 	if w.runner != nil {
 		w.runner.close()
@@ -239,8 +240,12 @@ func (w *Workspace) check(ctx context.Context, f files, cmd string) (text string
 	}()
 	// Invalidate durable evidence before starting a recheck. A crash,
 	// failed build or interrupted replay must not revive the previous pass.
+	scope := w.checkScope()
+	keep := cmd != fullTest && w.runner != nil && w.Tested == rec.Snapshot &&
+		w.currentPass == rec.Snapshot && w.passScope == scope
+	review := w.currentReview()
 	hadPass := w.Tested != ""
-	w.Tested, w.currentPass = "", ""
+	w.Tested, w.currentPass, w.passScope = "", "", ""
 	if w.Task != nil {
 		w.Task.Review = nil
 	}
@@ -273,7 +278,7 @@ func (w *Workspace) check(ctx context.Context, f files, cmd string) (text string
 	if ctx.Err() != nil {
 		return "", ctx.Err()
 	}
-	if fingerprint(f) != rec.Snapshot {
+	if fingerprint(f) != rec.Snapshot || w.checkScope() != scope {
 		return "", errors.New("copy changed while checking")
 	}
 	rec.Status = "failed"
@@ -292,7 +297,7 @@ func (w *Workspace) check(ctx context.Context, f files, cmd string) (text string
 				if e := w.replay(ctx, f, &rec, result.PassedTests); e != nil {
 					return "", e
 				}
-				if fingerprint(f) != rec.Snapshot {
+				if fingerprint(f) != rec.Snapshot || w.checkScope() != scope {
 					return "", errors.New("copy changed during replay")
 				}
 				rec.Status = "passed"
@@ -300,7 +305,18 @@ func (w *Workspace) check(ctx context.Context, f files, cmd string) (text string
 			}
 			w.Tested = rec.Snapshot
 			w.currentPass = rec.Snapshot
+			w.passScope = scope
+		} else if keep {
+			// Reattach the same evidence only after an observed success.
+			// No saved session or focused-only run can mint a full pass.
+			w.Tested, w.currentPass, w.passScope = rec.Snapshot, rec.Snapshot, scope
+			if review != nil {
+				w.Task.Review = review
+			}
 		}
+	}
+	if plan.Focus != "-" && result.NoTests {
+		result.Output = plan.focusHelp(f) + "\n" + result.Output
 	}
 	return fmt.Sprintf("Snapshot %s · %s · exit %d · %d ms\n%s", rec.Snapshot[:12], cmd, rec.Exit, time.Since(started).Milliseconds(), result.Output), nil
 }

@@ -97,6 +97,9 @@ type Workspace struct {
 	requireNew    bool
 	requireReplay bool
 	currentPass   string
+	passScope     string
+	turnChecks    int
+	ledReview     bool
 	outputLimit   int
 	challenge     bool
 	stream        bool
@@ -380,7 +383,9 @@ func (w *Workspace) diff(choices []int) (string, error) {
 		subset[n] = w.View[n]
 		fileDiff(&b, v, n, w.Base[n], w.View[n])
 	}
-	if w.Test != "" && w.Tested == fingerprint(subset) {
+	if cmd := w.pendingBuild(fingerprint(subset)); cmd != "" {
+		fmt.Fprintln(&b, "Selection needs a successful retry:", cmd)
+	} else if w.Test != "" && w.Tested == fingerprint(subset) {
 		fmt.Fprintln(&b, "Tests passed on selection:", w.Test)
 	} else if w.Test != "" {
 		fmt.Fprintln(&b, "Selection needs /test before apply.")

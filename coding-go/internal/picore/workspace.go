@@ -239,6 +239,25 @@ func read(f files, n string, offset, limit int) (string, error) {
 	}
 	return out.String(), nil
 }
+
+func (w *Workspace) invalidateCopy() {
+	w.Tested, w.currentPass, w.passScope = "", "", ""
+	if w.Task != nil {
+		w.Task.Review = nil
+	}
+	w.clearSelection()
+}
+
+// A successful create supplied the entire file. An edit may have used
+// partial reads or normalized text, so keep its read barrier.
+func (w *Workspace) markChange(name string, created bool) {
+	w.invalidateCopy()
+	delete(w.seen, name)
+	if created {
+		w.seen[name] = hash([]byte(w.View[name]))
+	}
+}
+
 func change(view files, seen map[string]string, op, name, old, next string) (files, error) {
 	return changeFile(view, seen, op, name, old, next, nil)
 }

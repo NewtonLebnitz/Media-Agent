@@ -140,7 +140,7 @@ func runJob(ctx context.Context, args, env []string, dir string, limit uintptr) 
 			break
 		}
 		if ram, commit := headroom(); unsafePressure(ram, commit) {
-			err = errPressure
+			err = fmt.Errorf("%w during execution (available/minimum: RAM %d/%d MiB, commit %d/%d MiB)", errPressure, ram, minRAM, commit, minCommit)
 			break
 		}
 	}

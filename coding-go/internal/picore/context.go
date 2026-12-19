@@ -156,7 +156,7 @@ func (w *Workspace) requestBody(system string, h []Message, tools any, cap, inpu
 	}
 	return b, e
 }
-func packWindow(w *Workspace, p Permit, system string) ([]byte, error) {
+func packWindow(w *Workspace, p Permit, system string, final bool) ([]byte, error) {
 	if w.trialProfile {
 		return trialWindow(w, p, system)
 	}
@@ -174,7 +174,7 @@ func packWindow(w *Workspace, p Permit, system string) ([]byte, error) {
 		}
 	}
 	schema, _ := json.Marshal(tools)
-	if len(tools) == 0 {
+	if final || len(tools) == 0 {
 		return w.requestBody(system, h, nil, w.outputCap(), w.inputEstimate(h, estimate(system)+256), true)
 	}
 	return w.requestBody(system, h, tools, w.outputCap(), w.inputEstimate(h, estimate(system)+estimate(string(schema))+256), true)

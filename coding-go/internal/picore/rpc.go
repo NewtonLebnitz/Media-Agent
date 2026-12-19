@@ -354,7 +354,13 @@ func wire(ctx context.Context, w *Workspace, provider Provider, p Permit, mode, 
 					continue
 				}
 				msg := c.CustomInstructions
-				if !manual {
+				if !manual && c.Message == "/continue" {
+					if w.Task == nil || len(c.Images) != 0 {
+						fail("continuation requires a recorded task and no new images")
+						continue
+					}
+					msg = c.Message
+				} else if !manual {
 					var e error
 					msg, e = w.prepareParts(c.Message, c.Images)
 					if e != nil {

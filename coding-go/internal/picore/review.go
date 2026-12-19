@@ -211,6 +211,17 @@ func (w *Workspace) reviewOutput(p Permit, cmd, output string, fullPass bool) st
 	return output + leads
 }
 
+// Only reserve the final response after the host has delivered every page.
+// A receipt still needs a substantive model answer on a later request.
+func (w *Workspace) finalOnly(p Permit, left int) bool {
+	if left != 1 || !w.needsReview(p) {
+		return false
+	}
+	r := w.currentReview()
+	return r != nil && r.Pages > 0 && r.Delivered == r.Pages &&
+		w.verification(w.turnChecks).Status == "full suite passed"
+}
+
 func (w *Workspace) reviewRules(p Permit) string {
 	if !w.needsReview(p) {
 		return ""
@@ -221,7 +232,7 @@ func (w *Workspace) reviewRules(p Permit) string {
 			if n := len(w.Checks); n > 0 {
 				latest := w.Checks[n-1]
 				if latest.Command != fullTest && latest.Status == "passed" && latest.Snapshot == fingerprint(w.View) {
-					return " Only partial checks are current. A focused test or build replaces previous evidence. Run go test ./... LAST, then inspect the diff without another focused run."
+					return " Only partial checks are current. Run go test ./... and inspect the diff. A focused test or build alone cannot establish a full pass."
 				}
 			}
 			return " There are pending changes. Review the highest-risk data transformation now, before spending the remaining budget. Derive a counterexample from a real value handled there and check the public result. Prior turns do not count. Run go test ./... on this turn before handing off, even if a previous turn passed."

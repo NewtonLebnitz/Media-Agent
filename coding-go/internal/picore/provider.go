@@ -54,7 +54,7 @@ func packet(w *Workspace, p Permit, left int) ([]byte, error) {
 			if w.challenge {
 				rules += " You may edit and test in one response, in that order."
 			} else {
-				rules += " Prefer a focused test first. Format new tests before running. Format changed files before final verification."
+				rules += " Use a focused test to reproduce a bug. For several related tests run the package once. -run requires an exact name, never a prefix. Format new tests before running. Format changed files before final verification."
 				if w.permittedTool("grep") {
 					rules += " Prefer the grep tool for scoped or regex searches. Pass a directory as path."
 				}
@@ -65,14 +65,20 @@ func packet(w *Workspace, p Permit, left int) ([]byte, error) {
 					rules += " Bug fix: reproduce with a new test on unchanged code. The host will replay final new tests against the original package and require a matching failure. Use existing APIs."
 				}
 				if w.currentPass != "" && w.Tested == w.currentPass && w.Tested == fingerprint(w.View) {
-					rules += " Full suite passed on this copy this turn. Reads and diff do not invalidate it. Avoid repeating unless requested or investigating instability. Use the supplied review instructions before finishing."
+					if cmd := w.pendingBuild(w.Tested); cmd != "" {
+						rules += " A build is unresolved. Retry the exact build before handoff: " + cmd
+					} else {
+						rules += " Full suite passed on this copy this turn. Reads and diff do not invalidate it. Avoid repeating unless requested or investigating instability. Use the supplied review instructions before finishing."
+					}
 				} else if len(changes(w.Base, w.View)) > 0 {
 					rules += " Full suite required for this copy. After final edits use gofmt -w PATH && go test ./... or go test ./... ."
 				}
 				if left > 2 && left <= 5 {
 					rules += " Budget is low. Prioritize completing edits, the full suite and a short handoff. Group independent calls."
 				}
-				if left == 2 {
+				if left == 2 && w.currentPass == w.Tested && w.Tested == fingerprint(w.View) {
+					rules += " Reserve the last request for the answer. Finish inspecting any remaining diff pages now. Do not repeat status queries."
+				} else if left == 2 {
 					rules += " Reserve the last request for a concise final answer. Use go test ./... and git diff in this response if ready. A focused retest alone cannot finish."
 				}
 			}
@@ -94,7 +100,10 @@ func packet(w *Workspace, p Permit, left int) ([]byte, error) {
 	if w.SourceChanged {
 		rules += " Source changed while away. Re-read before editing."
 	}
-	if left == 1 {
+	final := w.finalOnly(p, left)
+	if final {
+		rules += " Last request. Answer without tools. If a risk remains report it explicitly. Do not claim completion without evidence."
+	} else if left == 1 {
 		rules += " Last request. Summarize changes, checks and remaining risks if done. Tools remain available for outstanding checks. The host reports actual results."
 	}
 	if w.allowed != nil {
@@ -102,7 +111,7 @@ func packet(w *Workspace, p Permit, left int) ([]byte, error) {
 	}
 	rules += w.reviewRules(p)
 	pre := rules + fmt.Sprintf("\nWorking version %s. Excluded entries: %d. Requests left including this one: %d.\nFiles:\n%s", fingerprint(w.View)[:12], w.skip, left, short(strings.Join(w.View.sorted(), "\n"), 1600))
-	return packWindow(w, p, pre+w.resources.context()+w.guidance())
+	return packWindow(w, p, pre+w.resources.context()+w.guidance(), final)
 }
 
 func receive(key string, stream bool, res *http.Response, body io.Reader, emit func(string)) (answer, error) {

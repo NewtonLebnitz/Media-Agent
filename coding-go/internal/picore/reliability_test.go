@@ -173,7 +173,7 @@ func TestRecheckInvalidation(t *testing.T) {
 		if _, err := w.check(context.Background(), w.View, cmd); err != nil {
 			t.Fatal(err)
 		}
-		if (w.Tested != "") != (i == 0 || i == 2) || calls != i+1 {
+		if (w.Tested != "") != (i <= 2) || calls != i+1 {
 			t.Fatal("unexpected verification state", i, calls)
 		}
 	}

@@ -29,6 +29,9 @@ func (w *Workspace) apply() (string, error) {
 	if !w.matching() {
 		return "", errors.New("review the current /diff or /select first")
 	}
+	if cmd := w.pendingBuild(fingerprint(w.selected)); cmd != "" {
+		return "", fmt.Errorf("retry the unresolved build before applying: %s", cmd)
+	}
 	if w.Test != "" && w.Tested != fingerprint(w.selected) {
 		return "", errors.New("run /test on this selection and pass before applying")
 	}

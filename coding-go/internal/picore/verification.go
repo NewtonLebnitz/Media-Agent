@@ -15,10 +15,32 @@ type Verification struct {
 	RegressionMatched          bool   `json:",omitempty"`
 }
 
+func (w *Workspace) checkScope() string {
+	return fmt.Sprintf("%s/%t/%t", fingerprint(w.Base), w.NeedsNewTest, w.NeedsReplay)
+}
+
+// Align manual application with the turn report. A test binary cannot
+// establish that a previously failed build of these same bytes links.
+func (w *Workspace) pendingBuild(snapshot string) string {
+	seen := map[string]bool{}
+	for i := len(w.Checks) - 1; i >= 0; i-- {
+		c := w.Checks[i]
+		if c.Snapshot != snapshot || !strings.HasPrefix(c.Command, "go build ") || seen[c.Command] {
+			continue
+		}
+		if c.Status != "passed" {
+			return c.Command
+		}
+		seen[c.Command] = true
+	}
+	return ""
+}
+
 func (w *Workspace) verification(start int) Verification {
 	v := Verification{Snapshot: fingerprint(w.View), Status: "unchecked"}
 	// A passing narrower command cannot clear a failure of a different command.
 	// A full test run covers narrower tests. Builds must pass separately.
+	full := false
 	pending := make(map[string]string)
 	for _, c := range w.Checks[start:] {
 		if c.Snapshot != v.Snapshot {
@@ -36,6 +58,7 @@ func (w *Workspace) verification(start int) Verification {
 					}
 				}
 				if c.Snapshot == w.Tested && w.currentPass == w.Tested {
+					full = true
 					v.NewTest = c.NewTest
 					v.RegressionMatched = c.Replay != nil && c.Replay.Matched
 				}
@@ -52,8 +75,11 @@ func (w *Workspace) verification(start int) Verification {
 		return v
 	}
 	v.Status = "partial"
-	if w.Tested == v.Snapshot && w.currentPass == v.Snapshot {
+	if full {
 		v.Status = "full suite passed"
+		if w.pendingBuild(v.Snapshot) != "" {
+			v.Status = "unverified"
+		}
 	}
 	if len(pending) > 0 {
 		v.Status = "unverified"

@@ -118,3 +118,27 @@ func TestNativeJob(t *testing.T) {
 		})
 	}
 }
+func TestNativeLibraryBuild(t *testing.T) {
+	// Use the already installed toolchain. Keep output and state under TempDir.
+	goexe, err := exec.LookPath("go.exe")
+	if err != nil {
+		t.Skip("no Go compiler on PATH")
+	}
+	t.Setenv("MEDIA_CODE_NATIVE_GO", goexe)
+	t.Setenv("MEDIA_CODE_GO_DOWNLOADS", "")
+	r, err := newRunner(context.Background(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.close()
+	src := files{"go.mod": "module example.org/lib\n\ngo 1.21\n", "a.go": "package lib\nconst A=1\n", "b/b.go": "package b\nconst B=1\n"}
+	for _, valid := range []bool{true, false} {
+		if !valid {
+			src["b/b.go"] = "package b\nconst B=missing\n"
+		}
+		result, e := r.run(context.Background(), src, "go build ./...")
+		if e != nil || result.Pass != valid {
+			t.Fatal(e, result.Output)
+		}
+	}
+}

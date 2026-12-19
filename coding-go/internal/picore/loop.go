@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 )
 
@@ -90,6 +91,7 @@ func (t turn) runInput(parent context.Context, prompt, typed string) (result err
 	w.Task = &TaskState{Start: start, Status: "running"}
 	w.addPrompt(prompt, typed)
 	initialChecks := len(w.Checks)
+	w.turnChecks, w.ledReview = initialChecks, false
 	hostReport := ""
 	w.event("agent_start", nil)
 	cursor := len(w.History) - 1
@@ -139,6 +141,7 @@ func (t turn) runInput(parent context.Context, prompt, typed string) (result err
 		if did {
 			continue
 		}
+		final := w.finalOnly(t.permissions, left)
 		b, e := packet(w, t.permissions, left)
 		if e != nil {
 			return e
@@ -159,6 +162,9 @@ func (t turn) runInput(parent context.Context, prompt, typed string) (result err
 			t.emit(s)
 			w.event("message_update", record{"assistantMessageEvent": record{"type": "text_delta", "contentIndex": 0, "delta": display(s)}})
 		})
+		if final && issue == nil && len(a.Message.Calls) != 0 {
+			issue = errReview
+		}
 		if issue == nil {
 			w.event("message_end", record{"message": visibleMessage(a.Message), "usage": record{"input": a.Input, "output": a.Output}})
 		} else {
@@ -292,11 +298,11 @@ func (w *Workspace) outcome(e error, initialChecks int) string {
 		return "checks failed"
 	case errors.Is(e, errReview):
 		return "review incomplete"
-	case errors.Is(e, errUnverified):
+	case errors.Is(e, errUnverified), errors.Is(e, errPressure):
 		return "unverified"
 	case e != nil:
 		return "interrupted"
-	case len(w.Checks) > initialChecks && w.Tested == fingerprint(w.View):
+	case len(w.Checks) > initialChecks && w.verification(initialChecks).Status == "full suite passed":
 		return "full check passed"
 	case len(changes(w.Base, w.View)) > 0:
 		return "review required"
@@ -462,6 +468,12 @@ func (t turn) batch(ctx context.Context, calls []Call) (bool, error) {
 		if result == "" {
 			result = "(empty)"
 		}
+		if issue == nil && !custom && !w.ledReview && (call.Function.Name == "write" || call.Function.Name == "edit") && w.needsReview(t.permissions) {
+			if leads := w.transformLeads(); leads != "" {
+				result += leads + "\nBefore final verification, trace a relevant operation and test its effect on two distinct public inputs. Ignore unrelated leads."
+				w.ledReview = true
+			}
+		}
 		result = safeNotice(result)
 		if issue == nil && call.Function.Name == "bash" && !custom {
 			passed := len(w.Checks) > count && w.Checks[len(w.Checks)-1].Status == "passed" && w.Checks[len(w.Checks)-1].Command == fullTest
@@ -494,6 +506,11 @@ func (t turn) batch(ctx context.Context, calls []Call) (bool, error) {
 		w.message(w.History[len(w.History)-1])
 		if e := w.save(); e != nil {
 			return failed, e
+		}
+		// The runner cannot restart during this task. Do not spend more
+		// requests asking the model to retry an unavailable command.
+		if errors.Is(w.runnerBlocked, errPressure) {
+			return true, fmt.Errorf("%w. Checks paused. Resume with /continue when memory is available", w.runnerBlocked)
 		}
 	}
 	return failed, nil

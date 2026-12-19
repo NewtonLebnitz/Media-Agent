@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"go/ast"
 	"go/format"
+	"go/parser"
+	"go/token"
 	"path"
 	"regexp"
 	"strings"
@@ -67,17 +70,60 @@ func (p goPlan) in(view files) bool {
 	if p.Target == "." || p.Target == "./..." {
 		return true
 	}
-	sub := strings.TrimPrefix(p.Target, "./")
-	dir := strings.TrimSuffix(sub, "/...")
 	for name := range view {
 		if !strings.HasSuffix(name, ".go") {
 			continue
 		}
-		if path.Dir(name) == dir || (dir != sub && strings.HasPrefix(name, dir+"/")) {
+		if p.matchesFile(name) {
 			return true
 		}
 	}
 	return false
+}
+
+// Suggestions are declarations, never observations that a test executed.
+func (p goPlan) focusHelp(view files) string {
+	msg := "No passing tests. -run matches one exact name. To run the group use go test " + p.Target + "."
+	var matches []string
+	for _, name := range view.sorted() {
+		if !strings.HasSuffix(name, "_test.go") || !p.matchesFile(name) {
+			continue
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), name, view[name], parser.SkipObjectResolution)
+		if err != nil {
+			continue
+		}
+		for _, d := range file.Decls {
+			f, ok := d.(*ast.FuncDecl)
+			if !ok || f.Recv != nil {
+				continue
+			}
+			n := f.Name.Name
+			if len(n) <= 128 && strings.HasPrefix(n, p.Focus) && testName.MatchString(n) {
+				matches = append(matches, n)
+				if len(matches) == 6 {
+					break
+				}
+			}
+		}
+		if len(matches) == 6 {
+			break
+		}
+	}
+	if len(matches) > 0 {
+		msg += " Possible names in source: " + strings.Join(matches, ", ")
+	}
+	return msg
+}
+
+func (p goPlan) matchesFile(name string) bool {
+	dir := path.Dir(name)
+	if p.Target == "./..." {
+		return true
+	}
+	target := strings.TrimPrefix(p.Target, "./")
+	root := strings.TrimSuffix(target, "/...")
+	return dir == root || root != target && strings.HasPrefix(dir, root+"/")
 }
 
 func statusOf(view, base files) string {
@@ -173,11 +219,10 @@ func (w *Workspace) formatGo(ctx context.Context, cmd string, p Permit) (string,
 	}
 	w.View = next
 	w.Test = fullTest
-	w.Tested = ""
+	w.invalidateCopy()
 	for _, n := range names {
 		delete(w.seen, n)
 	}
-	w.clearSelection()
 	return "Formatted copy: " + raw, nil
 }
 

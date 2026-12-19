@@ -44,7 +44,7 @@ func toolset(permissions Permit) []any {
 	makeTool("read", "Read a relative text file. Lines start at 1. Follow the next offset.", []string{"path"}, "offset", "limit")
 	if permissions.Edit {
 		makeTool("write", "Create a new text file in the copy. Never overwrite.", []string{"path", "content"})
-		makeTool("edit", "Use one edit call per file. Group every change to that file in edits. Use exact text. Each oldText must identify one unique range in the original read, with no overlapping ranges. Re-read before any later edit call.", []string{"path", "edits"})
+		makeTool("edit", "Use one edit call per file. Group every change to that file in edits. Use exact text. Each oldText must identify one unique range in the original read, with no overlapping ranges. After write you know the new file. Re-read after edits or formatting.", []string{"path", "edits"})
 	}
 	commands := "ls [DIR], find . -name *.go, cat PATH, grep -rn \"literal text\" . (or exact files), git status, git diff [--stat | --name-only | --page N | -- PATH ...]. Snapshot only. No history, pipes, shell or extra flags. Use separate calls."
 	if permissions.Commands {
@@ -157,6 +157,7 @@ func shellRead(view files, base files, cmd string) (string, error) {
 type Check struct {
 	Output      string
 	Pass        bool
+	NoTests     bool
 	PassedTests map[string]bool
 	FailedKeys  map[string]bool
 	FailedTest  string
@@ -213,9 +214,7 @@ func (w *Workspace) execute(ctx context.Context, c Call, p Permit) (string, erro
 		if p.Commands {
 			w.Test = fullTest
 		}
-		w.Tested = ""
-		w.clearSelection()
-		delete(w.seen, a.Path)
+		w.markChange(a.Path, c.Function.Name == "write")
 		return "Changed copy: " + a.Path + " · " + fingerprint(v)[:12] + ". Original untouched.", nil
 	case "bash":
 		if isDiff(a.Command) {

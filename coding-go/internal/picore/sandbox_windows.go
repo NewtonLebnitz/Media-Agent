@@ -134,7 +134,10 @@ func (r *nativeRunner) run(ctx context.Context, view files, cmd string) (Check, 
 	}
 	args := []string{r.goexe, "test", "-json", "-p=1", "-vet=off", "-count=1", "-parallel=1", "-timeout=30s"}
 	if plan.Op == "build" {
-		args = []string{r.goexe, "build", "-p=1", "-o", temp}
+		// A directory output asks Go to find main packages and rejects
+		// library-only modules. The null device verifies all targets
+		// without leaving a binary in the staged source tree.
+		args = []string{r.goexe, "build", "-p=1", "-o", os.DevNull}
 	} else if plan.Focus != "-" {
 		args = append(args, "-run", "^"+plan.Focus+"$")
 	}

@@ -389,6 +389,9 @@ func (w *Workspace) info() string {
 	tested := "not verified"
 	if w.Tested != "" && w.Tested == fingerprint(w.View) {
 		tested = "passed " + w.Test
+		if cmd := w.pendingBuild(w.Tested); cmd != "" {
+			tested += " (unresolved: " + cmd + ")"
+		}
 	}
 	task := fmt.Sprintf("\nName %s · %d active messages · %d other entries", w.Name, len(w.History), len(w.Other))
 	if w.Task != nil {
@@ -541,9 +544,7 @@ func (w *Workspace) local(ctx context.Context, line string, interactive bool) (s
 			return "", e
 		}
 		w.View = v
-		w.Tested = ""
-		w.clearSelection()
-		delete(w.seen, parts[0])
+		w.markChange(parts[0], name == "/write")
 		if e = w.save(); e != nil {
 			return "", e
 		}
