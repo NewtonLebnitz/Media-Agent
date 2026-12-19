@@ -73,6 +73,7 @@ jobs:
           # Build an ephemeral root from the runner's own bash and its shared libraries.
           mapfile -t libs < <(ldd /bin/bash | awk '{for(i=1;i<=NF;i++) if ($i ~ /^\//) print $i}')
           image=$(tar -chf - /bin/bash "${libs[@]}" | docker import -)
+          MEDIA_CODE_TEST_IMAGE="$image" python3 -IBS checks/check_modules.py "$RUNNER_TEMP/pi-linux" "$(go env GOMODCACHE)/cache/download"
           MEDIA_CODE_TEST_IMAGE="$image" go test -count=1 -timeout=360s -v -run '^TestReviewedGoFixture$' ./internal/picore
           for task in verify-frames verify-window; do
             MEDIA_CODE_TEST_IMAGE="$image" "$RUNNER_TEMP/pi-linux" --trial "$task" --rehearse --home "$RUNNER_TEMP/repair"

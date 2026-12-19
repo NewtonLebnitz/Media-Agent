@@ -51,7 +51,13 @@ ulimit -u 100
 # cancellation. The only accepted requests are a nonce and a fixed operation.
 execute() {
  local source=$1 operation=$2 target=$3 focus=$4
- local -a args
+ local -a args mounts=()
+ local proxy=off
+ # The boundary probe never sees a project or a module bundle.
+ if [[ "$source" =~ ^[a-f0-9]{24}$ && -d "$source-modules" && ! -L "$source-modules" ]]; then
+  mounts=(--ro-bind "$PWD/$source-modules" /modules)
+  proxy=file:///modules
+ fi
  case "$operation" in
   test)
    args=(test -json -vet=off -count=1 -p=1 -timeout=8s)
@@ -66,9 +72,9 @@ execute() {
  # There is no shell or writable source mount inside the test namespace.
  /usr/bin/timeout -k 2 55 /usr/bin/env -i HOME=/tmp TMPDIR=/tmp GOCACHE=/tmp/cache \
   GOMAXPROCS=1 GOMEMLIMIT=80MiB GOFLAGS='-mod=readonly -buildvcs=false' GOTOOLCHAIN=local \
-  CGO_ENABLED=0 GOWORK=off GOPROXY=off GOSUMDB=off GOTELEMETRY=off GOROOT=/sdk PATH=/sdk/bin \
+  CGO_ENABLED=0 GOWORK=off GOPROXY="$proxy" GOSUMDB=off GOTELEMETRY=off GOROOT=/sdk PATH=/sdk/bin \
   "$wrap" --unshare-all --die-with-parent --new-session --cap-drop ALL \
-  --ro-bind "$PWD/ram/go" /sdk --ro-bind "$PWD/$source" /work --bind "$PWD/ram/job/tmp" /tmp \
+  "${mounts[@]}" --ro-bind "$PWD/ram/go" /sdk --ro-bind "$PWD/$source" /work --bind "$PWD/ram/job/tmp" /tmp \
   --proc /proc --dev /dev --chdir /work /sdk/bin/go "${args[@]}" </dev/null >ram/job/result 2>&1 &
  pid=$!
  local rc=0

@@ -91,7 +91,7 @@ func testReport(data []byte, command string, success bool) Check {
 				failure.WriteString(lines[ev.Package+"\x00"+ev.Test])
 			}
 			bad = true
-		case "output":
+		case "output", "build-output":
 			logs.WriteString(ev.Output)
 			if ev.Test != "" && failedTest == "" {
 				key := ev.Package + "\x00" + ev.Test

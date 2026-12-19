@@ -95,6 +95,18 @@ Start the interactive terminal on a trusted Go project. Ask for a repair and cho
 
 The current working copy is a text snapshot. Start with small, self-contained projects. A missing compiler, unsupported dependency, low memory or unavailable isolation can leave a task unverified. Escape stops active work. Use `/diff`, `/select` and `/test` to review a different combination. Only an explicit interactive application writes to the original directory.
 
+### Optional offline Go dependencies
+
+The test worker has no network access. Leave `MEDIA_CODE_GO_DOWNLOADS` unset to use the original standard-library-only environment. For a trusted project with existing Go dependencies, set it for this process to the absolute path of a **dedicated, reviewed** Go download directory. The layout is the one under `GOMODCACHE/cache/download`. Use a separate copy containing only dependencies that project code may read. Do not point it at a shared cache with private modules.
+
+For example, a module named `example.org/lib` at version `v1.2.3` needs `example.org/lib/@v/v1.2.3.mod` and `example.org/lib/@v/v1.2.3.zip` below that directory. Both checksums must be present in the project's root `go.sum`. No extra packages are installed by the terminal.
+
+1. The host selects pinned pairs from the working snapshot, rejects links in the selected paths and creates fresh version metadata. The worker sees a read-only copy. It does not receive the host directory, credentials or build cache.
+2. Inside the worker, Go reads a local file proxy and checks the modules against the project's read-only checksums. Its progress message can say `downloading` for a local file read.
+3. Try `/bash go test ./internal/picore -run TestCopyNavigationAndFormatting` in a copy of this repository's `coding-go` module. Verify the named test in the result. A focused pass does not authorize applying changes.
+
+This initial path supports simple lowercase module paths and ordinary canonical versions. It stages at most 128 archive pins and 24 MiB of module files. Missing pairs can be irrelevant to a focused test. A required import without a usable pair will fail offline. No automatic network fallback, workspace replacement discovery, vendor mode or cgo support is provided. The Linux workflow commands still need SQLite and cgo for a full build. Protect source selection separately from dependency selection.
+
 ### Windows test worker
 
 This experimental bridge requires WSL 2, an existing Ubuntu-20.04 x86-64 distribution with unprivileged user namespaces, and private session storage on F:. It uses two explicit local paths. Set these for one process only. The runner does not install packages or download missing files.

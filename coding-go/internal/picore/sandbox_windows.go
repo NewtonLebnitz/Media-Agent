@@ -344,6 +344,12 @@ func (r *windowsRunner) run(ctx context.Context, view files, cmd string) (Check,
 		return Check{}, e
 	}
 	defer os.RemoveAll(stage)
+	deps := stage + "-modules"
+	defer os.RemoveAll(deps)
+	modules, err := stageModules(ctx, view, deps)
+	if err != nil {
+		return Check{}, err
+	}
 	for n, v := range view {
 		if e := ctx.Err(); e != nil {
 			return Check{}, e
@@ -370,7 +376,7 @@ func (r *windowsRunner) run(ctx context.Context, view files, cmd string) (Check,
 	if !verify() {
 		return Check{}, errors.New("snapshot changed during execution")
 	}
-	report := testReport([]byte(result.Output), cmd, result.Pass)
+	report := testReport(moduleOutput([]byte(result.Output), view, modules), cmd, result.Pass)
 	report.Exit = result.Exit
 	return report, nil
 }
