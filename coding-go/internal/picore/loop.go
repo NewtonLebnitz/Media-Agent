@@ -72,7 +72,11 @@ func (t turn) runInput(parent context.Context, prompt, typed string) (result err
 	if w.challenge {
 		w.Test = fullTest
 	}
-	if w.requireNew && t.permissions.Commands {
+	w.currentPass = ""
+	if w.requireReplay && t.permissions.Commands {
+		w.NeedsReplay = true
+	}
+	if (w.requireNew || w.NeedsReplay) && t.permissions.Commands {
 		w.NeedsNewTest = true
 		w.Test = fullTest
 		w.Tested = ""
@@ -86,6 +90,7 @@ func (t turn) runInput(parent context.Context, prompt, typed string) (result err
 	w.Task = &TaskState{Start: start, Status: "running"}
 	w.addPrompt(prompt, typed)
 	initialChecks := len(w.Checks)
+	hostReport := ""
 	w.event("agent_start", nil)
 	cursor := len(w.History) - 1
 	first := true
@@ -102,6 +107,9 @@ func (t turn) runInput(parent context.Context, prompt, typed string) (result err
 		data := record{"status": w.Task.Status, "requests": w.Task.Requests}
 		if result != nil {
 			data["error"] = result.Error()
+		}
+		if hostReport != "" {
+			data["hostReport"] = hostReport
 		}
 		w.event("agent_end", data)
 	}()
@@ -207,7 +215,8 @@ func (t turn) runInput(parent context.Context, prompt, typed string) (result err
 			if !failed && len(w.Checks) > before && w.Tested == fingerprint(w.View) {
 				last := w.Checks[len(w.Checks)-1]
 				if last.Command == fullTest && last.Status == "passed" && last.Snapshot == w.Tested {
-					t.emit("\n[Last request used. Full suite passed on this copy. Review the diff.]\n")
+					hostReport = w.checkHandoff(last)
+					t.emit("\n" + hostReport + "\n")
 					return nil
 				}
 			}
@@ -418,11 +427,37 @@ func (t turn) batch(ctx context.Context, calls []Call) (bool, error) {
 			t.emit(short(result, 640) + "\n")
 		}
 		w.History = append(w.History, Message{Role: "tool", ID: call.ID, Content: result})
-		w.event("tool_execution_end", record{"toolCallId": call.ID, "toolName": call.Function.Name, "isError": issue != nil || len(w.Checks) > count && w.Checks[len(w.Checks)-1].Status != "passed", "result": record{"content": []record{{"type": "text", "text": result}}}})
+		status := "completed"
+		if issue != nil {
+			status = "tool_error"
+		}
+		event := record{"toolCallId": call.ID, "toolName": call.Function.Name, "result": record{"content": []record{{"type": "text", "text": result}}}}
+		if len(w.Checks) > count {
+			last := w.Checks[len(w.Checks)-1]
+			status = "check_" + last.Status
+			event["snapshot"] = last.Snapshot
+			event["exit"] = last.Exit
+			event["command"] = last.Command
+			if last.Replay != nil {
+				event["replay"] = last.Replay
+			}
+		}
+		event["status"] = status
+		event["isError"] = issue != nil || (len(w.Checks) > count && status != "check_passed")
+		w.event("tool_execution_end", event)
 		w.message(w.History[len(w.History)-1])
 		if e := w.save(); e != nil {
 			return failed, e
 		}
 	}
 	return failed, nil
+}
+
+// Never insert host evidence into the assistant's history as a model reply.
+func (w *Workspace) checkHandoff(last CheckRecord) string {
+	s := "[Host report: request limit reached without a model summary]\nFull suite passed on this copy: " + last.Snapshot[:12] + " (" + last.Command + ")."
+	if last.Replay != nil && last.Replay.Matched {
+		s += "\nFailed on original and passed here: " + last.NewTest
+	}
+	return display(s + "\n" + statusOf(w.View, w.Base) + "\nNothing applied. Review /checks and /diff. Requirements still need independent review.")
 }

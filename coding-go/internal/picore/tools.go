@@ -46,9 +46,9 @@ func toolset(permissions Permit) []any {
 		makeTool("write", "Create a new text file in the copy. Never overwrite.", []string{"path", "content"})
 		makeTool("edit", "Use one edit call per file. Group every change to that file in edits. Use exact text. Each oldText must identify one unique range in the original read, with no overlapping ranges. Re-read before any later edit call.", []string{"path", "edits"})
 	}
-	commands := "ls [DIR], find . -name *.go, cat PATH, grep [-rn] LITERAL [FILE ...], git status, git diff [--name-only] (copy only). Quote phrases. No shell or pipes."
+	commands := "ls [DIR], find . -name *.go, cat PATH, grep -rn \"literal text\" . (or exact files), git status, git diff [--name-only | -- PATH ...]. Snapshot only. No history, pipes, shell or extra flags. Use separate calls."
 	if permissions.Commands {
-		commands += " Also go test ./..., go test ./pkg [-run TestName], go build ./... or ./pkg. gofmt -w PATH [PATH...] formats changed Go files. Only allowed chain: gofmt -w PATH && go test ./... ."
+		commands += " Also go test ./..., go test ./pkg [-run TestName] (one exact test per call), go build ./... or ./pkg. gofmt -w PATH [PATH...] formats changed Go files. Only allowed chain: gofmt -w PATH && go test ./... ."
 	}
 	makeTool("bash", commands, []string{"command"})
 	return list
@@ -126,6 +126,20 @@ func shellRead(view files, base files, cmd string) (string, error) {
 		return statusOf(view, base), nil
 	case cmd == "git diff --name-only":
 		return short(strings.Join(changes(base, view), "\n"), 4096), nil
+	case strings.HasPrefix(cmd, "git diff -- "):
+		names := strings.Fields(strings.TrimPrefix(cmd, "git diff -- "))
+		if len(names) == 0 || len(names) > 32 {
+			return "", errScope
+		}
+		filtered := base.clone()
+		for _, name := range names {
+			content, ok := view[name]
+			if !ok || !pathOK(name) {
+				return "", errScope
+			}
+			filtered[name] = content
+		}
+		return shellRead(filtered, base, "git diff")
 	case cmd == "git diff":
 		w := Workspace{Session: &Session{Base: base, View: view}}
 		d, e := w.diff(nil)
@@ -160,6 +174,7 @@ type Check struct {
 	Output      string
 	Pass        bool
 	PassedTests map[string]bool
+	FailedKeys  map[string]bool
 	FailedTest  string
 	Exit        int
 }
@@ -223,6 +238,12 @@ func (w *Workspace) execute(ctx context.Context, c Call, p Permit) (string, erro
 			return w.formatAndCheck(ctx, a.Command, p)
 		}
 		if !isRun(a.Command) {
+			if strings.HasPrefix(a.Command, "go test ") {
+				return "", errors.New("use go test ./... or go test ./pkg -run TestName. Use one TestName per call, no regex, pipes or chains")
+			}
+			if strings.HasPrefix(a.Command, "git log") {
+				return "", errors.New("the snapshot has no Git history. Use git status or git diff")
+			}
 			return shellRead(w.View, w.Base, a.Command)
 		}
 		if !p.Commands {
@@ -238,7 +259,7 @@ func (w *Workspace) execute(ctx context.Context, c Call, p Permit) (string, erro
 
 // Paths select entries in the same snapshot. No shell, flags or glob expansion.
 func grepTargets(view files, arg string) (string, []string, error) {
-	bad := errors.New("use grep LITERAL [FILE ...]; quote multiword text and use exact file names")
+	bad := errors.New("use grep -rn \"literal text\" . or grep -n \"text\" file.go. No extra flags. Use the grep tool for directories if enabled")
 	if arg == "" || strings.HasPrefix(arg, "-") {
 		return "", nil, bad
 	}

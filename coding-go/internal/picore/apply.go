@@ -82,6 +82,8 @@ func (w *Workspace) apply() (string, error) {
 	w.previewUndo = ""
 	w.Base = w.selected
 	w.NeedsNewTest = false
+	w.NeedsReplay = false
+	w.currentPass = ""
 	w.clearSelection()
 	if e = w.save(); e != nil {
 		return "", fmt.Errorf("applied but session save failed; inspect %s", path)

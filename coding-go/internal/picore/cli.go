@@ -79,7 +79,8 @@ func Run(ctx context.Context, args []string) error {
 
 	var effort string
 	flags.StringVar(&effort, "thinking", "high", "DeepSeek reasoning effort: off, low, high or max")
-	var requireNew bool
+	var requireNew, requireReplay bool
+	flags.BoolVar(&requireReplay, "require-regression", false, "require a new test that fails on the original and passes in the full suite")
 	flags.IntVar(&outputLimit, "max-output", answerMax, "lower interactive completion limit (64-384000)")
 	flags.BoolVar(&requireNew, "require-new-tests", false, "require a passing Go test from a new file for permission 3")
 	flags.IntVar(&limit, "requests", defaultRequests, "request allowance per task including summaries (default 32, trial 8)")
@@ -212,8 +213,10 @@ func Run(ctx context.Context, args []string) error {
 	if (!live || trial != "") && (explicit["thinking"] || explicit["stream"]) {
 		return errors.New("provider options need a live, non-trial task")
 	}
-	if outputLimit < 64 || outputLimit > answerMax || requireNew && once != "" || (requireNew || outputLimit != answerMax) && (!live || trial != "") {
-		return errors.New("test requirement and output limit are for interactive --live sessions only")
+	needsTest := requireNew || requireReplay
+	invalidTestMode := needsTest && (machine && !permission.Commands || !machine && once != "")
+	if outputLimit < 64 || outputLimit > answerMax || invalidTestMode || (needsTest || outputLimit != answerMax) && (!live || trial != "") {
+		return errors.New("use --live outside trials. Test requirements need interactive mode or --allow test")
 	}
 	if limit < 1 || trial != "" && limit > trialRequests {
 		return errors.New("invalid request limit or streaming mode")
@@ -306,7 +309,8 @@ func Run(ctx context.Context, args []string) error {
 	w.effort = effort
 	w.pinEffort = explicit["thinking"]
 	w.requestLimit = limit
-	w.requireNew = requireNew
+	w.requireNew = requireNew || requireReplay
+	w.requireReplay = requireReplay
 	w.outputLimit = outputLimit
 	if e = w.launchSession(id, once != "" && !(machine && live && permission.Edit)); e != nil {
 		return e
@@ -393,7 +397,9 @@ func (w *Workspace) info() string {
 	if w.Task != nil && len(w.Task.Network) > 0 {
 		task += "\nLast HTTP: " + w.Task.Network[len(w.Task.Network)-1].String() + " · /network"
 	}
-	if w.NeedsNewTest || w.requireNew {
+	if w.NeedsReplay || w.requireReplay {
+		task += "\nRegression replay required on the original code."
+	} else if w.NeedsNewTest || w.requireNew {
 		task += "\nNew passing regression test required for checked work."
 	}
 	return fmt.Sprintf("Project %s\nSession %s · %d files · %d excluded entries · %d changed · %s\nRequests %d · input %d · output %d · unknown charges %d · pending %t", w.dir, w.ID, len(w.View), w.skip, len(changes(w.Base, w.View)), tested, w.Requests, w.Input, w.Output, w.Unknown, w.Pending) + task
@@ -442,6 +448,9 @@ func (w *Workspace) local(ctx context.Context, line string, interactive bool) (s
 		var b strings.Builder
 		for _, v := range w.Checks {
 			fmt.Fprintf(&b, "%s %s %s %d ms\n%s\n", v.Snapshot[:min(12, len(v.Snapshot))], v.Command, v.Status, v.DurationMS, v.Summary)
+			if r := v.Replay; r != nil {
+				fmt.Fprintf(&b, "Original with final tests: %s %s exit %d matched=%t\n%s\n", short(r.Snapshot, 12), r.Command, r.Exit, r.Matched, r.Summary)
+			}
 			if v.NewTest != "" {
 				fmt.Fprintln(&b, "Observed new test:", v.NewTest)
 			}
@@ -553,10 +562,7 @@ func (w *Workspace) local(ctx context.Context, line string, interactive bool) (s
 			}
 			defer w.endCommands()
 			result, e := w.formatAndCheck(ctx, arg, Permit{Edit: true, Commands: true})
-			if e != nil {
-				return "", e
-			}
-			return result, w.save()
+			return result, errors.Join(e, w.save())
 		}
 		if !isRun(arg) {
 			return shellRead(view, w.Base, arg)

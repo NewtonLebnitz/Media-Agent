@@ -28,6 +28,8 @@ For your first project, keep the executable and private session directory outsid
 
 Use `/diff` to review proposed edits. A passing syntax check alone does not show that project tests ran. [Windows native Go checks](docs/terminal.md#windows-native-go-checks) require a trusted project and an explicit SDK path. Tests run with your Windows permissions. Linux uses an [isolated worker](docs/terminal.md#test-fix-and-test-again). See [supported behavior and limits](docs/pi-compatibility.md).
 
+For bug fixes, [verify the regression](docs/terminal.md#verify-a-bug-fix) with `--require-regression`. The host checks that a new test passes in the full suite and fails on the original implementation. Review the failure reason and the selected diff before applying.
+
 ## Which command should I build?
 
 | Use | Go target | Scope |

@@ -36,7 +36,10 @@ func testReport(data []byte, command string, success bool) Check {
 	var logs, failure strings.Builder
 	lines := map[string]string{}
 	tests, packages := 0, 0
-	bad := !success
+	bad := false
+	failedKeys := map[string]bool{}
+	failedPackages := map[string]bool{}
+	abnormal := false
 	skipped := false
 	failedTest := ""
 	started := map[string]bool{}
@@ -90,8 +93,24 @@ func testReport(data []byte, command string, success bool) Check {
 				failedTest = ev.Test
 				failure.WriteString(lines[ev.Package+"\x00"+ev.Test])
 			}
-			bad = true
+			if ev.Action == "build-fail" || !started[ev.Package] {
+				bad = true
+			}
+			if ev.Test != "" {
+				k := ev.Package + "\x00" + ev.Test
+				if !ran[k] {
+					bad = true
+				}
+				failedKeys[k] = true
+				delete(ran, k)
+			} else {
+				failedPackages[ev.Package] = true
+				delete(started, ev.Package)
+			}
 		case "output", "build-output":
+			if ev.Action == "build-output" || strings.HasPrefix(ev.Output, "panic:") || strings.HasPrefix(ev.Output, "fatal error:") {
+				abnormal = true
+			}
 			logs.WriteString(ev.Output)
 			if ev.Test != "" && failedTest == "" {
 				key := ev.Package + "\x00" + ev.Test
@@ -100,6 +119,17 @@ func testReport(data []byte, command string, success bool) Check {
 		}
 	}
 	bad = bad || len(started) != 0 || len(ran) != 0
+	if bad || skipped || abnormal || success || len(failedPackages) != 1 {
+		failedKeys = nil
+	}
+	for k := range failedKeys {
+		pkg, _, _ := strings.Cut(k, "\x00")
+		if !failedPackages[pkg] {
+			failedKeys = nil
+			break
+		}
+	}
+	bad = bad || !success || len(failedPackages) > 0 || failedTest != ""
 	pass := !bad && !skipped && tests > 0 && packages > 0
 	if pass {
 		status = "TESTS PASSED"
@@ -120,7 +150,7 @@ func testReport(data []byte, command string, success bool) Check {
 			detail = "First failure:\n" + failure.String() + "\n" + detail
 		}
 	}
-	return Check{Output: fmt.Sprintf("%s (%d passed)\n%s", status, tests, detail), Pass: pass, FailedTest: failedTest, PassedTests: passed}
+	return Check{Output: fmt.Sprintf("%s (%d passed)\n%s", status, tests, detail), Pass: pass, FailedTest: failedTest, PassedTests: passed, FailedKeys: failedKeys}
 }
 
 func tail(s string, n int) string {
@@ -139,7 +169,8 @@ type commandRunner interface {
 	close()
 }
 type CheckRecord struct {
-	NewTest                            string `json:",omitempty"`
+	Replay                             *ReplayRecord `json:",omitempty"`
+	NewTest                            string        `json:",omitempty"`
 	Exit                               int
 	FailedTest                         string
 	Command, Snapshot, Status, Summary string
@@ -206,9 +237,17 @@ func (w *Workspace) check(ctx context.Context, f files, cmd string) (text string
 		}
 		w.Checks = append(w.Checks, rec)
 	}()
+	// Invalidate durable evidence before starting a recheck. A crash,
+	// failed build or interrupted replay must not revive the previous pass.
+	hadPass := w.Tested != ""
+	w.Tested, w.currentPass = "", ""
 	if strings.HasPrefix(cmd, "go test") {
-		w.Tested = ""
 		w.Test = fullTest
+	}
+	if hadPass && w.folder != "" {
+		if e := w.save(); e != nil {
+			return "", e
+		}
 	}
 	if e := protect(w.Base, f); e != nil {
 		return "", e
@@ -241,11 +280,23 @@ func (w *Workspace) check(ctx context.Context, f files, cmd string) (text string
 		rec.Status = "passed"
 		if cmd == fullTest {
 			rec.NewTest = newPassingTest(w.Base, f, result.PassedTests)
-			if w.NeedsNewTest && rec.NewTest == "" {
+			if (w.NeedsNewTest || w.NeedsReplay) && rec.NewTest == "" {
 				rec.Status = "unverified"
 				return "", errors.New("suite passed but no new regression test was observed. Write a new _test.go file and run go test ./...")
 			}
+			if w.NeedsReplay {
+				rec.Status = "unverified"
+				if e := w.replay(ctx, f, &rec, result.PassedTests); e != nil {
+					return "", e
+				}
+				if fingerprint(f) != rec.Snapshot {
+					return "", errors.New("copy changed during replay")
+				}
+				rec.Status = "passed"
+				result.Output = "Regression replay matched: " + rec.NewTest + " failed on original and passed here.\n" + result.Output
+			}
 			w.Tested = rec.Snapshot
+			w.currentPass = rec.Snapshot
 		}
 	}
 	return fmt.Sprintf("Snapshot %s · %s · exit %d · %d ms\n%s", rec.Snapshot[:12], cmd, rec.Exit, time.Since(started).Milliseconds(), result.Output), nil

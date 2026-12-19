@@ -145,6 +145,19 @@ These are terminal commands. They operate on the current copy. Replace paths and
 
 Status compares the copy with its session base. It shows added and modified paths. It does not inspect Git staging or history. Formatting is limited to changed Go files and requires edit and command permission for a model. It invalidates a prior pass. Focused tests match one exact top-level test name. Use a simple relative Go package path, optionally ending in /... . Only the full test command can authorize a tested selection. The model cannot apply changes.
 
+### Verify a bug fix
+
+For a trusted Go module, use `--live --require-regression` with permission 3. For a single live JSON task, combine it with `--allow test`. The optional tool list `--tools ls,find,grep,read,write,edit,bash` adds scoped searches. The normal permission checks still apply.
+
+1. Ask for a reproduction in a new `_test.go` file before changing the implementation. Use a top-level test name such as `TestEmptyInput`. Keep the test compatible with the original API.
+2. Once the full suite passes, the host takes the first newly declared passing test in sorted file and declaration order. It copies the final new test files onto the original sources and runs one focused check there. Existing tests and module metadata stay protected.
+3. Open `/checks`. A valid replay requires a failing Go test event in the same package for the same test and a failed package exit. A compile failure, missing test, skipped test or incomplete event stream cannot prove reproduction. The copy stays unverified if replay fails. Run `/test` again after edits or changing the selected files.
+4. Read the failure and review the diff before applying. A matching failure can still be unrelated to the bug. Review edge cases independently. For features using a new API, use `--require-new-tests` instead.
+
+This mode adds at most one focused run per passing full check. The extra run executes trusted project code under the same permissions. The host reports fresh full checks to the model during the turn. Explicit reruns are always executed. Check again if the SDK or dependencies change.
+
+In JSON and RPC events, read `tool_execution_end.status`. Values are `completed`, `tool_error`, `check_passed`, `check_failed` and `check_unverified`. A completed search can have no hits. Never infer the tool status from text inside a file. Check events include a snapshot, command and exit code. A replay record separates the original failure from the candidate result. If the model spends its final request on a passing full check, the terminal prints a host report. JSON and RPC clients receive it in `agent_end.hostReport`. It lists changed files and verification evidence without claiming the task was solved.
+
 ### Two small repair exercises
 
 Preview `--trial verify-frames` or `--trial verify-window`. The first has a rounding error. The second has two defects in different files. Neither loads a checkout. Choose a fresh private output directory for each run.

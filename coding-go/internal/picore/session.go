@@ -45,6 +45,7 @@ type Session struct {
 	Memory                           *Checkpoint `json:",omitempty"`
 	Usage                            *UsageMark  `json:",omitempty"`
 	Task                             *TaskState  `json:",omitempty"`
+	NeedsReplay                      bool        `json:",omitempty"`
 	NeedsNewTest                     bool        `json:",omitempty"`
 	SourceChanged                    bool        `json:",omitempty"`
 	Checks                           []CheckRecord
@@ -94,6 +95,8 @@ type Workspace struct {
 	runnerBlocked error
 	recovering    bool
 	requireNew    bool
+	requireReplay bool
+	currentPass   string
 	outputLimit   int
 	challenge     bool
 	stream        bool
@@ -233,6 +236,7 @@ func (w *Workspace) start(id string, once bool) error {
 	w.skip = skip
 	w.previewUndo = ""
 	w.Session = s
+	w.currentPass = ""
 	w.seen = map[string]string{}
 	w.clearSelection()
 	restore := func() { w.Session = old; w.options = oldOptions; w.resources = oldResources; w.skip = oldSkip }

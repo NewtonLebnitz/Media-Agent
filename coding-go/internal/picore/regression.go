@@ -1,6 +1,8 @@
 package picore
 
 import (
+	"context"
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -51,4 +53,62 @@ func newPassingTest(base, view files, passed map[string]bool) string {
 		}
 	}
 	return ""
+}
+
+// The baseline gets byte-identical new tests, never candidate implementation
+// files. A single focused check keeps replay bounded even in a large module.
+type ReplayRecord struct {
+	Snapshot, Command, Summary string
+	Exit                       int
+	Matched                    bool
+}
+
+func (w *Workspace) replay(ctx context.Context, view files, rec *CheckRecord, passed map[string]bool) error {
+	base := w.Base.clone()
+	for n, b := range view {
+		if _, existed := base[n]; !existed && strings.HasSuffix(n, "_test.go") {
+			base[n] = b
+		}
+	}
+	i := strings.LastIndexByte(rec.NewTest, ' ')
+	if i < 0 {
+		return errScope
+	}
+	dir := path.Dir(rec.NewTest[:i])
+	if dir != "." {
+		dir = "./" + dir
+	}
+	cmd := "go test " + dir + " -run " + rec.NewTest[i+1:]
+	if !isRun(cmd) {
+		return errScope
+	}
+	r := &ReplayRecord{Snapshot: fingerprint(base), Command: cmd, Exit: -1}
+	rec.Replay = r
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	result, err := w.runner.run(ctx, base, cmd)
+	if err != nil {
+		w.endCommands()
+		if errors.Is(err, errPressure) {
+			w.runnerBlocked = err
+		}
+		return err
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	r.Exit = result.Exit
+	r.Summary = short(safeNotice(result.Output), 900)
+	common := map[string]bool{}
+	for k := range result.FailedKeys {
+		if passed[k] {
+			common[k] = true
+		}
+	}
+	if fingerprint(base) != r.Snapshot || result.Pass || result.Exit != 1 || newPassingTest(w.Base, base, common) != rec.NewTest {
+		return errors.New("candidate passed but regression unverified: " + rec.NewTest + " must fail on original code with final tests. Check the assertion, imports and existing APIs. Replay: " + r.Summary)
+	}
+	r.Matched = true
+	return nil
 }

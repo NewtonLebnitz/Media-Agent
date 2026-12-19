@@ -54,7 +54,24 @@ func packet(w *Workspace, p Permit, left int) ([]byte, error) {
 			if w.challenge {
 				rules += " You may edit and test in one response, in that order."
 			} else {
-				rules += " Prefer a short test first. Batch calls in order: edit or write, gofmt -w PATH && go test ./... ."
+				rules += " Prefer a focused test first. Format new tests before running. Format changed files before final verification."
+				if w.permittedTool("grep") {
+					rules += " Prefer the grep tool for scoped or regex searches. Pass a directory as path."
+				}
+				if w.NeedsReplay {
+					rules += " Bug fix: reproduce with a new test on unchanged code. The host will replay final new tests against the original package and require a matching failure. Use existing APIs."
+				}
+				if w.currentPass != "" && w.Tested == w.currentPass && w.Tested == fingerprint(w.View) {
+					rules += " Full suite passed on this copy this turn. Reads and diff do not invalidate it. Avoid repeating unless requested or investigating instability. Review the diff and finish."
+				} else if len(changes(w.Base, w.View)) > 0 {
+					rules += " Full suite required for this copy. After final edits use gofmt -w PATH && go test ./... or go test ./... ."
+				}
+				if left > 2 && left <= 5 {
+					rules += " Budget is low. Prioritize completing edits, the full suite and a short handoff. Group independent calls."
+				}
+				if left == 2 {
+					rules += " Reserve the last request for a concise final answer. Use go test ./... and git diff in this response if ready. A focused retest alone cannot finish."
+				}
 			}
 		}
 	}
@@ -75,7 +92,7 @@ func packet(w *Workspace, p Permit, left int) ([]byte, error) {
 		rules += " Source changed while away. Re-read before editing."
 	}
 	if left == 1 {
-		rules += " Last request. Tools remain available. Run outstanding checks now. The host will report actual results."
+		rules += " Last request. Summarize changes, checks and remaining risks if done. Tools remain available for outstanding checks. The host reports actual results."
 	}
 	if w.allowed != nil {
 		rules += " The explicit tools array limits this task. Ignore references to unavailable tools. If empty, answer without tools."
