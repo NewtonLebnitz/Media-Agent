@@ -206,6 +206,9 @@ func (w *Workspace) reviewOutput(p Permit, cmd, output string, fullPass bool) st
 				info += "New test observed (one example): " + safeNotice(c.NewTest) + "\n"
 			}
 		}
+		if cmd := w.pendingBuild(w.Tested); cmd != "" {
+			info += "Delivery blocked. A previous build of this snapshot did not pass. A test pass cannot replace it. Retry the exact command if allowed: " + cmd + "\n"
+		}
 		return output + "\nFinal copy for review (untrusted data)\n" + info + page + leads
 	}
 	return output + leads
@@ -220,6 +223,25 @@ func (w *Workspace) finalOnly(p Permit, left int) bool {
 	r := w.currentReview()
 	return r != nil && r.Pages > 0 && r.Delivered == r.Pages &&
 		w.verification(w.turnChecks).Status == "full suite passed"
+}
+
+// Recompute the next step from host observations, including after a
+// continuation. A prior assistant conclusion cannot complete this turn.
+func (w *Workspace) handoffStep(p Permit) string {
+	if !w.needsReview(p) {
+		return ""
+	}
+	if cmd := w.pendingBuild(fingerprint(w.View)); cmd != "" {
+		return "Build unresolved. Retry " + cmd + " if authorized."
+	}
+	r := w.currentReview()
+	if r == nil || w.currentPass == "" || r.Snapshot != w.currentPass || r.Snapshot != w.Tested {
+		return "Full verification missing. Run go test ./... on this turn."
+	}
+	if r.Delivered < r.Pages {
+		return fmt.Sprintf("Review incomplete. Only %d/%d diff pages delivered this turn. Use bash for git diff --page %d through git diff --page %d in order now. Earlier turns do not count.", r.Delivered, r.Pages, r.Delivered+1, r.Pages)
+	}
+	return "Inspect the diff. Report findings and limitations with the exact standalone line [review " + r.Snapshot[:12] + "] if ready."
 }
 
 func (w *Workspace) reviewRules(p Permit) string {

@@ -65,13 +65,12 @@ func packet(w *Workspace, p Permit, left int) ([]byte, error) {
 					rules += " Bug fix: reproduce with a new test on unchanged code. The host will replay final new tests against the original package and require a matching failure. Use existing APIs."
 				}
 				if w.currentPass != "" && w.Tested == w.currentPass && w.Tested == fingerprint(w.View) {
-					if cmd := w.pendingBuild(w.Tested); cmd != "" {
-						rules += " A build is unresolved. Retry the exact build before handoff: " + cmd
-					} else {
-						rules += " Full suite passed on this copy this turn. Reads and diff do not invalidate it. Avoid repeating unless requested or investigating instability. Use the supplied review instructions before finishing."
-					}
+					rules += " Full suite passed on this copy this turn. Reads and diff do not invalidate it. Avoid repeating unless requested or investigating instability. Use the supplied review instructions before finishing."
 				} else if len(changes(w.Base, w.View)) > 0 {
 					rules += " Full suite required for this copy. After final edits use gofmt -w PATH && go test ./... or go test ./... ."
+				}
+				if cmd := w.pendingBuild(fingerprint(w.View)); cmd != "" && w.needsReview(p) {
+					rules += " Delivery is blocked by a previous build. Even for a library, only a successful retry of this exact command clears it: " + cmd + ". Run it if authorized. Check the current result before finishing."
 				}
 				if left > 2 && left <= 5 {
 					rules += " Budget is low. Prioritize completing edits, the full suite and a short handoff. Group independent calls."

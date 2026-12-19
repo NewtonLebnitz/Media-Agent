@@ -209,7 +209,13 @@ func (t turn) runInput(parent context.Context, prompt, typed string) (result err
 			continue
 		}
 		if (len(a.Message.Calls) == 0 || left == 1) && t.permissions.Commands && len(w.Checks) > initialChecks {
-			switch w.verification(initialChecks).Status {
+			facts := w.verification(initialChecks)
+			if len(a.Message.Calls) == 0 && left > 1 && !reminded && w.needsReview(t.permissions) && facts.PendingBuild != "" {
+				reminded = true
+				t.emit("\n[Unresolved build. One reminder within the current allowance.]\n")
+				continue
+			}
+			switch facts.Status {
 			case "failed":
 				return errCheckFailed
 			case "unverified":
@@ -478,6 +484,11 @@ func (t turn) batch(ctx context.Context, calls []Call) (bool, error) {
 		if issue == nil && call.Function.Name == "bash" && !custom {
 			passed := len(w.Checks) > count && w.Checks[len(w.Checks)-1].Status == "passed" && w.Checks[len(w.Checks)-1].Command == fullTest
 			result = w.reviewOutput(t.permissions, args.Command, result, passed)
+			if (passed || isDiff(args.Command) || len(w.Checks) > count) && w.currentPass != "" {
+				if step := w.handoffStep(t.permissions); step != "" {
+					result += "\n[Host verification] " + step
+				}
+			}
 		}
 		if w.verbose.Load() {
 			t.emit(result + "\n")

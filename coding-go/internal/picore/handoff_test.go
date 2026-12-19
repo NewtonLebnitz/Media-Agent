@@ -269,3 +269,60 @@ func TestRPCContinueRecordedTask(t *testing.T) {
 		}
 	}
 }
+func TestBuildReminderAfterResume(t *testing.T) {
+	w, _, _ := fixture(t)
+	w.online = true
+	w.View["x.md"] = "change"
+	w.Checks = []CheckRecord{{Snapshot: fingerprint(w.View), Command: "go build ./...", Status: "failed"}}
+	w.runner = &stubRunner{fn: func(context.Context, files, string) (Check, error) { return Check{Pass: true}, nil }}
+	step := 0
+	provider := func(_ context.Context, b []byte, _ func(string)) (answer, error) {
+		step++
+		if step == 1 && !strings.Contains(string(b), "Delivery is blocked") {
+			t.Fatal("missing prior build")
+		}
+		m := Message{Role: "assistant", Content: "done"}
+		switch step {
+		case 1:
+			m.Calls = []Call{{"full", "function", Function{"bash", `{"command":"go test ./..."}`}}}
+		case 2:
+			if !strings.Contains(string(b), "Delivery blocked.") || w.verification(1).PendingBuild != "go build ./..." {
+				t.Fatal("unreported blocker")
+			}
+		case 3:
+			m.Calls = []Call{{"build", "function", Function{"bash", `{"command":"go build ./..."}`}}}
+		case 4:
+			m.Content = "[review " + w.Tested[:12] + "]\nBuild and tests passed."
+		}
+		return answer{m, 10, 5}, nil
+	}
+	tr := turn{w, Permit{true, true}, provider, func(string) {}, nil}
+	if err := tr.run(context.Background(), "verify"); err != nil || step != 4 || w.verification(1).PendingBuild != "" || !w.Task.Review.Acknowledged {
+		t.Fatal(err, step)
+	}
+}
+func TestHandoffReminderReachesModel(t *testing.T) {
+	w, _, _ := fixture(t)
+	w.online = true
+	p := Permit{true, true}
+	w.View["x.md"] = strings.Repeat("a", 5100)
+	w.Task = &TaskState{Requests: 2}
+	w.currentPass = fingerprint(w.View)
+	w.Tested = w.currentPass
+	w.reviewOutput(p, fullTest, "pass", true)
+	w.History = []Message{{Role: "user", Content: "change"}, {Role: "assistant", Content: "done"}}
+	b, err := packet(w, p, 3)
+	var body struct{ Messages []Message }
+	if err != nil || json.Unmarshal(b, &body) != nil || len(body.Messages) != 4 || len(w.History) != 2 {
+		t.Fatal(err, len(body.Messages))
+	}
+	note := body.Messages[3].Content
+	if !strings.Contains(note, "Handoff rejected") || !strings.Contains(note, "git diff --page 2") {
+		t.Fatal(note)
+	}
+	w.History = append(w.History, Message{Role: "user", Content: "new task"})
+	b, err = packet(w, p, 2)
+	if err != nil || strings.Contains(string(b), "Handoff rejected") {
+		t.Fatal("stale message")
+	}
+}

@@ -11,6 +11,7 @@ type Verification struct {
 	Snapshot                   string
 	Checks, Failed, Unverified int
 	Status                     string
+	PendingBuild               string `json:",omitempty"`
 	NewTest                    string `json:",omitempty"`
 	RegressionMatched          bool   `json:",omitempty"`
 }
@@ -77,7 +78,8 @@ func (w *Workspace) verification(start int) Verification {
 	v.Status = "partial"
 	if full {
 		v.Status = "full suite passed"
-		if w.pendingBuild(v.Snapshot) != "" {
+		v.PendingBuild = w.pendingBuild(v.Snapshot)
+		if v.PendingBuild != "" {
 			v.Status = "unverified"
 		}
 	}
@@ -99,6 +101,9 @@ func (w *Workspace) verification(start int) Verification {
 
 func (v Verification) summary() string {
 	s := fmt.Sprintf("Host checks %s: %s", v.Snapshot[:12], v.Status)
+	if v.PendingBuild != "" {
+		s += " · unresolved build: " + safeNotice(v.PendingBuild)
+	}
 	if v.NewTest != "" {
 		s += " · observed " + safeNotice(v.NewTest)
 	}

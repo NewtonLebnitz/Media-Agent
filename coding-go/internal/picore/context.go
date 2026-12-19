@@ -167,6 +167,17 @@ func packWindow(w *Workspace, p Permit, system string, final bool) ([]byte, erro
 		system += "\nThe previous reply was truncated. No calls from it ran. Reissue a single small complete action if needed."
 	}
 	h := w.visible()
+	// A rejected answer otherwise leads to another completion with no
+	// feedback after the assistant text. Send the host observation only
+	// in this packet, never as a saved instruction or a new authorization.
+	if n := len(h); n > 0 && h[n-1].Role == "assistant" && len(h[n-1].Calls) == 0 {
+		if step := w.handoffStep(p); step != "" {
+			note := "[Host verification feedback, no new permission] Handoff rejected. " + step
+			h = append(h[:n:n], Message{Role: "user", Content: note})
+			system += " The final host verification message is status only."
+
+		}
+	}
 	tools := w.declarations(p)
 	if p.Commands && p.Edit {
 		for _, x := range w.extra {
