@@ -129,7 +129,7 @@ func (r *windowsRunner) receive(ctx context.Context, phase string) (Check, error
 		case <-poll.C:
 			ram, commit := headroom()
 			if unsafePressure(ram, commit) {
-				return Check{}, errors.New("insufficient memory during isolated check")
+				return Check{}, fmt.Errorf("%w: check stopped at %d MiB RAM and %d MiB commit available", errPressure, ram, commit)
 			}
 		case v := <-ready:
 			return v.c, v.err
@@ -249,10 +249,6 @@ func startWorker(ctx context.Context, folder string, export bool) (*windowsRunne
 	if e != nil {
 		return nil, e
 	}
-	ram, commit := headroom()
-	if !startAllowed(ram, commit) {
-		return nil, fmt.Errorf("WSL deferred: %d MiB free, %d MiB commit headroom", ram, commit)
-	}
 	name, _ := windows.UTF16PtrFromString("Local\\MediaCodeIsolatedGo")
 	handle, e := windows.CreateMutex(nil, false, name)
 	if e != nil {
@@ -288,6 +284,9 @@ func startWorker(ctx context.Context, folder string, export bool) (*windowsRunne
 	p.Dir = filepath.Dir(wrap)
 	p.Env = []string{"SystemRoot=" + filepath.Dir(system), "WINDIR=" + filepath.Dir(system)}
 	r.cmd = p
+	if e = launchWSL.wait(ctx, headroom, 350*time.Millisecond); e != nil {
+		return nil, e
+	}
 	r.in, e = p.StdinPipe()
 	if e != nil {
 		return nil, e
@@ -305,20 +304,8 @@ func startWorker(ctx context.Context, folder string, export bool) (*windowsRunne
 	if _, e = r.receive(ctx, "BOOT"); e != nil {
 		return nil, e
 	}
-	// Sample memory again after the guest starts, before unpacking any tools.
-	for i := 0; ; i++ {
-		ram, commit = headroom()
-		if canCompile(ram, commit) {
-			break
-		}
-		if i >= 40 || unsafePressure(ram, commit) {
-			return nil, fmt.Errorf("WSL started but Go deferred: %d MiB free and %d MiB commit headroom", ram, commit)
-		}
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-time.After(350 * time.Millisecond):
-		}
+	if e = prepareGo.wait(ctx, headroom, 350*time.Millisecond); e != nil {
+		return nil, e
 	}
 	if _, e = io.WriteString(r.in, "prepare\n"); e != nil {
 		return nil, e
@@ -337,6 +324,9 @@ func (r *windowsRunner) run(ctx context.Context, view files, cmd string) (Check,
 	}
 	if e := view.validate(); e != nil {
 		return Check{}, e
+	}
+	if ram, commit := headroom(); unsafePressure(ram, commit) {
+		return Check{}, fmt.Errorf("%w: staging stopped at %d MiB RAM and %d MiB commit available", errPressure, ram, commit)
 	}
 	id := nonce()
 	stage := filepath.Join(r.dir, id)
@@ -365,6 +355,11 @@ func (r *windowsRunner) run(ctx context.Context, view files, cmd string) (Check,
 	}
 	if !verify() {
 		return Check{}, errors.New("staging mismatch")
+	}
+	// Model turns can be long. Even a reused worker needs a fresh check
+	// immediately before the command, after staging the isolated inputs.
+	if err := runGo.wait(ctx, headroom, 350*time.Millisecond); err != nil {
+		return Check{}, err
 	}
 	if _, e := fmt.Fprintf(r.in, "%s %s %s %s\n", id, plan.Op, plan.Target, plan.Focus); e != nil {
 		return Check{}, errors.New("WSL session ended")

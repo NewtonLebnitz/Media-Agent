@@ -68,13 +68,19 @@ execute() {
  esac
  mount -n -t tmpfs -o size=232m,nosuid,nodev tmpfs ram/job
  mkdir ram/job/tmp ram/job/tmp/cache
- cp -a ram/seed/. ram/job/tmp/cache/
+ # Only the built-in probe can populate the seed. Avoid copying it into
+ # another tmpfs and copying it back again during toolchain setup.
+ if [[ "$source" = ram/probe ]]; then
+  mounts=(--bind "$PWD/ram/seed" /tmp/cache)
+ else
+  cp -a ram/seed/. ram/job/tmp/cache/
+ fi
  # There is no shell or writable source mount inside the test namespace.
  /usr/bin/timeout -k 2 55 /usr/bin/env -i HOME=/tmp TMPDIR=/tmp GOCACHE=/tmp/cache \
   GOMAXPROCS=1 GOMEMLIMIT=80MiB GOFLAGS='-mod=readonly -buildvcs=false' GOTOOLCHAIN=local \
   CGO_ENABLED=0 GOWORK=off GOPROXY="$proxy" GOSUMDB=off GOTELEMETRY=off GOROOT=/sdk PATH=/sdk/bin \
   "$wrap" --unshare-all --die-with-parent --new-session --cap-drop ALL \
-  "${mounts[@]}" --ro-bind "$PWD/ram/go" /sdk --ro-bind "$PWD/$source" /work --bind "$PWD/ram/job/tmp" /tmp \
+  --ro-bind "$PWD/ram/go" /sdk --ro-bind "$PWD/$source" /work --bind "$PWD/ram/job/tmp" /tmp "${mounts[@]}" \
   --proc /proc --dev /dev --chdir /work /sdk/bin/go "${args[@]}" </dev/null >ram/job/result 2>&1 &
  pid=$!
  local rc=0
@@ -88,7 +94,6 @@ execute() {
  pid=
  if [[ "$source" = ram/probe ]]; then
   [[ "$rc" = 0 ]] && grep -q '"Action":"pass".*"Test":"TestBoundary"' ram/job/result || exit 6
-  cp -a ram/job/tmp/cache/. ram/seed/
  else
   bytes=$(stat -c %s ram/job/result)
   (( bytes <= 262144 )) || exit 5

@@ -118,6 +118,21 @@ This experimental bridge requires WSL 2, an existing Ubuntu-20.04 x86-64 distrib
 
 The Windows process handles the provider and credentials. A task can have one active worker. The Linux worker starts with an empty environment apart from a fixed path and locale. It verifies both tools, unpacks the SDK into a private memory mount, checks isolation and primes a cache with a trusted probe. Each check gets read-only source, a fresh copy of that cache and an isolated network namespace. The test command uses one Go scheduler thread, count=1, an eight-second test timeout and vet disabled. CI runs vet separately. Windows checks RAM and commit headroom before starting WSL, after boot and during execution. These checks cannot cap the memory of the WSL VM or protect against hostile code. Use reviewed projects only.
 
+#### How the Windows worker uses memory
+
+Reading, searching and editing the snapshot do not start WSL. The first Go command in a model task starts one worker. Later commands in that task reuse its verified tools, with a fresh source copy and private test cache each time. The trusted boundary probe warms the seed directly. Project tests only get a separate copy. Standalone manual commands end their worker when they return.
+
+| Stage | Available RAM | Commit headroom | Check |
+| --- | ---: | ---: | --- |
+| Launch a worker | 2,202 MiB | 3,248 MiB | Three consecutive samples, up to 3.5 seconds |
+| After the guest acknowledges startup | 820 MiB | 1,670 MiB | Three consecutive samples, up to 14 seconds |
+| Before each Go command | 820 MiB | 1,670 MiB | Recheck after staging, up to 3.5 seconds |
+| Emergency floor | 410 MiB | 1,200 MiB | Stop below either value, including while running |
+
+The launch allowance uses the largest early drops in available RAM and commit headroom over the first eight seconds of ten local runs (1,702 and 1,874 MiB). Each is rounded up to the next 256 MiB step and added to the emergency floor. These readings include other system activity. They do not measure the VM in isolation or predict every machine. The thresholds are admission estimates, not allocations. On Windows the commit reading is the amount available to the terminal process, which may be lower than the system total.
+
+An admission failure leaves the check unverified and prevents a second automatic launch during the same model task. Review `/checks` and retry in a new turn after pressure subsides. There is no host execution fallback. No global WSL setting is changed.
+
 ### Optional Windows probe cache
 
 To reuse standard library compilation work, run the following once outside the project you edit. Use an existing private directory on F: and the two verified inputs above. This launches WSL. It does not read a checkout, start a model task or accept project commands.

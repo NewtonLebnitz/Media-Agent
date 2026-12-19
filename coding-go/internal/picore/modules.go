@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -70,32 +71,51 @@ func stageModules(ctx context.Context, view files, dst string) (bool, error) {
 		}
 		// An unrelated package may not be cached. The compiler will report
 		// missing imports only if they are actually required for this target.
-		zip, ok, err := readProjectFile(root, stem+".zip", int64(maxModuleBytes-total), false)
+		n, err := stagePair(ctx, root, stem, filepath.Join(dst, filepath.FromSlash(stem)), int64(maxModuleBytes-total))
 		if err != nil {
-			return false, errModules
+			return false, err
 		}
-		if !ok {
-			continue
-		}
-		mod, ok, err := readProjectFile(root, stem+".mod", 256<<10, false)
-		if err != nil || !ok || len(zip) == 0 || len(mod) == 0 {
-			return false, errModules
-		}
-		total += len(zip) + len(mod)
-		if total > maxModuleBytes {
-			return false, errModules
-		}
-		name := filepath.Join(dst, filepath.FromSlash(stem))
-		// Do not pass VCS metadata from the host's .info file into the job.
-		info := fmt.Sprintf(`{"Version":%q}`, filepath.Base(name))
-		if os.MkdirAll(filepath.Dir(name), 0700) != nil ||
-			os.WriteFile(name+".mod", []byte(mod), 0600) != nil ||
-			os.WriteFile(name+".zip", []byte(zip), 0600) != nil ||
-			os.WriteFile(name+".info", []byte(info), 0600) != nil {
-			return false, errModules
-		}
+		total += int(n)
 	}
 	return total != 0, nil
+}
+
+// Stream archives directly into the private stage. Never buffer a whole
+// dependency as a byte slice, a string and then a second byte slice.
+func stagePair(ctx context.Context, root *os.Root, stem, name string, left int64) (int64, error) {
+	zip, size, err := openProjectFile(root, stem+".zip", left)
+	if err != nil {
+		return 0, errModules
+	}
+	if zip == nil {
+		return 0, nil
+	}
+	defer zip.Close()
+	mod, ok, err := readProjectFile(root, stem+".mod", min(256<<10, left-size), false)
+	if err != nil || !ok || size == 0 || len(mod) == 0 {
+		return 0, errModules
+	}
+	if os.MkdirAll(filepath.Dir(name), 0700) != nil {
+		return 0, errModules
+	}
+	out, err := os.OpenFile(name+".zip", os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0600)
+	if err != nil {
+		return 0, errModules
+	}
+	n, copyErr := io.Copy(out, io.LimitReader(zip, size+1))
+	if out.Close() != nil || copyErr != nil || n != size {
+		return 0, errModules
+	}
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	// Do not pass VCS metadata from the host's .info file into the job.
+	info := fmt.Sprintf(`{"Version":%q}`, filepath.Base(name))
+	if os.WriteFile(name+".mod", []byte(mod), 0600) != nil ||
+		os.WriteFile(name+".info", []byte(info), 0600) != nil {
+		return 0, errModules
+	}
+	return n + int64(len(mod)), nil
 }
 
 // Go emits plain progress lines on stderr even for file:// with -json.

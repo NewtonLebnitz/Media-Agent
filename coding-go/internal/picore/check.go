@@ -168,15 +168,22 @@ func protect(base, view files) error {
 	return nil
 }
 func (w *Workspace) endCommands() {
+	w.runnerBlocked = nil
 	if w.runner != nil {
 		w.runner.close()
 		w.runner = nil
 	}
 }
 func (w *Workspace) ensureRunner(ctx context.Context) error {
+	if w.runnerBlocked != nil {
+		return w.runnerBlocked
+	}
 	if w.runner == nil {
 		r, e := newRunner(ctx, w.folder)
 		if e != nil {
+			if errors.Is(e, errPressure) {
+				w.runnerBlocked = e
+			}
 			return e
 		}
 		w.runner = r
@@ -215,6 +222,10 @@ func (w *Workspace) check(ctx context.Context, f files, cmd string) (text string
 	result, e := w.runner.run(ctx, f, cmd)
 	if e != nil {
 		w.endCommands()
+		// Do not cold-start again on a later tool call in this task.
+		if errors.Is(e, errPressure) {
+			w.runnerBlocked = e
+		}
 		return "", e
 	}
 	if ctx.Err() != nil {

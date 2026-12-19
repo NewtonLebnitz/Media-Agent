@@ -85,18 +85,19 @@ type Workspace struct {
 	draft        string
 	initialInput string
 
-	previewUndo  string
-	follow       <-chan string
-	effort       string
-	trialProfile bool
-	window       int
-	runner       commandRunner
-	recovering   bool
-	requireNew   bool
-	outputLimit  int
-	challenge    bool
-	stream       bool
-	requestLimit int
+	previewUndo   string
+	follow        <-chan string
+	effort        string
+	trialProfile  bool
+	window        int
+	runner        commandRunner
+	runnerBlocked error
+	recovering    bool
+	requireNew    bool
+	outputLimit   int
+	challenge     bool
+	stream        bool
+	requestLimit  int
 	*Session
 	dir, folder string
 	lockFile    *os.File

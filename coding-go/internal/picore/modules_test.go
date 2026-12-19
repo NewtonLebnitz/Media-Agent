@@ -102,3 +102,35 @@ func TestModuleOutputPreservesTestEvidence(t *testing.T) {
 		}
 	}
 }
+
+func TestStreamedArchiveBounds(t *testing.T) {
+	dir := t.TempDir()
+	stem := "v1.2.3"
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	archive := strings.Repeat("abcd", (128<<10)+1)
+	for ext, data := range map[string]string{".zip": archive, ".mod": "module example.org/mod"} {
+		if err := os.WriteFile(filepath.Join(dir, stem+ext), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	total := int64(len(archive) + len("module example.org/mod"))
+	ctx := context.Background()
+	name := filepath.Join(t.TempDir(), stem)
+	if _, err := stagePair(ctx, root, stem, name, total-1); err != errModules {
+		t.Fatal("combined limit", err)
+	}
+	n, err := stagePair(ctx, root, stem, name, total)
+	if n != total || err != nil {
+		t.Fatal(n, err)
+	}
+	if _, err := stagePair(ctx, root, stem, name, total); err != errModules {
+		t.Fatal("overwrote existing stage")
+	}
+	if data, err := os.ReadFile(name + ".zip"); err != nil || string(data) != archive {
+		t.Fatal("archive changed", err)
+	}
+}

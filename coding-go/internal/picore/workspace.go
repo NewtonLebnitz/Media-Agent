@@ -107,41 +107,51 @@ func original(root *os.Root, n string) (string, bool, error) {
 	return readProjectFile(root, n, maxFile, true)
 }
 func readProjectFile(root *os.Root, n string, limit int64, requireText bool) (string, bool, error) {
+	f, _, err := openProjectFile(root, n, limit)
+	if err != nil || f == nil {
+		return "", false, err
+	}
+	defer f.Close()
+	b, e := io.ReadAll(io.LimitReader(f, limit+1))
+	if e != nil || int64(len(b)) > limit || requireText && !textOK(string(b)) {
+		return "", false, errScope
+	}
+	return string(b), true, nil
+}
+
+// A missing path returns a nil file and no error. The caller owns the handle.
+func openProjectFile(root *os.Root, n string, limit int64) (*os.File, int64, error) {
 	parts := strings.Split(n, "/")
 	for i := range parts {
 		p := filepath.FromSlash(strings.Join(parts[:i+1], "/"))
 		fi, e := root.Lstat(p)
 		if errors.Is(e, os.ErrNotExist) {
-			return "", false, nil
+			return nil, 0, nil
 		}
 		if e != nil || fi.Mode()&os.ModeSymlink != 0 {
-			return "", false, errScope
+			return nil, 0, errScope
 		}
 		if i < len(parts)-1 {
 			if !fi.IsDir() {
-				return "", false, errScope
+				return nil, 0, errScope
 			}
 			continue
 		}
 		if !fi.Mode().IsRegular() || fi.Size() > limit {
-			return "", false, errScope
+			return nil, 0, errScope
 		}
 		f, e := root.Open(p)
 		if e != nil {
-			return "", false, errScope
+			return nil, 0, errScope
 		}
-		defer f.Close()
 		info, e := f.Stat()
-		if e != nil || !os.SameFile(fi, info) || !singleFile(f) {
-			return "", false, errScope
+		if e != nil || !os.SameFile(fi, info) || !singleFile(f) || info.Size() > limit {
+			f.Close()
+			return nil, 0, errScope
 		}
-		b, e := io.ReadAll(io.LimitReader(f, limit+1))
-		if e != nil || int64(len(b)) > limit || requireText && !textOK(string(b)) {
-			return "", false, errScope
-		}
-		return string(b), true, nil
+		return f, info.Size(), nil
 	}
-	return "", false, errScope
+	return nil, 0, errScope
 }
 func snapshot(dir string) (files, int, error) {
 	r, e := os.OpenRoot(dir)
