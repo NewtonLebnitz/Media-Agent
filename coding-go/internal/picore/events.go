@@ -79,10 +79,17 @@ func (w *Workspace) state() record {
 	return record{"steeringMode": queueMode(w.steerAll), "followUpMode": queueMode(w.followAll), "autoCompactionEnabled": !w.noCompact, "autoRetryEnabled": !w.noRetry, "sessionId": w.ID, "sessionName": w.Name, "model": modelInfo(w.modelID()), "estimatedUSD": w.EstimatedUSD, "thinkingLevel": w.effort, "isStreaming": false, "contextWindow": contextTokens, "messageCount": len(w.History), "tokens": record{"input": w.Input, "output": w.Output, "total": w.Input + w.Output}, "unknownUsage": w.Unknown, "requests": w.Requests, "pending": w.Pending}
 }
 func modelInfo(id string) record {
-	return record{"provider": "deepseek", "id": id, "contextWindow": contextTokens, "maxTokens": answerMax, "reasoning": true}
+	input := []string{"text"}
+	if id == model {
+		input = append(input, "image")
+	}
+	return record{"input": input, "provider": "deepseek", "id": id, "contextWindow": contextTokens, "maxTokens": answerMax, "reasoning": true}
 }
 func (w *Workspace) commandList() []record {
 	var out []record
+	for _, c := range w.userCommands {
+		out = append(out, record{"source": "extension", "name": c.Name, "description": c.Description})
+	}
 	for _, group := range [][]resource{w.resources.Templates, w.resources.Skills} {
 		for _, x := range group {
 			source := "prompt"

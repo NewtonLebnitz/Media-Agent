@@ -114,6 +114,12 @@ func (w *Workspace) inputEstimate(h []Message, overhead int) int {
 	return overhead
 }
 func (w *Workspace) request(system string, h []Message, tools any, cap, input int) ([]byte, error) {
+	return w.requestBody(system, h, tools, cap, input, false)
+}
+func (w *Workspace) requestBody(system string, h []Message, tools any, cap, input int, withImages bool) ([]byte, error) {
+	if withImages && w.activeImage != nil {
+		input += 8192 * len(w.activeImage.items)
+	}
 	limit := outputRoom(w.capacity(), input, cap)
 	if limit <= 0 {
 		return nil, contextFull
@@ -136,6 +142,13 @@ func (w *Workspace) request(system string, h []Message, tools any, cap, input in
 		req["reasoning_effort"] = effort
 	}
 	req["messages"] = append([]Message{{Role: "system", Content: system}}, h...)
+	if withImages && w.activeImage != nil {
+		messages, err := w.renderPictures(h, system)
+		if err != nil {
+			return nil, err
+		}
+		req["messages"] = messages
+	}
 	b, e := json.Marshal(req)
 	if len(b) > requestMax {
 		return nil, contextFull
@@ -161,9 +174,9 @@ func packWindow(w *Workspace, p Permit, system string) ([]byte, error) {
 	}
 	schema, _ := json.Marshal(tools)
 	if len(tools) == 0 {
-		return w.request(system, h, nil, w.outputCap(), w.inputEstimate(h, estimate(system)+256))
+		return w.requestBody(system, h, nil, w.outputCap(), w.inputEstimate(h, estimate(system)+256), true)
 	}
-	return w.request(system, h, tools, w.outputCap(), w.inputEstimate(h, estimate(system)+estimate(string(schema))+256))
+	return w.requestBody(system, h, tools, w.outputCap(), w.inputEstimate(h, estimate(system)+estimate(string(schema))+256), true)
 }
 
 // A checkpoint cuts only before a complete group. Keep the latest tool

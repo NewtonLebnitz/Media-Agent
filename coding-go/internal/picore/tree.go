@@ -178,6 +178,9 @@ func (w *Workspace) navigate(cmd, arg string, interactive bool) (string, error) 
 	if w.Pending || w.Unknown > 0 {
 		return "", errors.New("unsettled usage prevents branching this session")
 	}
+	if w.launch.noSession && (cmd == "/import" || cmd == "/clone" || cmd == "/fork") {
+		return "", errScope
+	}
 	if cmd == "/import" {
 		return w.importSession(arg)
 	}
@@ -272,6 +275,7 @@ func (w *Workspace) navigate(cmd, arg string, interactive bool) (string, error) 
 	if e := w.activate(&s); e != nil {
 		return "", e
 	}
+	w.panel = Panel{}
 	w.draft = draft
 	return w.info() + "\nHistory changed. Files stay at the current copy. Inspect /diff before continuing.", nil
 }

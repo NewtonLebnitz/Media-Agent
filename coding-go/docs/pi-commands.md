@@ -1,4 +1,6 @@
-# Coding terminal 0.7.0-rc.1
+# Coding terminal 0.8.0-rc.1
+
+[Attachments, local packages, launch options, SDK extensions and remaining Pi gaps](pi-compatibility.md)
 
 Use [the terminal guide](../PI.md) for setup and [the original decision record](pi-stage-one.md) for the model loop. This revision compares the [24 built-ins](https://github.com/earendil-works/pi/blob/23b38e60d3506a7fefc2b31db65e680f4d7a8350/packages/coding-agent/src/core/slash-commands.ts) of Pi v1.10.0 with what you can run today. It does not claim file, SDK or extension compatibility.
 
@@ -69,13 +71,13 @@ Open an interactive terminal at least 17 columns wide and six rows tall. Use a w
 
 Use `/theme dark`, `/theme light` or `/theme plain` for color. Bracketed paste inserts text without executing embedded newlines. The host keeps login input out of the view and history. Permissions still require confirmation.
 
-The terminal follows Pi's [editor](https://github.com/earendil-works/pi/blob/23b38e60d3506a7fefc2b31db65e680f4d7a8350/packages/tui/src/components/editor.ts), [bindings](https://github.com/earendil-works/pi/blob/23b38e60d3506a7fefc2b31db65e680f4d7a8350/packages/tui/src/keybindings.ts) and [Markdown component](https://github.com/earendil-works/pi/blob/23b38e60d3506a7fefc2b31db65e680f4d7a8350/packages/tui/src/components/markdown.ts). [Goldmark](https://github.com/yuin/goldmark) parses completed replies. [Uniseg](https://github.com/rivo/uniseg) measures grapheme clusters and cell widths. The view shows headings, lists, quotes, code and tables. Narrow tables stack their cells. Inline emphasis keeps text markers. Links and HTML remain inert. Streaming text is plain until completion. There is no syntax highlighting, image input, image rendering or full Pi extension UI.
+The terminal follows Pi's [editor](https://github.com/earendil-works/pi/blob/23b38e60d3506a7fefc2b31db65e680f4d7a8350/packages/tui/src/components/editor.ts), [bindings](https://github.com/earendil-works/pi/blob/23b38e60d3506a7fefc2b31db65e680f4d7a8350/packages/tui/src/keybindings.ts) and [Markdown component](https://github.com/earendil-works/pi/blob/23b38e60d3506a7fefc2b31db65e680f4d7a8350/packages/tui/src/components/markdown.ts). [Goldmark](https://github.com/yuin/goldmark) parses completed replies. [Uniseg](https://github.com/rivo/uniseg) measures grapheme clusters and cell widths. The view shows headings, lists, quotes, code and tables. Narrow tables stack their cells. Inline emphasis keeps text markers. Links and HTML remain inert. Streaming text is plain until completion. Colored themes highlight code tokens. Image input is opt-in. There is no inline image rendering or complete Pi extension UI.
 
 For small machines the view retains up to 256 blocks and 512 KiB, with a 128 KiB limit per block and a 2,400-row scroll window. Very large replies use plain text. The screen shows a tail during streaming and rebuilds from the final public message. View limits do not shorten saved messages or provider inputs. Use `/export` for the recorded conversation. An oversized diff disables apply. Use `/select` with fewer files or reopen with `--plain` for review.
 
 ### Editing files
 
-The [edit tool](https://github.com/earendil-works/pi/blob/23b38e60d3506a7fefc2b31db65e680f4d7a8350/packages/coding-agent/src/core/tools/edit.ts) now takes `path` and an `edits` array. Group up to 128 non-overlapping replacements for one file. Each `oldText` must match exactly once in the same read snapshot. The whole file stays unchanged if a match fails. Re-read after a successful edit. Legacy single replacements remain accepted. The guarantee applies to one file at a time.
+The [edit tool](https://github.com/earendil-works/pi/blob/23b38e60d3506a7fefc2b31db65e680f4d7a8350/packages/coding-agent/src/core/tools/edit.ts) now takes `path` and an `edits` array. Group up to 128 non-overlapping replacements for one file. Each `oldText` must resolve to a unique range in the same snapshot, with a normalized fallback. The whole file stays unchanged if a match fails. Re-read after a successful edit. Legacy single replacements remain accepted. The guarantee applies to one file at a time.
 
 The default tools remain read, bash, edit and write. Select `--tools read,grep,find,ls` for optional read-only tools, or `--no-tools` for none. The selected set is intersected with the task permission. Listing, regular expression search and file glob matching are also available locally as `/ls`, `/grep` and `/find`. `!ls` saves an observation for the next prompt. `!!ls` does not append it. Both use the existing command allowlist. `gofmt -w a.go b.go` validates all candidates before replacing any. No unrestricted shell or network access is granted to the model.
 

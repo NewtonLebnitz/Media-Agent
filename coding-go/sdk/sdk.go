@@ -19,3 +19,8 @@ func Open(o Options) (*Agent, error) { return picore.Open(o) }
 
 // DeepSeek loads a Windows current-user DPAPI credential.
 func DeepSeek(path string) (Provider, error) { return picore.FromKeyFile(path) }
+
+type Command = picore.Command
+type Panel = picore.Panel
+
+type ImageContent = picore.ImageContent

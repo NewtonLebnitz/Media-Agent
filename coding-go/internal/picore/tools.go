@@ -44,7 +44,7 @@ func toolset(permissions Permit) []any {
 	makeTool("read", "Read a relative text file. Lines start at 1. Follow the next offset.", []string{"path"}, "offset", "limit")
 	if permissions.Edit {
 		makeTool("write", "Create a new text file in the copy. Never overwrite.", []string{"path", "content"})
-		makeTool("edit", "Use one edit call per file. Group every change to that file in edits. Each oldText must match exactly once in the original read, with no overlapping ranges. Re-read before any later edit call.", []string{"path", "edits"})
+		makeTool("edit", "Use one edit call per file. Group every change to that file in edits. Use exact text. Each oldText must identify one unique range in the original read, with no overlapping ranges. Re-read before any later edit call.", []string{"path", "edits"})
 	}
 	commands := "ls [DIR], find . -name *.go, cat PATH, grep [-rn] LITERAL [FILE ...], git status, git diff [--name-only] (copy only). Quote phrases. No shell or pipes."
 	if permissions.Commands {

@@ -23,6 +23,9 @@ func (w *Workspace) matching() bool {
 	return w.selected != nil && w.reviewed == fingerprint([]files{w.Base, w.View, w.selected})
 }
 func (w *Workspace) apply() (string, error) {
+	if w.launch.noSession {
+		return "", errors.New("apply requires a saved session")
+	}
 	if !w.matching() {
 		return "", errors.New("review the current /diff or /select first")
 	}

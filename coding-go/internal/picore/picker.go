@@ -53,7 +53,7 @@ func (w *Workspace) choices(cmd string) *picker {
 		add("Disconnect DeepSeek", "/logout deepseek")
 		add("Forget Gist token", "/logout github")
 	case "/theme":
-		options(w.options.Theme, "plain", "dark", "light")
+		options(w.themeName(), w.themeNames()...)
 	case "/thinking":
 		options(w.effort, "off", "low", "high", "max")
 	case "/steering":
@@ -110,7 +110,13 @@ func (w *Workspace) choices(cmd string) *picker {
 			add(fmt.Sprintf("%s %d ← %d %s%s  %s", mark, n.ID, n.Parent, strings.Repeat(" ", min(depths[n.ID], 6)), n.Message.Role, short(label, 320)), fmt.Sprintf("%s %d", cmd, n.ID))
 		}
 	default:
-		return nil
+		c, ok := w.command(cmd)
+		if !ok {
+			return nil
+		}
+		for _, s := range c.Choices {
+			add(s, cmd+" "+s)
+		}
 	}
 	if len(m.items) == 0 {
 		return nil

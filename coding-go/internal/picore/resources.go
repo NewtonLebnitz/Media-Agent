@@ -24,6 +24,10 @@ type resource struct {
 	Explicit                      bool
 }
 type catalog struct {
+	Packages                        []string
+	Skipped                         int
+	Bindings                        map[string]string
+	Themes                          map[string]palette
 	note                            string
 	trusted                         bool
 	Instructions, Skills, Templates []resource
@@ -31,7 +35,7 @@ type catalog struct {
 }
 
 const promptLimit = 128 << 10
-const shortcuts = "Enter submit/steer · Alt+Enter follow-up · Esc cancel · Tab complete · Shift+Tab thinking · ↑/↓ history · ←/→ move · Ctrl+A/E home/end · Ctrl+U/K cut before/after cursor · Ctrl+W/Alt+D cut word · Ctrl+Y paste cut · Alt+Y cycle cuts · Ctrl+- undo · Ctrl+J newline · PgUp/PgDn scroll · Ctrl+P model · Ctrl+O tool details · Ctrl+D delete or exit when empty"
+const shortcuts = "Enter submit/steer · Alt+Enter follow-up · Esc cancel · Tab complete · Ctrl+R search input history · Shift+Tab thinking · ↑/↓ history · ←/→ move · Ctrl+A/E home/end · Ctrl+U/K cut before/after cursor · Ctrl+W/Alt+D cut word · Ctrl+Y paste cut · Alt+Y cycle cuts · Ctrl+- undo · Ctrl+J newline · PgUp/PgDn scroll · Ctrl+P model · Ctrl+O tool details · Ctrl+D delete or exit when empty"
 
 var safeTitle = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$`)
 
@@ -59,19 +63,26 @@ func (w *Workspace) configure() error {
 		}
 	}
 	w.steerAll, w.followAll, w.noCompact, w.noRetry = opts.SteerAll, opts.FollowAll, opts.NoCompact, opts.NoRetry
+	if w.launch.models != "" {
+		if _, e := w.modelScope(w.launch.models); e != nil {
+			return e
+		}
+	}
 	w.options = opts
 	w.resources = catalog{}
 	if !opts.Trusted {
-		return nil
+		var e error
+		w.resources, e = w.withExplicit(catalog{})
+		return e
 	}
-	c, e := discover(w.dir, w.View)
+	c, e := discoverProject(w.dir, w.View, !w.launch.noExtensions)
 	if e != nil {
 		w.options.Trusted = false
 		w.resources.note = "Project resources blocked. Inspect files and /trust on to retry."
 		return nil
 	}
-	w.resources = c
-	return nil
+	w.resources, e = w.withExplicit(c)
+	return e
 }
 func (w *Workspace) configureCommand(name, arg string, tty bool) (string, error) {
 	opt := w.options
@@ -105,9 +116,9 @@ func (w *Workspace) configureCommand(name, arg string, tty bool) (string, error)
 		opt.Effort = arg
 	case "/theme":
 		if arg == "" {
-			return "Theme: " + opt.Theme + " (plain, dark, light)", nil
+			return "Theme: " + opt.Theme + " (" + strings.Join(w.themeNames(), ", ") + ")", nil
 		}
-		if arg != "plain" && arg != "light" && arg != "dark" {
+		if arg != "system" && w.resources.Themes[arg] == nil && arg != "plain" && arg != "light" && arg != "dark" {
 			return "", errScope
 		}
 		opt.Theme = arg
@@ -153,9 +164,14 @@ func (w *Workspace) configureCommand(name, arg string, tty bool) (string, error)
 			opt.NoRetry = arg == "off"
 		}
 	case "/hotkeys":
-		return shortcuts, nil
+		var keys []string
+		for k, action := range w.resources.Bindings {
+			keys = append(keys, k+" "+action)
+		}
+		sort.Strings(keys)
+		return strings.TrimSpace(shortcuts + "\n" + strings.Join(keys, " · ")), nil
 	case "/changelog":
-		return "0.7.0-rc.1 · full-screen transcript, Markdown, expandable tools, multiline editing and --plain\n0.6.0-rc.1 · interactive selectors, login, Gist preview, clipboard, Pi v3 text import, queue and command controls\n0.5.0-rc.1 · named sessions, conversation branches, project resources, editor keys and structured I/O", nil
+		return "0.8.0-rc.1 · input suggestions, syntax colors, themes, images, normalized edits, SDK commands and CLI options\n0.7.0-rc.1 · full-screen transcript, Markdown, expandable tools, multiline editing and --plain\n0.6.0-rc.1 · interactive selectors, login, Gist preview, clipboard, Pi v3 text import, queue and command controls\n0.5.0-rc.1 · named sessions, conversation branches, project resources, editor keys and structured I/O", nil
 	case "/resources", "/skills", "/templates":
 		return w.resources.list(), nil
 	case "/settings":
@@ -168,9 +184,16 @@ func (w *Workspace) configureCommand(name, arg string, tty bool) (string, error)
 		c = catalog{}
 		if opt.Trusted {
 			var e error
-			if c, e = discover(w.dir, w.View); e != nil {
+			if c, e = discoverProject(w.dir, w.View, !w.launch.noExtensions); e != nil {
 				return "", e
 			}
+		}
+	}
+	if name == "/trust" {
+		var e error
+		c, e = w.withExplicit(c)
+		if e != nil {
+			return "", e
 		}
 	}
 	if e := persist(filepath.Join(w.folder, "preferences.json"), opt); e != nil {
@@ -179,6 +202,9 @@ func (w *Workspace) configureCommand(name, arg string, tty bool) (string, error)
 	w.steerAll, w.followAll, w.noCompact, w.noRetry = opt.SteerAll, opt.FollowAll, opt.NoCompact, opt.NoRetry
 	w.options = opt
 	w.resources = c
+	if name == "/theme" {
+		w.runTheme = ""
+	}
 	if name == "/thinking" {
 		w.effort = arg
 		w.pinEffort = false
@@ -191,8 +217,9 @@ func (w *Workspace) configureCommand(name, arg string, tty bool) (string, error)
 
 // Only Markdown inside these fixed roots is eligible. Never evaluate project
 // code, follow links or traverse a user's home directory during discovery.
-func discover(dir string, view files) (catalog, error) {
-	c := catalog{trusted: true, Readable: files{}}
+func discover(dir string, view files) (catalog, error) { return discoverProject(dir, view, true) }
+func discoverProject(dir string, view files, packages bool) (catalog, error) {
+	c := catalog{trusted: true, Readable: files{}, Themes: map[string]palette{}}
 	for _, n := range []string{"AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD"} {
 		if b, ok := view[n]; ok {
 			if len(b) > 64<<10 {
@@ -249,7 +276,8 @@ func discover(dir string, view files) (catalog, error) {
 				}
 				continue
 			}
-			if skill && n != "SKILL.md" || !skill && !strings.HasSuffix(n, ".md") {
+			theme := !skill && strings.HasSuffix(dir, "/themes")
+			if theme && !strings.HasSuffix(n, ".json") || !theme && (skill && n != "SKILL.md" || !skill && !strings.HasSuffix(n, ".md")) {
 				continue
 			}
 			info, e := r.Lstat(filepath.FromSlash(key))
@@ -270,6 +298,18 @@ func discover(dir string, view files) (catalog, error) {
 			total += len(data)
 			if e != nil || len(data) > 64<<10 || total > 512<<10 || !textOK(string(data)) {
 				return errScope
+			}
+			if theme {
+				name := strings.TrimSuffix(n, ".json")
+				if c.Themes[name] != nil || !safeTitle.MatchString(name) || name == "plain" || name == "light" || name == "dark" || name == "system" {
+					return errors.New("invalid or reserved theme name or colors")
+				}
+				pal, err := parsePalette(string(data))
+				if err != nil {
+					return errors.New("invalid or reserved theme name or colors")
+				}
+				c.Themes[name] = pal
+				continue
 			}
 			x, err := markdownResource(key, string(data), skill)
 			if err != nil {
@@ -302,6 +342,37 @@ func discover(dir string, view files) (catalog, error) {
 			return c, e
 		}
 		if d == ".pi" {
+			if packages {
+				if c.Bindings, e = editorBindings(r); e != nil {
+					return c, e
+				}
+				if c.Packages, c.Skipped, e = localPackages(r); e != nil {
+					return c, e
+				}
+				for _, dir := range c.Packages {
+					for _, kind := range []string{"skills", "themes", "prompts"} {
+						if err := walk(dir+"/"+kind, kind == "skills"); err != nil {
+							return c, err
+						}
+					}
+				}
+			}
+			for _, name := range []string{".pi/SYSTEM.md", ".pi/APPEND_SYSTEM.md"} {
+				body, exists, err := readProjectFile(r, name, 64<<10, true)
+				if err != nil {
+					return c, err
+				}
+				if exists {
+					total += len(body)
+					if total > 512<<10 {
+						return c, errScope
+					}
+					c.Instructions = append(c.Instructions, resource{Path: name, Body: body})
+				}
+			}
+			if e := walk(d+"/themes", false); e != nil {
+				return c, e
+			}
 			if e := walk(d+"/prompts", false); e != nil {
 				return c, e
 			}
@@ -358,7 +429,7 @@ func (c catalog) list() string {
 		return "Project resources disabled. Use /trust on after inspection."
 	}
 	var out strings.Builder
-	out.WriteString("Project Markdown resources (no execution):")
+	out.WriteString("Project resources (data only):" + c.packageList())
 	for _, x := range c.Instructions {
 		fmt.Fprint(&out, "\n", x.Path)
 	}

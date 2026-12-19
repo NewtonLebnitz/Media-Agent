@@ -59,26 +59,21 @@ func replaceAllExact(src string, edits []replacement) (string, error) {
 		text       string
 	}
 	matches := make([]span, 0, len(edits))
-	windows := strings.Contains(src, "\r\n") && !strings.Contains(strings.ReplaceAll(src, "\r\n", ""), "\n")
-	crlf := func(s string) string { return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\n", "\r\n") }
+	exact := normalizedEdit(src, false)
+	var fuzzy editIndex
 	size := len(src)
 	for i, edit := range edits {
 		old, next := edit.Old, edit.New
-		if windows {
-			old, next = crlf(old), crlf(next)
-		}
-		if old == "" || !textOK(next) || !textOK(old) {
+		if old == "" || len(old) > maxFile || len(next) > maxFile || !textOK(old) || !textOK(next) {
 			return "", errScope
 		}
-		pos := strings.Index(src, old)
-		if pos < 0 {
-			return "", fmt.Errorf("edit %d: oldText not found. Read the current file and include exact spacing", i+1)
+		start, end, e := locateEdit(src, exact, &fuzzy, old)
+		if e != nil {
+			return "", fmt.Errorf("edit %d: %w", i+1, e)
 		}
-		if pos != strings.LastIndex(src, old) {
-			return "", fmt.Errorf("edit %d: oldText matches more than once. Include surrounding lines", i+1)
-		}
-		matches = append(matches, span{pos, pos + len(old), next})
-		size += len(next) - len(old)
+		next = strings.ReplaceAll(toLF(next), "\n", lineEnding(src, start))
+		matches = append(matches, span{start, end, next})
+		size += len(next) - (end - start)
 	}
 	sort.Slice(matches, func(i, j int) bool { return matches[i].start < matches[j].start })
 	if size < 1 || size > maxFile {

@@ -232,6 +232,8 @@ func (ed *editor) vertical(d int) bool {
 	return true
 }
 func (ed *editor) forget() {
+	ed.jump = 0
+	ed.popup = nil
 	ed.line = nil
 	ed.pos = 0
 	ed.undo = nil
@@ -259,6 +261,33 @@ func (ed *editor) insert(s string) {
 	ed.pos += utf8.RuneCountInString(s)
 }
 func (ed *editor) edit(ev input) {
+	if d := ed.jump; d != 0 {
+		ed.jump = 0
+		if ev.key == "add" && utf8.RuneCountInString(ev.text) == 1 {
+			ch, _ := utf8.DecodeRuneInString(ev.text)
+			for i := ed.pos + d; i >= 0 && i < len(ed.line); i += d {
+				if ed.line[i] == ch {
+					ed.pos = i
+					break
+				}
+			}
+			return
+		}
+	}
+	switch ev.key {
+	case "jump":
+		ed.jump = 1
+		return
+	case "jump-back":
+		ed.jump = -1
+		return
+	case "prev":
+		ed.historyStep(-1)
+		return
+	case "next":
+		ed.historyStep(1)
+		return
+	}
 	if ev.key == "add" {
 		ed.insert(ev.text)
 		return

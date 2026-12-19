@@ -104,6 +104,9 @@ func original(root *os.Root, n string) (string, bool, error) {
 	if !pathOK(n) {
 		return "", false, errScope
 	}
+	return readProjectFile(root, n, maxFile, true)
+}
+func readProjectFile(root *os.Root, n string, limit int64, requireText bool) (string, bool, error) {
 	parts := strings.Split(n, "/")
 	for i := range parts {
 		p := filepath.FromSlash(strings.Join(parts[:i+1], "/"))
@@ -120,7 +123,7 @@ func original(root *os.Root, n string) (string, bool, error) {
 			}
 			continue
 		}
-		if !fi.Mode().IsRegular() || fi.Size() > maxFile {
+		if !fi.Mode().IsRegular() || fi.Size() > limit {
 			return "", false, errScope
 		}
 		f, e := root.Open(p)
@@ -132,8 +135,8 @@ func original(root *os.Root, n string) (string, bool, error) {
 		if e != nil || !os.SameFile(fi, info) || !singleFile(f) {
 			return "", false, errScope
 		}
-		b, e := io.ReadAll(io.LimitReader(f, maxFile+1))
-		if e != nil || len(b) > maxFile || !textOK(string(b)) {
+		b, e := io.ReadAll(io.LimitReader(f, limit+1))
+		if e != nil || int64(len(b)) > limit || requireText && !textOK(string(b)) {
 			return "", false, errScope
 		}
 		return string(b), true, nil

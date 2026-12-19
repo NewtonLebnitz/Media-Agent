@@ -1,6 +1,7 @@
 package picore
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -56,6 +57,14 @@ type Session struct {
 	When                             int64
 }
 type Workspace struct {
+	runTheme, initialID                               string
+	userCommands                                      []Command
+	panel                                             Panel
+	beforeTool                                        func(context.Context, Call) error
+	launch                                            launchOptions
+	imageNames                                        []string
+	images                                            bool
+	pendingImage, activeImage                         *imageTurn
 	rpcShell, steerAll, followAll, noCompact, noRetry bool
 	retryWait                                         atomic.Pointer[chan struct{}]
 	plain, online, managedLogin                       bool
@@ -146,6 +155,9 @@ func openWorkspace(dir, home string) (*Workspace, error) {
 }
 func (w *Workspace) close() { w.endCommands(); w.lockFile.Close() }
 func (w *Workspace) start(id string, once bool) error {
+	if id != "" && w.launch.noSession {
+		return errScope
+	}
 	if id == "latest" {
 		list := w.list()
 		if len(list) == 0 {
@@ -158,6 +170,9 @@ func (w *Workspace) start(id string, once bool) error {
 		return e
 	}
 	s := &Session{Project: w.dir, ID: nonce(), Base: base, View: base.clone()}
+	if w.initialID != "" {
+		s.ID = w.initialID
+	}
 	if once {
 		s.ID = "print-" + s.ID
 	}
@@ -211,6 +226,7 @@ func (w *Workspace) start(id string, once bool) error {
 			s.Unknown++
 		}
 	}
+	w.panel = Panel{}
 	w.draft = ""
 	old, oldOptions, oldResources, oldSkip := w.Session, w.options, w.resources, w.skip
 	w.skip = skip
@@ -322,6 +338,12 @@ func (w *Workspace) save() error {
 		return errors.New("invalid history path")
 	}
 	w.When = time.Now().UnixNano()
+	if w.launch.noSession {
+		if w.Requests > 0 {
+			return persist(filepath.Join(w.folder, "usage-"+w.ID+".json"), record{"requests": w.Requests, "input": w.Input, "output": w.Output, "pending": w.Pending, "unknown": w.Unknown, "estimatedUSD": w.EstimatedUSD})
+		}
+		return nil
+	}
 	return persist(filepath.Join(w.folder, w.ID+".json"), w.Session)
 }
 func equalAt(a, b files, n string) bool {

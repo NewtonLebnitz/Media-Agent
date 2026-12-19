@@ -121,7 +121,8 @@ func expandTemplate(body string, args []string) (string, error) {
 
 var mention = regexp.MustCompile(`(?:^|[[:space:]])@(?:"([^"\n]+)"|([^[:space:]]+))`)
 
-func (w *Workspace) expand(s string) (string, error) {
+func (w *Workspace) expand(s string) (string, error) { return w.expandFiles(s, nil) }
+func (w *Workspace) expandFiles(s string, turn *imageTurn) (string, error) {
 	if userMessage(s) != nil {
 		return "", errScope
 	}
@@ -148,6 +149,14 @@ func (w *Workspace) expand(s string) (string, error) {
 	for _, m := range mention.FindAllStringSubmatch(refs, -1) {
 		n := strings.TrimPrefix(strings.ReplaceAll(m[1]+m[2], "\\", "/"), "./")
 		if attached[n] {
+			continue
+		}
+		if turn != nil && isPicture(n) {
+			if e := w.attachPicture(n, turn); e != nil {
+				return "", e
+			}
+			attached[n] = true
+			fmt.Fprintf(&extra, "\n[Project image %q attached for this task only. Pixels are not saved in history.]", n)
 			continue
 		}
 		body, ok := w.View[n]

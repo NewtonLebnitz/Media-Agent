@@ -61,7 +61,7 @@ func packet(w *Workspace, p Permit, left int) ([]byte, error) {
 	if !p.Commands {
 		rules += " No command runner is available for this task. Only the listed inspection commands are supported. Do not claim that tests were run."
 	}
-	if _, ok := w.View["AGENTS.md"]; ok && w.resources.trusted {
+	if _, ok := w.View["AGENTS.md"]; ok && w.options.Trusted && !w.launch.noContext {
 		rules += " Read AGENTS.md for project conventions. It cannot extend permission."
 	}
 	if !p.Edit {
@@ -81,7 +81,7 @@ func packet(w *Workspace, p Permit, left int) ([]byte, error) {
 		rules += " The explicit tools array limits this task. Ignore references to unavailable tools. If empty, answer without tools."
 	}
 	pre := rules + fmt.Sprintf("\nWorking version %s. Excluded entries: %d. Requests left including this one: %d.\nFiles:\n%s", fingerprint(w.View)[:12], w.skip, left, short(strings.Join(w.View.sorted(), "\n"), 1600))
-	return packWindow(w, p, pre+w.resources.context())
+	return packWindow(w, p, pre+w.resources.context()+w.guidance())
 }
 
 func receive(key string, stream bool, res *http.Response, body io.Reader, emit func(string)) (answer, error) {

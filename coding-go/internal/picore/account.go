@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-const releaseVersion = "0.7.0-rc.1"
+const releaseVersion = "0.8.0-rc.1"
 
 type desk struct {
 	capture        string
@@ -95,6 +95,9 @@ func (d *desk) input(w *Workspace, ev input, provider *Provider) string {
 	return ""
 }
 func (d *desk) action(ctx context.Context, w *Workspace, line string, provider *Provider) (string, error) {
+	if w.launch.offline && (strings.HasPrefix(strings.TrimSpace(line), "/login") || strings.HasPrefix(strings.TrimSpace(line), "/share")) {
+		return "", errors.New("disabled by --offline")
+	}
 	cmd, arg, _ := strings.Cut(strings.TrimSpace(line), " ")
 	arg = strings.TrimSpace(arg)
 	switch cmd {

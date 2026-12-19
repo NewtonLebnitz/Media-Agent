@@ -34,7 +34,7 @@ func IsCommand(args []string) bool {
 		return term.IsTerminal(int(os.Stdin.Fd()))
 	}
 	switch args[0] {
-	case "--plain", "--tools", "-t", "--no-tools", "-nt", "--mode", "--rpc-commands", "--list-models", "--allow", "--model", "--session-dir", "--name", "--session", "--thinking", "chat", "--requests", "--stream", "--max-output", "--require-new-tests", "--prepare-cache", "--rehearse", "--trial", "--key-file", "--live", "--demo", "-c", "--continue", "-r", "--resume", "-p", "--print", "--home":
+	case "--agent-dir", "--cwd", "--session-id", "--tui-mode", "--offline", "--no-themes", "--prompt-template", "--skill", "--theme", "--use-theme", "--no-builtin-tools", "--verbose", "--version", "-v", "--no-session", "--stdin", "--provider", "--export", "--fork", "--models", "--system-prompt", "--append-system-prompt", "--no-extensions", "--no-skills", "--no-context-files", "--no-prompt-templates", "--images", "--plain", "--tools", "-t", "--no-tools", "-nt", "--mode", "--rpc-commands", "--list-models", "--allow", "--model", "--session-dir", "--name", "--session", "--thinking", "chat", "--requests", "--stream", "--max-output", "--require-new-tests", "--prepare-cache", "--rehearse", "--trial", "--key-file", "--live", "--demo", "-c", "--continue", "-r", "--resume", "-p", "--print", "--home":
 		return true
 	}
 	return false
@@ -54,7 +54,10 @@ func Run(ctx context.Context, args []string) error {
 		args = args[1:]
 	}
 	flags := flag.NewFlagSet("media-code", flag.ContinueOnError)
+	images := flags.Bool("images", false, "allow explicit @PNG and @JPEG project attachments for Flash")
 	plain := flags.Bool("plain", false, "use the scrolling terminal instead of the full-screen view")
+	var opts launchOptions
+	opts.flags(flags)
 	var live, demo, cont, stream, rehearse, prepare bool
 	flags.BoolVar(&prepare, "prepare-cache", false, "Windows only. Export the trusted WSL probe cache into an existing private --home directory")
 	flags.BoolVar(&rehearse, "rehearse", false, "exercise the offline test runner on a fixed public repair")
@@ -65,7 +68,7 @@ func Run(ctx context.Context, args []string) error {
 	for _, n := range []string{"t", "tools"} {
 		flags.StringVar(&filter, n, "", "read,bash,edit,write,ls,grep,find")
 	}
-	for _, n := range []string{"nt", "no-tools"} {
+	for _, n := range []string{"nt", "no-tools", "nbt", "no-builtin-tools"} {
 		flags.BoolVar(&noTools, n, false, "disable model tools")
 	}
 	flags.BoolVar(&listModels, "list-models", false, "list configured models")
@@ -97,6 +100,7 @@ func Run(ctx context.Context, args []string) error {
 	for _, k := range []string{"p", "print"} {
 		flags.StringVar(&once, k, "", "single prompt or offline slash command")
 	}
+	flags.StringVar(&home, "agent-dir", "", "private project configuration and session root")
 	flags.StringVar(&home, "session-dir", "", "session home")
 	flags.StringVar(&id, "session", "", "session ID in this project")
 	flags.StringVar(&home, "home", "", "private directory outside the project")
@@ -105,6 +109,37 @@ func Run(ctx context.Context, args []string) error {
 			return nil
 		}
 		return e
+	}
+	if opts.offline && live || opts.tui != "fullscreen" && opts.tui != "regular" {
+		return errScope
+	}
+	if opts.tui == "regular" {
+		*plain = true
+	}
+	if opts.version {
+		fmt.Println("media-code " + releaseVersion)
+		return nil
+	}
+	if err := opts.validate(); err != nil {
+		return err
+	}
+	if opts.stdin && (mode != "json" || !live || term.IsTerminal(int(os.Stdin.Fd()))) {
+		return errors.New("--stdin needs piped text and an explicitly authorized live JSON task")
+	}
+	if opts.noSession && (cont || id != "" || opts.fork != "" || opts.export != "" || demo || trial != "" || rehearse || prepare) {
+		return errScope
+	}
+	if opts.fork != "" || opts.export != "" {
+		if opts.fork != "" && opts.export != "" || cont || id != "" || once != "" || demo || trial != "" || prepare || rehearse || mode != "text" || opts.export != "" && live {
+			return errScope
+		}
+		id = opts.fork
+		if opts.export != "" {
+			id = opts.export
+		}
+		if !validID(id) {
+			return errScope
+		}
 	}
 	enabled, optionErr := selectTools(filter, noTools)
 	if optionErr != nil || enabled != nil && (trial != "" || demo || prepare) {
@@ -121,10 +156,34 @@ func Run(ctx context.Context, args []string) error {
 	if mode != "text" && mode != "rpc" && mode != "json" {
 		return errors.New("unknown mode")
 	}
-	if mode == "json" && once == "" && flags.NArg() == 1 {
-		once = flags.Arg(0)
-	} else if flags.NArg() != 0 {
-		return errors.New(help)
+	var initial, outputName string
+	if opts.export != "" {
+		if flags.NArg() > 1 {
+			return errScope
+		}
+		outputName = flags.Arg(0)
+		if outputName != "" && !strings.HasSuffix(outputName, ".html") {
+			return errScope
+		}
+	} else if flags.NArg() > 0 {
+		args := strings.Join(flags.Args(), " ")
+		switch {
+		case mode == "rpc":
+			return errScope
+		case once != "":
+			once += " " + args
+		case mode == "json" || !live:
+			once = args
+		default:
+			initial = args
+		}
+	}
+	if opts.stdin {
+		var err error
+		once, err = opts.prompt(once, os.Stdin)
+		if err != nil {
+			return err
+		}
 	}
 	machine := mode != "text"
 	permission, authorized := consent(allow)
@@ -220,11 +279,31 @@ func Run(ctx context.Context, args []string) error {
 	if e != nil {
 		return e
 	}
+	if opts.cwd != "" {
+		wd = opts.cwd
+	}
 	w, e := openWorkspace(wd, home)
 	if e != nil {
 		return e
 	}
 	defer w.close()
+	if opts.export != "" {
+		var session Session
+		if err := loadState(filepath.Join(w.folder, id+".json"), &session); err != nil {
+			return err
+		}
+		if session.ID != id || session.Project != w.dir || !session.validTree() {
+			return errScope
+		}
+		w.Session = &session
+		path, err := w.exportSession(outputName)
+		if err == nil {
+			fmt.Println(display(path))
+		}
+		return err
+	}
+	w.launch = opts
+	w.images = *images
 	w.online = live
 	w.rpcShell = mode == "rpc" && authorized
 	w.allowed = enabled
@@ -236,12 +315,23 @@ func Run(ctx context.Context, args []string) error {
 	w.requestLimit = limit
 	w.requireNew = requireNew
 	w.outputLimit = outputLimit
-	if e = w.start(id, once != "" && !(machine && live && permission.Edit)); e != nil {
+	if e = w.launchSession(id, once != "" && !(machine && live && permission.Edit)); e != nil {
 		return e
+	}
+	if opts.fork != "" {
+		if _, err := w.navigate("/clone", "", true); err != nil {
+			return err
+		}
+	}
+	if initial != "" {
+		if !interactive || userMessage(initial) != nil {
+			return errScope
+		}
+		w.draft = initial
 	}
 	if live && once != "" {
 		w.initialInput = once
-		if once, e = w.expand(once); e != nil {
+		if once, e = w.prepareInput(once); e != nil {
 			return e
 		}
 	}
@@ -324,9 +414,12 @@ func (w *Workspace) local(ctx context.Context, line string, interactive bool) (s
 	}
 	name, arg, _ := strings.Cut(strings.TrimSpace(line), " ")
 	arg = strings.TrimSpace(arg)
+	if c, ok := w.command(name); ok {
+		return w.runCommand(ctx, c, arg)
+	}
 	switch name {
 	case "/help":
-		return commands + "\n" + w.resources.list(), nil
+		return commands + "\n" + w.resources.list() + w.extensionHelp(), nil
 	case "/steering", "/follow-up", "/auto-compact", "/auto-retry", "/trust", "/reload", "/skills", "/templates", "/settings", "/thinking", "/model", "/scoped-models", "/hotkeys", "/changelog", "/resources", "/theme":
 		return w.configureCommand(name, arg, interactive)
 	case "/expand":

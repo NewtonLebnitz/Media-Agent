@@ -15,6 +15,7 @@ import (
 // The caller, never an RPC message, chooses the provider, project, key and
 // one task's maximum permissions. The protocol has no apply or rollback.
 type command struct {
+	Images             []ImageContent
 	ID                 string `json:"id"`
 	Type               string `json:"type"`
 	Message            string
@@ -184,7 +185,11 @@ func wire(ctx context.Context, w *Workspace, provider Provider, p Permit, mode, 
 	go func() {
 		defer close(input)
 		scan := bufio.NewScanner(in)
-		scan.Buffer(make([]byte, 4096), promptLimit+4096)
+		maxLine := promptLimit + 4096
+		if w.images {
+			maxLine += 4 << 20
+		}
+		scan.Buffer(make([]byte, 4096), maxLine)
 		for scan.Scan() {
 			var c command
 			if json.Unmarshal(scan.Bytes(), &c) != nil || len(c.ID) > 256 || !textOK(c.ID) || len(c.Type) > 96 || !textOK(c.Type) {
@@ -237,6 +242,10 @@ func wire(ctx context.Context, w *Workspace, provider Provider, p Permit, mode, 
 			}
 			response := record{"type": "response", "id": c.ID, "command": c.Type, "success": true}
 			fail := func(msg string) { response["success"] = false; response["error"] = msg; send(response) }
+			if len(c.Images) > 0 && (stop != nil || c.Type != "prompt" || !w.images) {
+				fail("only a new prompt with --images can attach pictures")
+				continue
+			}
 			if c.Type == "abort_retry" {
 				response["data"] = record{"aborted": w.abortRetry()}
 				send(response)
@@ -347,7 +356,7 @@ func wire(ctx context.Context, w *Workspace, provider Provider, p Permit, mode, 
 				msg := c.CustomInstructions
 				if !manual {
 					var e error
-					msg, e = w.expand(c.Message)
+					msg, e = w.prepareParts(c.Message, c.Images)
 					if e != nil {
 						fail(e.Error())
 						continue

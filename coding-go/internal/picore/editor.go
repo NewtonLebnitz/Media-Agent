@@ -39,6 +39,8 @@ func lines(in io.Reader, tty bool, out chan<- input) {
 			ev.key = "kill-end"
 		case 25:
 			ev.key = "yank"
+		case 29:
+			ev.key = "jump"
 		case 31:
 			ev.key = "undo"
 		case 13:
@@ -54,6 +56,8 @@ func lines(in io.Reader, tty bool, out chan<- input) {
 			ev.key = "home"
 		case 5:
 			ev.key = "end"
+		case 18:
+			ev.key = "recall"
 		case 16:
 			ev.key = "model"
 		case 15:
@@ -69,6 +73,11 @@ func lines(in io.Reader, tty bool, out chan<- input) {
 				if next == '\r' || next == '\n' {
 					ev.key = "submit"
 					ev.queue = true
+				} else if next == 29 {
+					ev.key = "jump-back"
+				} else if next >= 'a' && next <= 'z' {
+					ev.alt = "alt+" + string(next)
+					ev.key = map[rune]string{'b': "word-left", 'f': "word-right", 'y': "yank-pop", 'd': "kill-right"}[next]
 				} else if key := map[rune]string{'b': "word-left", 'f': "word-right", 'd': "kill-right", 'y': "yank-pop", 127: "kill-left", 8: "kill-left"}[next]; key != "" {
 					ev.key = key
 				} else if next == '[' || next == 'O' {
@@ -124,7 +133,7 @@ func lines(in io.Reader, tty bool, out chan<- input) {
 							ev.text = display(strings.ReplaceAll(strings.ReplaceAll(strings.TrimSuffix(buf.String(), end), "\r\n", "\n"), "\r", "\n"))
 						}
 					} else {
-						ev.key = map[string]string{"A": "up", "B": "down", "C": "right", "D": "left", "H": "home", "F": "end", "3~": "delete", "Z": "cycle", "1;5D": "word-left", "1;5C": "word-right", "1;3D": "word-left", "1;3C": "word-right", "3;3~": "kill-right", "3;2~": "delete", "5;5~": "page-up", "6;5~": "page-down", "5~": "page-up", "6~": "page-down", "13;2u": "newline", "27;2;13~": "newline"}[seq]
+						ev.key = map[string]string{"A": "up", "B": "down", "C": "right", "D": "left", "H": "home", "F": "end", "3~": "delete", "Z": "cycle", "1;5A": "prev", "1;5B": "next", "1;5D": "word-left", "1;5C": "word-right", "1;3D": "word-left", "1;3C": "word-right", "3;3~": "kill-right", "3;2~": "delete", "5;5~": "page-up", "6;5~": "page-down", "5~": "page-up", "6~": "page-down", "13;2u": "newline", "27;2;13~": "newline"}[seq]
 						if ev.key == "newline" {
 							ev.key = "add"
 							ev.text = "\n"
@@ -151,6 +160,8 @@ func lines(in io.Reader, tty bool, out chan<- input) {
 }
 
 type editor struct {
+	jump    int
+	popup   *suggestions
 	width   int
 	undo    []savedLine
 	last    string
@@ -203,44 +214,16 @@ func (ed *editor) render() string {
 	return strings.ReplaceAll(s, "\n", " ↵ ")
 }
 func (ed *editor) complete(w *Workspace) string {
-	prefix := string(ed.line[:ed.pos])
-	first := strings.LastIndexAny(prefix, " \n\t") + 1
-	tok := prefix[first:]
-	var choices []string
-	if strings.HasPrefix(tok, "/") && first == 0 {
-		for _, x := range strings.Fields(commandNames) {
-			choices = append(choices, "/"+x)
-		}
-		for _, items := range [][]resource{w.resources.Skills, w.resources.Templates} {
-			for _, x := range items {
-				choices = append(choices, "/"+x.Name)
-			}
-		}
-	} else {
-		for _, n := range w.View.sorted() {
-			if strings.HasPrefix(tok, "@") {
-				if strings.Contains(n, " ") {
-					n = "\"" + n + "\""
-				}
-				n = "@" + n
-			}
-			choices = append(choices, n)
-		}
-	}
-	var matches []string
-	for _, x := range choices {
-		if strings.HasPrefix(x, tok) {
-			matches = append(matches, x)
-		}
-	}
-	if len(matches) == 1 {
-		ed.edit(input{key: "add", text: strings.TrimPrefix(matches[0], tok) + " "})
-		return ""
-	}
-	if len(matches) == 0 {
+	c := ed.choices(w, true)
+	if c == nil {
 		return "No completion"
 	}
-	return strings.Join(matches[:min(len(matches), 12)], "   ")
+	if len(c.values) == 1 {
+		ed.popup = c
+		ed.applySuggestion()
+		return ""
+	}
+	return strings.Join(c.values[:min(len(c.values), 12)], "   ")
 }
 func paint(s, theme string) string {
 	if theme != "light" && theme != "dark" {

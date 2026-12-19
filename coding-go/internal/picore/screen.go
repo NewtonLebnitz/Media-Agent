@@ -15,6 +15,8 @@ type transcriptBlock struct {
 	kind, body string
 }
 type screen struct {
+	widget                          []string
+	colors                          palette
 	blocks                          []transcriptBlock
 	bytes, offset, width, height    int
 	theme, footer, title, partial   string
@@ -42,12 +44,17 @@ func (v *screen) resize(width, height int) {
 	}
 }
 func (v *screen) snapshot(w *Workspace) {
-	if v.theme != w.options.Theme {
+	if v.theme != w.themeName() {
 		v.dirty = true
 	}
-	v.theme = w.options.Theme
+	v.theme = w.themeName()
+	v.colors = w.resources.Themes[v.theme]
 	v.title = "media-code " + releaseVersion + "  ·  " + w.ID + "  ·  /help  /hotkeys  /quit"
+	v.widget = w.panel.Widget
 	v.footer = w.statusLine()
+	if w.panel.Status != "" {
+		v.footer = w.panel.Status + " · " + v.footer
+	}
 	v.paint = true
 }
 func tailBytes(s string, n int) string {
@@ -183,8 +190,11 @@ func (v *screen) scroll(dir int) {
 }
 func (v *screen) style(line visualLine) string {
 	s := clipLine(line.s, v.width)
-	if v.theme != "dark" && v.theme != "light" {
+	if v.theme != "dark" && v.theme != "light" && v.theme != "system" && v.colors == nil {
 		return s
+	}
+	if line.style == "code" {
+		return v.syntax(s)
 	}
 	color := ""
 	switch line.style {
@@ -196,15 +206,14 @@ func (v *screen) style(line visualLine) string {
 		color = "1;35"
 	case "rule":
 		color = "2"
-	case "code":
-		color = "33"
-		if v.theme == "light" {
-			color = "34"
-		}
 	case "error":
 		color = "31"
 	case "allow":
 		color = "1;33"
+	}
+	key := map[string]string{"title": "mdHeading", "accent": "accent", "rule": "muted", "error": "error", "user": "userMessageText", "allow": "warning"}[line.style]
+	if key != "" && v.colors[key] != "" {
+		color = v.colors[key]
 	}
 	if color == "" {
 		return paint(s, v.theme)
@@ -267,7 +276,22 @@ func (v *screen) draw(ed *editor, mode string) string {
 	if v.offset > 0 && mode != "allow" && mode != "compact" {
 		divider = fmt.Sprintf("↑ %d lines · PgDn to return · ", v.offset) + divider
 	}
-	pane := h - 3 - len(draft)
+	if mode == "" && ed.popup != nil {
+		hints := ed.hintLines(h - 5 - len(draft))
+		draft = append(draft, hints...)
+		if ed.popup.selected {
+			divider = "Enter / Tab insert · Esc dismiss"
+		} else {
+			divider = "Tab select · ↑ ↓ move · Esc dismiss"
+		}
+	}
+	var widgets []visualLine
+	if mode == "" && ed.popup == nil {
+		for _, s := range v.widget[:min(len(v.widget), max(0, h-6-len(draft)))] {
+			widgets = append(widgets, visualLine{"accent", s})
+		}
+	}
+	pane := h - 3 - len(draft) - len(widgets)
 	end := len(v.rows)
 	if v.partial != "" {
 		tmp := page{width: w}
@@ -285,6 +309,9 @@ func (v *screen) draw(ed *editor, mode string) string {
 	}
 	for len(out) < pane+1 {
 		out = append(out, "")
+	}
+	for _, r := range widgets {
+		out = append(out, v.style(r))
 	}
 	out = append(out, v.style(visualLine{style, divider}))
 	for _, r := range draft {

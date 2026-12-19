@@ -25,6 +25,9 @@ func (w *Workspace) extension(name string) (Tool, bool) {
 
 type Reply = answer
 type Options struct {
+	Commands                         []Command
+	BeforeTool                       func(context.Context, Call) error
+	Images                           bool
 	Project, Home, Session, Thinking string
 	Requests, MaxOutput              int
 	Stream                           bool
@@ -63,6 +66,7 @@ func Open(opts Options) (*Agent, error) {
 	}
 	w.requestLimit = opts.Requests
 	w.outputLimit = opts.MaxOutput
+	w.images = opts.Images
 	w.stream = opts.Stream
 	w.effort = opts.Thinking
 	w.pinEffort = opts.Thinking != ""
@@ -70,6 +74,10 @@ func Open(opts Options) (*Agent, error) {
 	if e := w.start(opts.Session, false); e != nil {
 		return nil, e
 	}
+	if err := w.registerCommands(opts.Commands); err != nil {
+		return nil, err
+	}
+	w.beforeTool = opts.BeforeTool
 	ok = true
 	return &Agent{w: w, fn: opts.Provider}, nil
 }
@@ -93,6 +101,9 @@ func (a *Agent) Query(ctx context.Context, cmd string) (string, error) {
 	return a.w.local(ctx, cmd, false)
 }
 func (a *Agent) Prompt(ctx context.Context, text string, permit Permit) (string, error) {
+	return a.PromptWithImages(ctx, text, nil, permit)
+}
+func (a *Agent) PromptWithImages(ctx context.Context, text string, images []ImageContent, permit Permit) (string, error) {
 	if !a.mu.TryLock() {
 		return "", errors.New("agent busy")
 	}
@@ -100,7 +111,7 @@ func (a *Agent) Prompt(ctx context.Context, text string, permit Permit) (string,
 	if a.w == nil || a.fn == nil || permit.Commands && !permit.Edit {
 		return "", errScope
 	}
-	s, e := a.w.expand(text)
+	s, e := a.w.prepareParts(text, images)
 	if e != nil {
 		return "", e
 	}

@@ -1,4 +1,6 @@
-# Coding terminal · 0.7.0-rc.1
+# Coding terminal · 0.8.0-rc.1
+
+[Attachments, local packages, launch options, SDK extensions and remaining Pi gaps](docs/pi-compatibility.md)
 
 Start in a small, trusted project. Use `/hotkeys` for input controls and `/trust` for Markdown resources. Ask questions, inspect files and change a separate working copy. Review the exact files you want to keep. Only a command you type in the interactive terminal can write those changes back.
 
@@ -164,7 +166,7 @@ The built-in command tool also accepts `git diff --name-only`, recursive literal
 | Start fresh or resume | `/new`, `/resume` to list IDs, `/resume ID`, `-c` or `-r ID` |
 | Guide a running task | Enter steers the next turn. Alt+Enter queues a follow-up after the answer, within the same permissions and allowance. Your terminal must send Escape followed by Enter. Late messages need new consent. Esc stops work and clears the queue. Already completed edits stay in the copy. |
 | Inspect text | `/files`, `/read NAME`, `/bash grep LITERAL` |
-| Edit manually | `/write NAME :: TEXT` creates a file. Read an existing file before `/edit NAME :: OLD :: NEW`. OLD must match exactly once. |
+| Edit manually | `/write NAME :: TEXT` creates a file. Read an existing file before `/edit NAME :: OLD :: NEW`. OLD must resolve to a single range. Check the normalized fallback in the compatibility guide. |
 | Review | `/diff` selects all changes. `/select 1 3` replaces that selection with the specified files. Review again after more edits. |
 | Verify and apply | `/test` checks the selection if present. `/apply` or the Chinese word for “apply” writes just the reviewed files. |
 | Undo the last application | Type `/rollback` and review its file list. Confirm with `/rollback ID`. This restores edited files and removes only files created by that application. A changed source or candidate blocks the rollback. Both versions stay in the backup. |

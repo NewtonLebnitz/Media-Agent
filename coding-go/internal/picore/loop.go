@@ -47,6 +47,16 @@ func (t turn) run(parent context.Context, prompt string) error {
 func (t turn) runInput(parent context.Context, prompt, typed string) (result error) {
 	w := t.w
 	defer w.endCommands()
+	pending := w.pendingImage
+	w.pendingImage = nil
+	if pending != nil {
+		if pending.prompt != prompt || w.modelID() != model {
+			return errScope
+		}
+		pending.index = len(w.History)
+		w.activeImage = pending
+		defer func() { w.activeImage = nil }()
+	}
 	if e := userMessage(prompt); e != nil {
 		return e
 	}
@@ -375,6 +385,8 @@ func (t turn) batch(ctx context.Context, calls []Call) (bool, error) {
 			issue = errors.New("skipped pending new user guidance")
 		case blocked && (mutate || isRun(args.Command)):
 			issue = errors.New("skipped after a failed change. Inspect the copy and retry")
+		case w.beforeTool != nil && w.beforeTool(ctx, call) != nil:
+			issue = errors.New("tool blocked by the host extension")
 		case custom:
 			raw := json.RawMessage(call.Function.Arguments)
 			var obj map[string]any

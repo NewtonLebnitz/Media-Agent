@@ -22,6 +22,7 @@ func display(s string) string {
 }
 
 type input struct {
+	alt                 string
 	key                 string
 	text                string
 	queue, cancel, quit bool
@@ -59,6 +60,8 @@ func consent(s string) (Permit, bool) {
 func console(parent context.Context, w *Workspace, provider Provider, tty bool, once string) error {
 	ctx, cancelAll := context.WithCancel(parent)
 	defer cancelAll()
+	sink := w.events
+	defer func() { w.events = sink }()
 	if tty {
 		restoreOutput := terminalOutput()
 		defer restoreOutput()
@@ -106,9 +109,14 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 	defer leaveMenu()
 	actions := desk{managed: w.managedLogin}
 	defer actions.close()
-	theme := w.options.Theme
+	theme := w.themeName()
 	w.verbose.Store(false)
 	ed.restore(w)
+	if w.draft != "" {
+		ed.set(w.draft)
+		w.draft = ""
+		current = ed.render()
+	}
 	waiting := ""
 	typed := ""
 	var queued []string
@@ -169,6 +177,9 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 	confirm := func(s string) {
 		typed = ""
 		waiting = s
+		if notice := w.imageNotice(); notice != "" {
+			show(notice)
+		}
 		show(w.statusLine())
 		if once != "" {
 			show(fmt.Sprintf("DeepSeek · read-only · up to %d requests, up to %d output tokens each including reasoning. The text copy may be shared. /scope to inspect. 1 read/search, Esc cancels", limit, w.outputCap()))
@@ -177,8 +188,17 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 		show(fmt.Sprintf("DeepSeek · up to %d requests, up to %d output tokens each including reasoning. The entire text copy, history and tool results are eligible. /scope to inspect.\n1 read/search   2 + edit copy   3 + run Go tests/build   Esc cancels", limit, w.outputCap()))
 	}
 	if once == "" {
-		show("media-code · 0.7.0-rc.1   /help   /diff   /session   /quit")
+		show("media-code · 0.8.0-rc.1   /help   /diff   /session   /quit")
 		show(w.info())
+		if w.launch.verbose {
+			show(fmt.Sprintf("Theme %s · images %t · session persistence %t · provider access %t", w.themeName(), w.images, !w.launch.noSession, w.online))
+		}
+		if w.images {
+			show("@image enabled · PNG/JPEG · Flash only · task-scoped")
+		}
+		if w.launch.noSession {
+			show("Ephemeral session · no saved conversation or apply · usage receipts only")
+		}
 		show(w.resources.list())
 		show(w.statusLine())
 		if provider == nil && w.online {
@@ -222,6 +242,16 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 			}
 			return ctx.Err()
 		case event, open := <-inputs:
+			if event.alt != "" {
+				if stop == nil && waiting == "" && menu == nil && actions.capture == "" {
+					if action := w.resources.Bindings[event.alt]; action != "" {
+						event.key = action
+					}
+				}
+				if event.key == "" {
+					continue
+				}
+			}
 			if v != nil && menu == nil && actions.capture == "" {
 				switch event.key {
 				case "page-up":
@@ -282,11 +312,18 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 				}
 				continue
 			}
+			if tty && v != nil && stop == nil && waiting == "" && ed.suggestKey(w, event) {
+				prompt()
+				continue
+			}
 			s := event.text
 			if tty && !event.cancel {
 				switch event.key {
 				case "submit":
 					s = string(ed.line)
+					if strings.HasPrefix(s, "/") && len(strings.Fields(s)) == 1 {
+						s = strings.TrimSpace(s)
+					}
 					if waiting == "" && !deskCommand(s) {
 						ed.remember(s)
 					}
@@ -331,6 +368,9 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 						show("Input too long. Discarded.")
 					} else {
 						ed.edit(event)
+						if v != nil && stop == nil && waiting == "" && (event.key == "add" || event.key == "del") && !strings.ContainsAny(event.text, "\n\r") {
+							ed.popup = ed.choices(w, false)
+						}
 					}
 					current = ed.render()
 					prompt()
@@ -341,6 +381,9 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 			ed.back = 0
 			current = ""
 			if event.cancel {
+				if stop == nil {
+					w.pendingImage = nil
+				}
 				if stop != nil {
 					stop()
 				}
@@ -430,7 +473,12 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 				if v != nil {
 					view := &viewStream{output: output}
 					ticker.Reset(40 * time.Millisecond)
-					w.events = view.event
+					w.events = func(r record) {
+						view.event(r)
+						if sink != nil {
+							sink(r)
+						}
+					}
 					emit = view.emit
 				}
 				t := turn{w, permission, provider, emit, steering}
@@ -506,7 +554,7 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 				if e == nil && v != nil {
 					v.checkReview(w, s, text)
 				}
-				theme = w.options.Theme
+				theme = w.themeName()
 				if e == nil && w.draft != "" {
 					if !w.editableInput(w.draft) {
 						show("Prior text: " + short(w.draft, 512))
@@ -523,7 +571,7 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 						show(text)
 					}
 				}
-			} else if expanded, e := w.expand(s); e != nil {
+			} else if expanded, e := w.prepareInput(s); e != nil {
 				show(e.Error())
 			} else {
 				if expanded != s {
@@ -565,7 +613,7 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 			stop = nil
 			if v != nil {
 				ticker.Reset(400 * time.Millisecond)
-				w.events = nil
+				w.events = sink
 				v.snapshot(w)
 			} else {
 				show(w.statusLine())
@@ -633,6 +681,8 @@ func (w *Workspace) editableInput(text string) bool {
 }
 func (ed *editor) restore(w *Workspace) {
 	ed.cuts = nil
+	ed.popup = nil
+	w.imageNames = w.picturePaths()
 	ed.last = ""
 	ed.undo = nil
 	ed.history = nil
