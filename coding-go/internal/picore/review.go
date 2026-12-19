@@ -192,7 +192,7 @@ func (w *Workspace) reviewOutput(p Permit, cmd, output string, fullPass bool) st
 	}
 	var leads string
 	if index == r.Delivered+1 {
-		if index == r.Pages {
+		if index == 1 {
 			leads = w.transformLeads()
 		}
 		r.Delivered = index
@@ -217,10 +217,13 @@ func (w *Workspace) reviewRules(p Permit) string {
 	}
 	r := w.currentReview()
 	if r == nil {
-		return " After the final full check inspect the supplied diff. If missing, call git diff."
+		if w.currentPass == "" {
+			return " There are pending changes. Review the highest-risk data transformation now, before spending the remaining budget. Derive a counterexample from a real value handled there and check the public result. Prior turns do not count. Run go test ./... on this turn before handing off, even if a previous turn passed."
+		}
+		return " Inspect the supplied diff. If missing, call git diff."
 	}
 	if r.Delivered < r.Pages {
-		return fmt.Sprintf(" Review incomplete. Read remaining pages in order using separate bash calls, git diff --page %d through git diff --page %d. You may batch them. Do not finish yet.", r.Delivered+1, r.Pages)
+		return fmt.Sprintf(" Inspect any relevant transformation leads from the first page now. Trace their definitions to derive one concrete test case. Review incomplete. Read remaining pages in order using separate bash calls, git diff --page %d through git diff --page %d. You may batch them. Do not finish yet.", r.Delivered+1, r.Pages)
 	}
 	return fmt.Sprintf(" All %d diff pages delivered. Review scope, compatibility and new exports. Try to disprove your solution: inspect the actual output after all transformations. For a relevant transformation, inspect its definition and derive an input from the actual delimiter, pattern or boundary in the code. Test that value against a distinct control through the public API, unless already covered or infeasible. Do not change code based on speculation. Fix issues and retest if needed. Otherwise include the exact line [review %s] in your final answer and state review findings and unverified behavior in the user's language. This is a self-report, never approval.", r.Pages, r.Snapshot[:12])
 }

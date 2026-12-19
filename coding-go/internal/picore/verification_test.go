@@ -193,3 +193,28 @@ var text="other.ToUpper(x)"`
 		t.Fatal("read disabled")
 	}
 }
+
+func TestVerificationEarlyReview(t *testing.T) {
+	w, _, _ := fixture(t)
+	w.online = true
+	w.View["a.go"] = "package p\nvar rule=regexp.MustCompile(s)"
+	w.View["long.md"] = strings.Repeat("x", 7200)
+	w.Task = &TaskState{Requests: 1}
+	scope := Permit{true, true}
+	w.Tested = fingerprint(w.View)
+	if !strings.Contains(w.reviewRules(scope), "Prior turns do not count") || w.reviewRules(Permit{}) != "" {
+		t.Fatal("wrong resume guidance")
+	}
+	w.currentPass = w.Tested
+	first := w.reviewOutput(scope, fullTest, "ok", true)
+	if w.Task.Review.Pages < 2 || !strings.Contains(first, "a.go:2 regexp.MustCompile") {
+		t.Fatal("late lead")
+	}
+	if !strings.Contains(w.reviewRules(scope), "first page") {
+		t.Fatal("no early follow-up")
+	}
+	next, _ := w.inspectDiff("git diff --page 2")
+	if w.reviewOutput(scope, "git diff --page 2", next, false) != next {
+		t.Fatal("duplicate hint")
+	}
+}
