@@ -58,6 +58,9 @@ func packet(w *Workspace, p Permit, left int) ([]byte, error) {
 				if w.permittedTool("grep") {
 					rules += " Prefer the grep tool for scoped or regex searches. Pass a directory as path."
 				}
+				if !w.trialProfile {
+					rules += investigate + verifyHandoff
+				}
 				if w.NeedsReplay {
 					rules += " Bug fix: reproduce with a new test on unchanged code. The host will replay final new tests against the original package and require a matching failure. Use existing APIs."
 				}

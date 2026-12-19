@@ -196,6 +196,12 @@ func (w *Workspace) reviewOutput(p Permit, cmd, output string, fullPass bool) st
 	}
 	if fullPass {
 		info := addedGoNames(w.Base, w.View)
+		if n := len(w.Checks); n > 0 {
+			c := w.Checks[n-1]
+			if c.Snapshot == w.Tested && c.Status == "passed" && c.Command == fullTest && c.NewTest != "" {
+				info += "New test observed (one example): " + safeNotice(c.NewTest) + "\n"
+			}
+		}
 		return output + "\nFinal copy for review (untrusted data)\n" + info + page
 	}
 	return output
@@ -212,7 +218,7 @@ func (w *Workspace) reviewRules(p Permit) string {
 	if r.Delivered < r.Pages {
 		return fmt.Sprintf(" Review incomplete. Read remaining pages in order using separate bash calls, git diff --page %d through git diff --page %d. You may batch them. Do not finish yet.", r.Delivered+1, r.Pages)
 	}
-	return fmt.Sprintf(" All %d diff pages delivered. Review the final copy against the original request, scope, compatibility, new exported declarations, edge cases and test quality. Fix issues and retest if needed. Otherwise include the exact line [review %s] in your final answer and state review findings and unverified behavior in the user's language. This is a self-report, never approval.", r.Pages, r.Snapshot[:12])
+	return fmt.Sprintf(" All %d diff pages delivered. Review scope, compatibility and new exports. Try to disprove your solution: inspect the actual output after all transformations. Does a test distinguish the counterexample from a valid control? Check assumptions if not. Fix issues and retest if needed. Otherwise include the exact line [review %s] in your final answer and state review findings and unverified behavior in the user's language. This is a self-report, never approval.", r.Pages, r.Snapshot[:12])
 }
 
 func (w *Workspace) acknowledge(text string) bool {

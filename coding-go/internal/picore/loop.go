@@ -105,6 +105,13 @@ func (t turn) runInput(parent context.Context, prompt, typed string) (result err
 			w.event("turn_end", nil)
 		}
 		data := record{"status": w.Task.Status, "requests": w.Task.Requests}
+		if len(w.Checks) > initialChecks {
+			facts := w.verification(initialChecks)
+			data["verification"] = facts
+			if !w.trialProfile && !w.challenge {
+				t.emit("\n[" + facts.summary() + "]\n")
+			}
+		}
 		if result != nil {
 			data["error"] = result.Error()
 		}
@@ -194,6 +201,14 @@ func (t turn) runInput(parent context.Context, prompt, typed string) (result err
 		}
 		if guided {
 			continue
+		}
+		if (len(a.Message.Calls) == 0 || left == 1) && t.permissions.Commands && len(w.Checks) > initialChecks {
+			switch w.verification(initialChecks).Status {
+			case "failed":
+				return errCheckFailed
+			case "unverified":
+				return errUnverified
+			}
 		}
 		if len(a.Message.Calls) == 0 {
 			if t.permissions.Commands && (w.challenge || w.NeedsNewTest || len(changes(w.Base, w.View)) > 0) && w.Tested != fingerprint(w.View) {

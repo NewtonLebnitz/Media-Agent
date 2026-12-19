@@ -416,6 +416,28 @@ func fileDiff(b *strings.Builder, v int, n, before, after string) {
 		a = a[:len(a)-1]
 		z = z[:len(z)-1]
 	}
+	// For aligned edits, omit unchanged runs without introducing an
+	// expensive diff algorithm. Insertions/deletions keep the exact fallback.
+	if len(a) == len(z) && first < len(a) {
+		for i := first; i < len(a); {
+			if a[i] == z[i] {
+				i++
+				continue
+			}
+			begin := i
+			for i < len(a) && a[i] != z[i] {
+				i++
+			}
+			fmt.Fprintf(b, "@@ line %d @@\n", begin+1)
+			for _, s := range a[begin:i] {
+				fmt.Fprintf(b, "- %q\n", s)
+			}
+			for _, s := range z[begin:i] {
+				fmt.Fprintf(b, "+ %q\n", s)
+			}
+		}
+		return
+	}
 	fmt.Fprintf(b, "@@ line %d @@\n", first+1)
 	for _, s := range a[first:] {
 		fmt.Fprintf(b, "- %q\n", s)

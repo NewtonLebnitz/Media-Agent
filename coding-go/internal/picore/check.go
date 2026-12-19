@@ -241,6 +241,9 @@ func (w *Workspace) check(ctx context.Context, f files, cmd string) (text string
 	// failed build or interrupted replay must not revive the previous pass.
 	hadPass := w.Tested != ""
 	w.Tested, w.currentPass = "", ""
+	if w.Task != nil {
+		w.Task.Review = nil
+	}
 	if strings.HasPrefix(cmd, "go test") {
 		w.Test = fullTest
 	}

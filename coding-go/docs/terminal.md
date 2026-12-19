@@ -145,6 +145,19 @@ These are terminal commands. They operate on the current copy. Replace paths and
 
 Status compares the copy with its session base. It shows added and modified paths. It does not inspect Git staging or history. Formatting is limited to changed Go files and requires edit and command permission for a model. It invalidates a prior pass. Focused tests match one exact top-level test name. Use a simple relative Go package path, optionally ending in /... . Only the full test command can authorize a tested selection. The model cannot apply changes.
 
+### Verify the behavior at the public boundary
+
+The coding prompt asks the model to follow the user's input through the code that consumes it, including unchanged steps. A useful test can distinguish two inputs that should stay distinct. Check the final result against an independent expectation. A test that repeats the implementation can repeat the same mistake.
+
+For a reported bug, first try to reproduce it. Leave a correct project alone. For a fix, use `--require-regression` when the existing API allows the same test to run on the original and the proposed copy. For a new feature use `--require-new-tests`. These flags require a change with a new test, so omit them for an open investigation that can end without edits.
+
+- The model chooses relevant cases and reports what it checked, what it changed and what it could not verify. This adds guidance to the existing loop without a mandatory extra model call.
+- If a turn ran checks, its structured `agent_end.verification` reports the final working snapshot and counts only observations for that snapshot in this turn. `Failed` and `Unverified` include earlier attempts on that same snapshot. The final `Status` reflects unresolved checks. A build or focused pass provides partial evidence. An unresolved build needs its own successful retry, even if the test suite passes.
+- A fresh check invalidates the previous review. A full pass may name one observed new test. `RegressionMatched` requires an observed matching failure on the original. These facts cannot establish coverage of the entire request. See `/checks` for older snapshots and individual attempts.
+- A failed check can end a task with an error even on an unchanged project. The model's diagnostic text stays in the history. A passing suite does not authorize applying files.
+
+The loop follows the tool-result and continuation pattern in [Pi](https://github.com/earendil-works/pi/blob/14b2f72c509293ca8dc9f947a4a5a5ef7cfbfc7c/packages/agent/src/agent-loop.ts#L254-L316) and the separation of provider completion and tool execution in [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness/blob/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/packages/core/agent-loop/src/agent.ts#L520-L590). We keep a separate, snapshot-specific report because an assistant can finish speaking while a test or build is still failing.
+
 ### Review a tested copy
 
 In a normal live task with editing, Go checks and the bash tool enabled, the host sends the first page of the final diff with a successful full test. It also points out exported Go declaration names new to each source file. This is a prompt to inspect compatibility. Moved names, methods on different receivers and signature changes still need human review.
