@@ -70,21 +70,19 @@ func normalizedEdit(s string, fuzzy bool) editIndex {
 	return editIndex{b.String(), append(index, len(s))}
 }
 func lineEnding(s string, start int) string {
-	j := strings.IndexAny(s[start:], "\r\n")
-	at := start + j
-	if j < 0 {
-		at = strings.LastIndexAny(s[:start], "\r\n")
-		if at < 0 {
-			return "\n"
-		}
-		if s[at] == '\n' && at > 0 && s[at-1] == '\r' {
-			return "\r\n"
-		}
+	// A lone CR can be an in-line control in files that also contain LF.
+	next := strings.IndexByte(s[start:], '\n')
+	at := start + next
+	if next < 0 {
+		at = strings.LastIndexByte(s[:start], '\n')
 	}
-	if strings.HasPrefix(s[at:], "\r\n") {
+	if at < 0 && strings.Contains(s, "\r") {
+		return "\r"
+	}
+	if at > 0 && s[at-1] == '\r' {
 		return "\r\n"
 	}
-	return s[at : at+1]
+	return "\n"
 }
 func locateEdit(src string, exact editIndex, fuzzy *editIndex, old string) (int, int, error) {
 	needle := toLF(old)

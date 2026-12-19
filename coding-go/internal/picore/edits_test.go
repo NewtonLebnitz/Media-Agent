@@ -65,3 +65,18 @@ func TestAtomicEditTool(t *testing.T) {
 		t.Fatal("schema")
 	}
 }
+
+func TestMixedSeams(t *testing.T) {
+	for _, tc := range []struct{ src, next, want string }{
+		{"head\nold\rsuffix", "a\nb", "head\na\nb\rsuffix"},
+		{"head\rold\nsuffix", "", "head\r\n\nsuffix"},
+		{"head\rold\nsuffix", "\nnext", "head\r\n\nnext\nsuffix"},
+		{"head\rold\rsuffix", "a\nb", "head\ra\rb\rsuffix"},
+		{"head\r\nold\nsuffix", "a\nb", "head\r\na\nb\nsuffix"},
+	} {
+		got, e := replaceAllExact(tc.src, []replacement{{"old", tc.next}})
+		if e != nil || got != tc.want {
+			t.Fatalf("%q, got %q want %q", tc.src, got, tc.want)
+		}
+	}
+}

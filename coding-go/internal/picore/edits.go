@@ -81,15 +81,30 @@ func replaceAllExact(src string, edits []replacement) (string, error) {
 	}
 	var b strings.Builder
 	b.Grow(size)
+	// Keep a retained CR and an inserted LF as two logical line breaks.
+	trailingCR := false
+	push := func(s string) {
+		if s == "" {
+			return
+		}
+		if trailingCR && s[0] == '\n' {
+			b.WriteByte('\n')
+		}
+		b.WriteString(s)
+		trailingCR = s[len(s)-1] == '\r'
+	}
 	pos := 0
 	for _, m := range matches {
 		if m.start < pos {
 			return "", errors.New("overlapping edits. Combine the affected ranges and try again")
 		}
-		b.WriteString(src[pos:m.start])
-		b.WriteString(m.text)
+		push(src[pos:m.start])
+		push(m.text)
 		pos = m.end
 	}
-	b.WriteString(src[pos:])
+	push(src[pos:])
+	if b.Len() > maxFile {
+		return "", errScope
+	}
 	return b.String(), nil
 }
