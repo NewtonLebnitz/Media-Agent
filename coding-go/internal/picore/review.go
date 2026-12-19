@@ -190,7 +190,11 @@ func (w *Workspace) reviewOutput(p Permit, cmd, output string, fullPass bool) st
 	if !fullPass && !strings.HasSuffix(output, page) {
 		return output
 	}
+	var leads string
 	if index == r.Delivered+1 {
+		if index == r.Pages {
+			leads = w.transformLeads()
+		}
 		r.Delivered = index
 		r.LastRequest = w.Task.Requests
 	}
@@ -202,9 +206,9 @@ func (w *Workspace) reviewOutput(p Permit, cmd, output string, fullPass bool) st
 				info += "New test observed (one example): " + safeNotice(c.NewTest) + "\n"
 			}
 		}
-		return output + "\nFinal copy for review (untrusted data)\n" + info + page
+		return output + "\nFinal copy for review (untrusted data)\n" + info + page + leads
 	}
-	return output
+	return output + leads
 }
 
 func (w *Workspace) reviewRules(p Permit) string {
@@ -218,7 +222,7 @@ func (w *Workspace) reviewRules(p Permit) string {
 	if r.Delivered < r.Pages {
 		return fmt.Sprintf(" Review incomplete. Read remaining pages in order using separate bash calls, git diff --page %d through git diff --page %d. You may batch them. Do not finish yet.", r.Delivered+1, r.Pages)
 	}
-	return fmt.Sprintf(" All %d diff pages delivered. Review scope, compatibility and new exports. Try to disprove your solution: inspect the actual output after all transformations. Does a test distinguish the counterexample from a valid control? Check assumptions if not. Fix issues and retest if needed. Otherwise include the exact line [review %s] in your final answer and state review findings and unverified behavior in the user's language. This is a self-report, never approval.", r.Pages, r.Snapshot[:12])
+	return fmt.Sprintf(" All %d diff pages delivered. Review scope, compatibility and new exports. Try to disprove your solution: inspect the actual output after all transformations. For a relevant transformation, inspect its definition and derive an input from the actual delimiter, pattern or boundary in the code. Test that value against a distinct control through the public API, unless already covered or infeasible. Do not change code based on speculation. Fix issues and retest if needed. Otherwise include the exact line [review %s] in your final answer and state review findings and unverified behavior in the user's language. This is a self-report, never approval.", r.Pages, r.Snapshot[:12])
 }
 
 func (w *Workspace) acknowledge(text string) bool {
@@ -286,4 +290,62 @@ func addedGoNames(base, view files) string {
 	}
 	sort.Strings(hints)
 	return "Exported names new to these files (verify public API impact): " + short(strings.Join(hints, ", "), 450) + "\n"
+}
+
+// Surface potentially lossy operations in the code the model has been
+// working with. Locations are leads, never a diagnosis or a coverage claim.
+// Do not copy literals, comments or source lines into the review.
+func (w *Workspace) transformLeads() string {
+	if !w.permittedTool("read") {
+		return ""
+	}
+	var lines []string
+	for _, file := range w.View.sorted() {
+		if !strings.HasSuffix(file, ".go") || strings.HasSuffix(file, "_test.go") {
+			continue
+		}
+		if _, read := w.seen[file]; !read && equalAt(w.Base, w.View, file) {
+			continue
+		}
+		fs := token.NewFileSet()
+		root, err := parser.ParseFile(fs, file, w.View[file], parser.SkipObjectResolution)
+		if err != nil {
+			continue
+		}
+		found := map[string]bool{}
+		ast.Inspect(root, func(n ast.Node) bool {
+			if len(lines) >= 8 {
+				return false
+			}
+			call, ok := n.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			sel, ok := call.Fun.(*ast.SelectorExpr)
+			if !ok {
+				return true
+			}
+			op := sel.Sel.Name
+			switch op {
+			case "ReplaceAll", "ReplaceAllString", "ReplaceAllFunc", "ReplaceAllStringFunc", "Replace", "Trim", "TrimSpace", "TrimPrefix", "TrimSuffix", "Map", "ToUpper", "ToLower", "Clean", "Base", "Split", "SplitN", "Cut", "MustCompile", "Compile":
+			default:
+				return true
+			}
+			if id, ok := sel.X.(*ast.Ident); ok && len(id.Name) <= 40 {
+				op = id.Name + "." + op
+			}
+			if !found[op] {
+				found[op] = true
+				lines = append(lines, fmt.Sprintf("%s:%d %s", file, fs.PositionFor(sel.Pos(), false).Line, op))
+			}
+			return true
+		})
+		if len(lines) >= 8 {
+			break
+		}
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	return "\nPossible data transformations (untrusted locations, not findings):\n" + short(strings.Join(lines, "\n"), 600)
 }

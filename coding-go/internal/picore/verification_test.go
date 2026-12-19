@@ -160,3 +160,36 @@ func TestVerificationRecheck(t *testing.T) {
 		t.Fatal("stale review")
 	}
 }
+
+func TestVerificationTransformLeads(t *testing.T) {
+	w, _, _ := fixture(t)
+	w.Base["used.go"] = "package p\n//line wrong.go:99\nfunc f(){ norm.ReplaceAll(nil,nil); norm.ReplaceAll(nil,nil) }"
+	w.Base["other.go"] = "package p\nfunc f(){other.Clean(x)}"
+	w.View = w.Base.clone()
+	w.View["x.go"] = `package p
+// fake.Clean()
+var norm=regexp.MustCompile("hidden-literal")
+var text="other.ToUpper(x)"`
+	w.View["x_test.go"] = "package p\nfunc f(){test.Trim(x)}"
+	w.View["bad.go"] = "package"
+	w.seen["used.go"] = "read"
+	s := w.transformLeads()
+	if strings.Count(s, "norm.ReplaceAll") != 1 || !strings.Contains(s, "used.go:3") || !strings.Contains(s, "x.go:3 regexp.MustCompile") {
+		t.Fatal(s)
+	}
+	for _, bad := range []string{"wrong.go", "other.", "fake.", "hidden-literal", "test.Trim"} {
+		if strings.Contains(s, bad) {
+			t.Fatal(s)
+		}
+	}
+	for i := 0; i < 28; i++ {
+		w.View[string(rune('a'+i))+"f.go"] = "package p\nfunc f(){path.Clean(x)}"
+	}
+	if len(w.transformLeads()) > 700 || strings.Count(w.transformLeads(), "path.Clean") > 8 {
+		t.Fatal("too many hints")
+	}
+	w.allowed = map[string]bool{"bash": true}
+	if w.transformLeads() != "" {
+		t.Fatal("read disabled")
+	}
+}
