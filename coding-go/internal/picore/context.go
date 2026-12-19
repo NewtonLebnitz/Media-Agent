@@ -10,7 +10,8 @@ import (
 // The start index belongs to the task, never to an inferred role or a
 // particular English phrase. Old sessions open with no active task.
 type TaskState struct {
-	Network     []Exchange `json:",omitempty"`
+	Review      *ReviewState `json:",omitempty"`
+	Network     []Exchange   `json:",omitempty"`
 	Start       int
 	Status      string
 	Requests    int
@@ -268,6 +269,7 @@ func (t turn) checkpoint(ctx context.Context, end int, focus string) (bool, erro
 	}
 	old, usage := w.Memory, w.Usage
 	w.Memory = &Checkpoint{end, a.Message.Content}
+	w.Task.Review = nil
 	w.Usage = nil
 	if w.inputEstimate(w.visible(), 2048) >= w.capacity()-reserveTokens {
 		w.Memory, w.Usage = old, usage

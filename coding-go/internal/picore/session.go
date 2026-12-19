@@ -378,23 +378,7 @@ func (w *Workspace) diff(choices []int) (string, error) {
 			return "", errors.New("duplicate file")
 		}
 		subset[n] = w.View[n]
-		fmt.Fprintf(&b, "\n[%d] %s\n", v, n)
-		a, z := strings.Split(w.Base[n], "\n"), strings.Split(w.View[n], "\n")
-		first := 0
-		for first < min(len(a), len(z)) && a[first] == z[first] {
-			first++
-		}
-		for min(len(a), len(z)) > first && a[len(a)-1] == z[len(z)-1] {
-			a = a[:len(a)-1]
-			z = z[:len(z)-1]
-		}
-		fmt.Fprintf(&b, "@@ line %d @@\n", first+1)
-		for _, s := range a[first:] {
-			fmt.Fprintf(&b, "- %q\n", s)
-		}
-		for _, s := range z[first:] {
-			fmt.Fprintf(&b, "+ %q\n", s)
-		}
+		fileDiff(&b, v, n, w.Base[n], w.View[n])
 	}
 	if w.Test != "" && w.Tested == fingerprint(subset) {
 		fmt.Fprintln(&b, "Tests passed on selection:", w.Test)
@@ -419,4 +403,24 @@ func validID(id string) bool {
 	}
 	_, err := hex.DecodeString(id)
 	return err == nil && strings.ToLower(id) == id
+}
+
+func fileDiff(b *strings.Builder, v int, n, before, after string) {
+	fmt.Fprintf(b, "\n[%d] %s\n", v, n)
+	a, z := strings.Split(before, "\n"), strings.Split(after, "\n")
+	first := 0
+	for first < min(len(a), len(z)) && a[first] == z[first] {
+		first++
+	}
+	for min(len(a), len(z)) > first && a[len(a)-1] == z[len(z)-1] {
+		a = a[:len(a)-1]
+		z = z[:len(z)-1]
+	}
+	fmt.Fprintf(b, "@@ line %d @@\n", first+1)
+	for _, s := range a[first:] {
+		fmt.Fprintf(b, "- %q\n", s)
+	}
+	for _, s := range z[first:] {
+		fmt.Fprintf(b, "+ %q\n", s)
+	}
 }

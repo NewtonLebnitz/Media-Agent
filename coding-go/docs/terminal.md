@@ -145,6 +145,17 @@ These are terminal commands. They operate on the current copy. Replace paths and
 
 Status compares the copy with its session base. It shows added and modified paths. It does not inspect Git staging or history. Formatting is limited to changed Go files and requires edit and command permission for a model. It invalidates a prior pass. Focused tests match one exact top-level test name. Use a simple relative Go package path, optionally ending in /... . Only the full test command can authorize a tested selection. The model cannot apply changes.
 
+### Review a tested copy
+
+In a normal live task with editing, Go checks and the bash tool enabled, the host sends the first page of the final diff with a successful full test. It also points out exported Go declaration names new to each source file. This is a prompt to inspect compatibility. Moved names, methods on different receivers and signature changes still need human review.
+
+- Use `git diff --stat` for added or modified names and changes in byte size. Use `git diff -- PATH ...` for selected files. The host also accepts `git diff --stat && git diff -- PATH ...` as one read-only operation. Other shell chains stay restricted.
+- Use `git diff --page 1` and subsequent pages for the whole copy. The host counts only consecutive, unfiltered pages for the current base and candidate. Pages are at most 3,200 bytes of diff text. A single file may span pages. Changing the copy requires fresh tests and review. A context checkpoint clears delivery evidence.
+- The model should check requirements, scope, compatibility, tests and risks. It reports remaining uncertainty and includes `[review SNAPSHOT]` on its own line using the supplied 12-character fingerprint. This records a self-report. It cannot demonstrate the quality of the reasoning. The host can remind the model once within its existing request allowance. An unfinished review is reported separately from test failure.
+- Inspect `/session` or the `review` field on the structured `agent_end` event. A page count records tool output, not proof of reading. A model acknowledgement cannot select or apply files. Review `/diff` yourself, run `/test` on a selected subset and approve explicitly.
+
+Text workspaces also accept `.tpl` templates under the usual path, sensitivity and size checks. Verify embedded files in the actual copied project before relying on build results.
+
 ### Verify a bug fix
 
 For a trusted Go module, use `--live --require-regression` with permission 3. For a single live JSON task, combine it with `--allow test`. The optional tool list `--tools ls,find,grep,read,write,edit,bash` adds scoped searches. The normal permission checks still apply.

@@ -46,7 +46,7 @@ func toolset(permissions Permit) []any {
 		makeTool("write", "Create a new text file in the copy. Never overwrite.", []string{"path", "content"})
 		makeTool("edit", "Use one edit call per file. Group every change to that file in edits. Use exact text. Each oldText must identify one unique range in the original read, with no overlapping ranges. Re-read before any later edit call.", []string{"path", "edits"})
 	}
-	commands := "ls [DIR], find . -name *.go, cat PATH, grep -rn \"literal text\" . (or exact files), git status, git diff [--name-only | -- PATH ...]. Snapshot only. No history, pipes, shell or extra flags. Use separate calls."
+	commands := "ls [DIR], find . -name *.go, cat PATH, grep -rn \"literal text\" . (or exact files), git status, git diff [--stat | --name-only | --page N | -- PATH ...]. Snapshot only. No history, pipes, shell or extra flags. Use separate calls."
 	if permissions.Commands {
 		commands += " Also go test ./..., go test ./pkg [-run TestName] (one exact test per call), go build ./... or ./pkg. gofmt -w PATH [PATH...] formats changed Go files. Only allowed chain: gofmt -w PATH && go test ./... ."
 	}
@@ -111,6 +111,10 @@ func short(s string, n int) string {
 	return s[:n] + "\n[truncated]"
 }
 func shellRead(view files, base files, cmd string) (string, error) {
+	if isDiff(cmd) {
+		v, _, e := copyDiff(view, base, cmd)
+		return v, e
+	}
 	if cmd == "go version" {
 		return "", errors.New("go version is unavailable. Read go.mod for the project language version")
 	}
@@ -124,26 +128,6 @@ func shellRead(view files, base files, cmd string) (string, error) {
 		return listPaths(view, cmd)
 	case cmd == "git status" || cmd == "git status --short":
 		return statusOf(view, base), nil
-	case cmd == "git diff --name-only":
-		return short(strings.Join(changes(base, view), "\n"), 4096), nil
-	case strings.HasPrefix(cmd, "git diff -- "):
-		names := strings.Fields(strings.TrimPrefix(cmd, "git diff -- "))
-		if len(names) == 0 || len(names) > 32 {
-			return "", errScope
-		}
-		filtered := base.clone()
-		for _, name := range names {
-			content, ok := view[name]
-			if !ok || !pathOK(name) {
-				return "", errScope
-			}
-			filtered[name] = content
-		}
-		return shellRead(filtered, base, "git diff")
-	case cmd == "git diff":
-		w := Workspace{Session: &Session{Base: base, View: view}}
-		d, e := w.diff(nil)
-		return short(d, 4096), e
 	case strings.HasPrefix(cmd, "cat "):
 		return read(view, strings.TrimSpace(cmd[4:]), 1, 100)
 	case strings.HasPrefix(cmd, "grep "):
@@ -234,6 +218,9 @@ func (w *Workspace) execute(ctx context.Context, c Call, p Permit) (string, erro
 		delete(w.seen, a.Path)
 		return "Changed copy: " + a.Path + " · " + fingerprint(v)[:12] + ". Original untouched.", nil
 	case "bash":
+		if isDiff(a.Command) {
+			return w.inspectDiff(a.Command)
+		}
 		if strings.HasPrefix(a.Command, "gofmt -w ") {
 			return w.formatAndCheck(ctx, a.Command, p)
 		}

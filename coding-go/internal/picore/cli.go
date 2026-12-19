@@ -397,6 +397,9 @@ func (w *Workspace) info() string {
 	if w.Task != nil && len(w.Task.Network) > 0 {
 		task += "\nLast HTTP: " + w.Task.Network[len(w.Task.Network)-1].String() + " · /network"
 	}
+	if w.Task != nil && w.Task.Review != nil {
+		task += "\nLast model review: " + w.reviewStatus()
+	}
 	if w.NeedsReplay || w.requireReplay {
 		task += "\nRegression replay required on the original code."
 	} else if w.NeedsNewTest || w.requireNew {
@@ -565,6 +568,9 @@ func (w *Workspace) local(ctx context.Context, line string, interactive bool) (s
 			return result, errors.Join(e, w.save())
 		}
 		if !isRun(arg) {
+			if isDiff(arg) {
+				return w.inspectDiff(arg)
+			}
 			return shellRead(view, w.Base, arg)
 		}
 		if !interactive {

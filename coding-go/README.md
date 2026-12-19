@@ -30,6 +30,8 @@ Use `/diff` to review proposed edits. A passing syntax check alone does not show
 
 For bug fixes, [verify the regression](docs/terminal.md#verify-a-bug-fix) with `--require-regression`. The host checks that a new test passes in the full suite and fails on the original implementation. Review the failure reason and the selected diff before applying.
 
+[Review a tested copy](docs/terminal.md#review-a-tested-copy) explains automatic diff delivery and model acknowledgements. Human approval remains separate.
+
 ## Which command should I build?
 
 | Use | Go target | Scope |

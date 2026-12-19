@@ -120,6 +120,7 @@ Git ignores these folders. Keep your own backups. Avoid editing managed records 
 ## Where this is going
 
 - **Coding Agent.** Make it easier to work in real repositories, run tests on the actual changes and resume interrupted work. Keep a standalone release.
+- **Multi-agent collaboration (planned for a later phase).** First make single-agent development and review reliable. Then add coordination across isolated tasks, with explicit ownership, shared resource limits and human control over integration.
 - **Creative guidance.** Help a creator compare options and follow the consequences of a decision across the whole piece. Keep the reasoning behind each revision.
 - **Editing and review.** Build on the version history and read-only preview. A proposed [Media Canvas](ROADMAP.md#media-canvas) would let you adjust a draft directly, undo a change and save a new version.
 - **Research.** Design a [benchmark for video editing agents](docs/video-editing-benchmark.md) and investigate fast desktop control through [Skydive](ROADMAP.md#5-skydive).

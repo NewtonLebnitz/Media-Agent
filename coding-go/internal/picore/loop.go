@@ -111,9 +111,16 @@ func (t turn) runInput(parent context.Context, prompt, typed string) (result err
 		if hostReport != "" {
 			data["hostReport"] = hostReport
 		}
+		if w.needsReview(t.permissions) {
+			data["review"] = "incomplete"
+			if r := w.currentReview(); r != nil {
+				data["review"] = *r
+			}
+		}
 		w.event("agent_end", data)
 	}()
 	shortened := false
+	reminded := false
 	for left := w.limit(); left > 0; left-- {
 		if e := ctx.Err(); e != nil {
 			return e
@@ -195,6 +202,14 @@ func (t turn) runInput(parent context.Context, prompt, typed string) (result err
 				}
 				return errUnverified
 			}
+			if w.needsReview(t.permissions) && !w.acknowledge(a.Message.Content) {
+				if left > 1 && !reminded {
+					reminded = true
+					t.emit("\n[Review incomplete. One reminder within the current allowance.]\n")
+					continue
+				}
+				return errReview
+			}
 			if left > 1 {
 				again, e := t.takeMany(w.follow, w.followAll, "Follow-up started.")
 				if e != nil {
@@ -216,6 +231,11 @@ func (t turn) runInput(parent context.Context, prompt, typed string) (result err
 				last := w.Checks[len(w.Checks)-1]
 				if last.Command == fullTest && last.Status == "passed" && last.Snapshot == w.Tested {
 					hostReport = w.checkHandoff(last)
+					if w.needsReview(t.permissions) {
+						hostReport += "\nModel review incomplete. Inspect /diff."
+						t.emit("\n" + hostReport + "\n")
+						return errReview
+					}
 					t.emit("\n" + hostReport + "\n")
 					return nil
 				}
@@ -250,6 +270,8 @@ func (w *Workspace) outcome(e error, initialChecks int) string {
 		return "context full"
 	case errors.Is(e, errCheckFailed):
 		return "checks failed"
+	case errors.Is(e, errReview):
+		return "review incomplete"
 	case errors.Is(e, errUnverified):
 		return "unverified"
 	case e != nil:
@@ -421,6 +443,10 @@ func (t turn) batch(ctx context.Context, calls []Call) (bool, error) {
 			result = "(empty)"
 		}
 		result = safeNotice(result)
+		if issue == nil && call.Function.Name == "bash" && !custom {
+			passed := len(w.Checks) > count && w.Checks[len(w.Checks)-1].Status == "passed" && w.Checks[len(w.Checks)-1].Command == fullTest
+			result = w.reviewOutput(t.permissions, args.Command, result, passed)
+		}
 		if w.verbose.Load() {
 			t.emit(result + "\n")
 		} else {

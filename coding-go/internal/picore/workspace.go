@@ -55,7 +55,7 @@ func pathOK(s string) bool {
 		}
 	}
 	switch strings.ToLower(filepath.Ext(s)) {
-	case ".go", ".mod", ".sum", ".md", ".txt", ".rst", ".html", ".css", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".vue", ".py", ".java", ".c", ".h", ".cc", ".cpp", ".hpp", ".rs", ".sh", ".ps1", ".sql", ".toml", ".yaml", ".yml", ".json", ".xml", ".rb", ".kt", ".swift", ".cs", ".php", ".lua", ".dart", ".svelte", ".scss", ".csv", ".proto", ".ini", ".lock":
+	case ".go", ".mod", ".sum", ".md", ".txt", ".rst", ".html", ".tpl", ".css", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".vue", ".py", ".java", ".c", ".h", ".cc", ".cpp", ".hpp", ".rs", ".sh", ".ps1", ".sql", ".toml", ".yaml", ".yml", ".json", ".xml", ".rb", ".kt", ".swift", ".cs", ".php", ".lua", ".dart", ".svelte", ".scss", ".csv", ".proto", ".ini", ".lock":
 		return true
 	}
 	switch strings.ToLower(filepath.Base(s)) {

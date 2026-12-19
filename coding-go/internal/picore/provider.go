@@ -62,7 +62,7 @@ func packet(w *Workspace, p Permit, left int) ([]byte, error) {
 					rules += " Bug fix: reproduce with a new test on unchanged code. The host will replay final new tests against the original package and require a matching failure. Use existing APIs."
 				}
 				if w.currentPass != "" && w.Tested == w.currentPass && w.Tested == fingerprint(w.View) {
-					rules += " Full suite passed on this copy this turn. Reads and diff do not invalidate it. Avoid repeating unless requested or investigating instability. Review the diff and finish."
+					rules += " Full suite passed on this copy this turn. Reads and diff do not invalidate it. Avoid repeating unless requested or investigating instability. Use the supplied review instructions before finishing."
 				} else if len(changes(w.Base, w.View)) > 0 {
 					rules += " Full suite required for this copy. After final edits use gofmt -w PATH && go test ./... or go test ./... ."
 				}
@@ -97,6 +97,7 @@ func packet(w *Workspace, p Permit, left int) ([]byte, error) {
 	if w.allowed != nil {
 		rules += " The explicit tools array limits this task. Ignore references to unavailable tools. If empty, answer without tools."
 	}
+	rules += w.reviewRules(p)
 	pre := rules + fmt.Sprintf("\nWorking version %s. Excluded entries: %d. Requests left including this one: %d.\nFiles:\n%s", fingerprint(w.View)[:12], w.skip, left, short(strings.Join(w.View.sorted(), "\n"), 1600))
 	return packWindow(w, p, pre+w.resources.context()+w.guidance())
 }
