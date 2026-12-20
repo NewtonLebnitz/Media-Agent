@@ -95,7 +95,7 @@ func TestIndexDrift(t *testing.T) {
 	}
 	cancelCtx, cancel := context.WithCancel(ctx)
 	cancel()
-	if _, _, _, e := indexProject(cancelCtx, dir, new(GoOmissions)); e != context.Canceled {
+	if _, _, _, e := w.index.scan(cancelCtx, dir, new(GoOmissions)); e != context.Canceled {
 		t.Fatal(e)
 	}
 }
@@ -165,5 +165,42 @@ func TestDeltaReceipt(t *testing.T) {
 	}
 	if out, e := r.report(raw, 0, []byte(receipt), nil, "go build .", nil, false); e != nil || !out.Pass {
 		t.Fatal(out, e)
+	}
+}
+func TestIndexRechecksChangedBytes(t *testing.T) {
+	w, dir, _ := fixture(t)
+	w.indexed = true
+	ctx := context.Background()
+	write := func(n, b string) {
+		t.Helper()
+		if e := os.WriteFile(filepath.Join(dir, n), []byte(b), 0600); e != nil {
+			t.Fatal(e)
+		}
+	}
+	bad := "token=" + string('"') + "synthetic check" + string('"')
+	good := strings.Repeat("x", len(bad))
+	write("a.txt", good)
+	write("b.txt", good)
+	if e := w.start("", false); e != nil {
+		t.Fatal(e)
+	}
+	write("a.txt", bad)
+	if _, e := w.body("a.txt"); !errors.Is(e, conflict) {
+		t.Fatal("changed indexed file escaped", e)
+	}
+	if e := w.verifyIndex(ctx); !errors.Is(e, conflict) {
+		t.Fatal("missing drift", e)
+	}
+	write("c.txt", bad)
+	write("d.txt", "a\x00b")
+	var gaps GoOmissions
+	m, _, skip, e := w.index.scan(ctx, dir, &gaps)
+	if e != nil || skip != 3 || len(m.names) != 2 || m.hashes["b.txt"] != hash([]byte(good)) || m.hashes["x.md"] == "" {
+		t.Fatal(e, skip, m)
+	}
+	write("a.txt", good)
+	newer, _, skip, e := m.scan(ctx, dir, new(GoOmissions))
+	if e != nil || skip != 2 || newer.hashes["a.txt"] != m.hashes["b.txt"] {
+		t.Fatal(e, skip)
 	}
 }

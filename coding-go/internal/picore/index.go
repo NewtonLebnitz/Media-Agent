@@ -25,7 +25,10 @@ type manifest struct {
 	size   int
 }
 
-func indexProject(ctx context.Context, dir string, g *GoOmissions) (*manifest, files, int, error) {
+// Reuse only successful byte checks from process-local manifests. Never trust
+// session digests or timestamps. File handles, paths and limits are checked
+// on every scan, including duplicates and reopened workspaces.
+func (prior *manifest) scan(ctx context.Context, dir string, g *GoOmissions) (*manifest, files, int, error) {
 	r, err := os.OpenRoot(dir)
 	if err != nil {
 		return nil, nil, 0, err
@@ -33,6 +36,12 @@ func indexProject(ctx context.Context, dir string, g *GoOmissions) (*manifest, f
 	defer r.Close()
 	m := &manifest{hashes: files{}}
 	seed := files{}
+	checked := map[string]bool{}
+	if prior != nil {
+		for _, digest := range prior.hashes {
+			checked[digest] = true
+		}
+	}
 	entries, skip := 0, 0
 	folded := map[string]bool{}
 	err = fs.WalkDir(r.FS(), ".", func(n string, d fs.DirEntry, e error) error {
@@ -61,17 +70,26 @@ func indexProject(ctx context.Context, dir string, g *GoOmissions) (*manifest, f
 				g.skip(d)
 				return nil
 			}
-			body, ok, e := readProjectFile(r, n, indexRead, true)
+			body, ok, e := readProjectFile(r, n, indexRead, false)
 			if e != nil || !ok {
 				skip++
 				g.skip(d)
 				return nil
 			}
+			digest := hash([]byte(body))
+			if !checked[digest] {
+				if !textOK(body) {
+					skip++
+					g.skip(d)
+					return nil
+				}
+				checked[digest] = true
+			}
 			m.size += len(body)
 			if len(m.hashes) >= indexFiles || m.size > indexBytes {
 				return errors.New("index exceeds 24000 files or 128 MiB")
 			}
-			m.hashes[n] = hash([]byte(body))
+			m.hashes[n] = digest
 			if n == "go.mod" || n == "AGENTS.md" {
 				if len(body) > maxFile {
 					return errScope
@@ -177,7 +195,8 @@ func (m *manifest) load(r *os.Root, n string) (string, error) {
 	if m.hashes[n] == "" || !pathOK(n) {
 		return "", errScope
 	}
-	b, ok, e := readProjectFile(r, n, indexRead, true)
+	// Only the exact bytes screened by scan may leave this function.
+	b, ok, e := readProjectFile(r, n, indexRead, false)
 	if e != nil || !ok || hash([]byte(b)) != m.hashes[n] {
 		return "", conflict
 	}
@@ -229,7 +248,7 @@ func (w *Workspace) verifyIndex(ctx context.Context) error {
 		return nil
 	}
 	var g GoOmissions
-	m, _, _, err := indexProject(ctx, w.dir, &g)
+	m, _, _, err := w.index.scan(ctx, w.dir, &g)
 	if err != nil {
 		return err
 	}
@@ -252,7 +271,7 @@ func (w *Workspace) refreshIndex(before, after files) error {
 		want[n] = hash([]byte(b))
 	}
 	var gaps GoOmissions
-	m, _, skip, err := indexProject(context.Background(), w.dir, &gaps)
+	m, _, skip, err := w.index.scan(context.Background(), w.dir, &gaps)
 	if err != nil || m.id != fingerprint(want) || gaps != w.Omissions {
 		return conflict
 	}

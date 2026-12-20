@@ -187,7 +187,7 @@ func (w *Workspace) start(id string, once bool) error {
 	var skip int
 	var e error
 	if w.indexed {
-		idx, base, skip, e = indexProject(context.Background(), w.dir, &gaps)
+		idx, base, skip, e = w.index.scan(context.Background(), w.dir, &gaps)
 	} else {
 		base, skip, e = scanSnapshot(w.dir, &gaps)
 	}
