@@ -339,3 +339,30 @@ func TestWorkerWordsStayOutOfIndex(t *testing.T) {
 		t.Fatal(rep, e)
 	}
 }
+
+func TestOriginalIssue(t *testing.T) {
+	for _, ex := range []struct {
+		check Check
+		want  string
+	}{
+		{Check{Pass: true}, ""},
+		{Check{skipped: true, PassCount: 3}, "original suite skipped tests (3 passed)"},
+		{Check{NoTests: true}, "no original tests passed"},
+		{Check{}, "original test events incomplete"},
+		{Check{Exit: 1, Output: "untrusted log"}, "original build or suite exited 1 (0 passed)"},
+		{Check{Exit: 1, FailedTest: "TestBreak/secret-value", failedSeconds: 2.25}, "original test TestBreak failed after 2.250 s (0 passed)"},
+		{Check{Exit: 1, FailedTest: "unexpected name"}, "original test (name withheld) failed after 0.000 s (0 passed)"},
+	} {
+		if got := originalIssue(ex.check); got != ex.want {
+			t.Fatalf("issue %q want %q", got, ex.want)
+		}
+	}
+	b := []byte(`{"Action":"start","Package":"p"}
+{"Action":"run","Package":"p","Test":"TestTiming"}
+{"Action":"fail","Package":"p","Test":"TestTiming","Elapsed":7.85}
+{"Action":"fail","Package":"p"}`)
+	c := testReport(b, fullTest, false)
+	if got := originalIssue(c); got != "original test TestTiming failed after 7.850 s (0 passed)" {
+		t.Fatal(got)
+	}
+}

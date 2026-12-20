@@ -159,8 +159,8 @@ func (r *sshRunner) run(ctx context.Context, v files, cmd string) (Check, error)
 			if e != nil {
 				return Check{}, e
 			}
-			if !original.Pass {
-				return Check{}, errors.New("prepared original suite failed or incomplete")
+			if reason := originalIssue(original); reason != "" {
+				return Check{}, errors.New(reason)
 			}
 			r.reference = &original
 			if r.pristine(v) {

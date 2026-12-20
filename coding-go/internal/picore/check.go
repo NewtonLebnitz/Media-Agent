@@ -75,6 +75,7 @@ func scanTests(src io.Reader, success bool, baseline *Check, pristine bool) (Che
 	abnormal := false
 	skipped := false
 	failedTest := ""
+	var failedSeconds float64
 	started := map[string]bool{}
 	ran := map[string]bool{}
 	passed := map[string]bool{}
@@ -88,7 +89,10 @@ func scanTests(src io.Reader, success bool, baseline *Check, pristine bool) (Che
 			return Check{Output: "too many Go events"}, errScope
 		}
 		line := scanner.Bytes()
-		var ev struct{ Action, Test, Output, Package string }
+		var ev struct {
+			Action, Test, Output, Package string
+			Elapsed                       float64
+		}
 		if json.Unmarshal(line, &ev) != nil {
 			bad = true
 			appendLog(string(line) + "\n")
@@ -142,6 +146,7 @@ func scanTests(src io.Reader, success bool, baseline *Check, pristine bool) (Che
 		case "fail", "build-fail":
 			if failedTest == "" && ev.Test != "" && ran[ev.Package+"\x00"+ev.Test] {
 				failedTest = ev.Test
+				failedSeconds = ev.Elapsed
 				failure.WriteString(lines[ev.Package+"\x00"+ev.Test])
 			}
 			if ev.Action == "build-fail" || !started[ev.Package] {
@@ -222,7 +227,7 @@ func scanTests(src io.Reader, success bool, baseline *Check, pristine bool) (Che
 	if len(seeds) > 0 {
 		status += fmt.Sprintf(" · %d baseline fuzz seeds skipped (not passes)", len(seeds))
 	}
-	return Check{PassCount: tests, occurrences: occurrences, SeedSkips: seeds, Output: fmt.Sprintf("%s (%d passed)\n%s", status, tests, detail), Pass: pass, NoTests: !bad && !skipped && tests == 0, FailedTest: failedTest, PassedTests: passed, FailedKeys: failedKeys}, nil
+	return Check{failedSeconds: failedSeconds, skipped: skipped, PassCount: tests, occurrences: occurrences, SeedSkips: seeds, Output: fmt.Sprintf("%s (%d passed)\n%s", status, tests, detail), Pass: pass, NoTests: !bad && !skipped && tests == 0, FailedTest: failedTest, PassedTests: passed, FailedKeys: failedKeys}, nil
 }
 
 func tail(s string, n int) string {

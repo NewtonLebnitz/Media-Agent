@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go/token"
 	"io"
 	"os"
 	"os/exec"
@@ -143,11 +144,15 @@ func deploy(ctx context.Context, dir, out string, endpoint workerEndpoint, rep *
 		return conflict
 	}
 	r := sshRunner{leasePath: filepath.Join(out, "baseline.lock"), index: m, config: profile}
-	check, e := r.run(ctx, nil, fullTest)
+	check, e := r.execute(ctx, nil, fullTest, nil, false)
 	if e != nil {
 		return e
 	}
-	if !check.Pass || checkWorkerInputs(ctx, dir, m, rep.Hidden) != nil {
+	if reason := originalIssue(check); reason != "" {
+		rep.Blockers = []string{reason}
+		return errors.New(reason)
+	}
+	if checkWorkerInputs(ctx, dir, m, rep.Hidden) != nil {
 		return conflict
 	}
 	rep.Baseline = check.PassCount
@@ -174,4 +179,29 @@ func writeProfile(name string, b []byte) error {
 		e = closeErr
 	}
 	return e
+}
+
+// Report only structured facts from original tests. Logs and parameterized
+// subtest names may include source contents or machine-specific paths.
+func originalIssue(c Check) string {
+	if c.Pass {
+		return ""
+	}
+	if c.FailedTest != "" {
+		name, _, _ := strings.Cut(c.FailedTest, "/")
+		if len(name) > 128 || !token.IsIdentifier(name) || !textOK(name) {
+			name = "(name withheld)"
+		}
+		return fmt.Sprintf("original test %s failed after %.3f s (%d passed)", name, c.failedSeconds, c.PassCount)
+	}
+	if c.Exit != 0 {
+		return fmt.Sprintf("original build or suite exited %d (%d passed)", c.Exit, c.PassCount)
+	}
+	if c.skipped {
+		return fmt.Sprintf("original suite skipped tests (%d passed)", c.PassCount)
+	}
+	if c.NoTests {
+		return "no original tests passed"
+	}
+	return "original test events incomplete"
 }

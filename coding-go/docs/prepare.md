@@ -65,7 +65,7 @@ media-code prepare --cwd /work/reviewed-module --reviewed \
 
 This command explicitly authorizes the source upload, the embedded worker program and execution of the original test suite. It uses OpenSSH with an existing public key, a previously verified host key, no agent forwarding and no interactive fallback. It creates a fresh remote directory, checks the archive digest and pins the worker script to a manifest. It runs the original module with `go test ./...` before writing a local profile. No model participates.
 
-Only proceed after `ready`. If the connection breaks or tests fail, check the output and the operator's remote directory. Incomplete deployments can occupy disk space. They do not produce a ready profile. Old worker directories and caches are never deleted automatically.
+Only proceed after `ready`. If the connection breaks or tests fail, check the output and the operator's remote directory. Incomplete deployments can occupy disk space. They do not produce a ready profile. Old worker directories and caches are never deleted automatically. A rejected original run distinguishes skipped tests, an empty suite, a failing test and incomplete evidence. When available, the report includes the top-level failing test and its elapsed time. It omits raw output and parameterized test names.
 
 ```sh
 media-code --cwd /work/reviewed-module --home /private/sessions \
