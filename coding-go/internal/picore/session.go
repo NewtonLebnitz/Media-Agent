@@ -1,6 +1,7 @@
 package picore
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -11,14 +12,16 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
 type Message struct {
-	Role    string `json:"role"`
-	Content string `json:"content,omitempty"`
-	Calls   []Call `json:"tool_calls,omitempty"`
-	ID      string `json:"tool_call_id,omitempty"`
+	Reasoning string `json:"reasoning_content,omitempty"`
+	Role      string `json:"role"`
+	Content   string `json:"content,omitempty"`
+	Calls     []Call `json:"tool_calls,omitempty"`
+	ID        string `json:"tool_call_id,omitempty"`
 }
 type Function struct {
 	Name      string `json:"name"`
@@ -30,6 +33,25 @@ type Call struct {
 	Function Function `json:"function"`
 }
 type Session struct {
+	IndexID     string   `json:",omitempty"`
+	ObservedRed []string `json:",omitempty"`
+	StartDelta  files    `json:",omitempty"`
+	StartDigest string   `json:",omitempty"`
+	// Keys are stable node IDs. Never put original editor input into provider messages.
+	Inputs       map[int]string `json:",omitempty"`
+	EstimatedUSD float64        `json:",omitempty"`
+
+	Name                             string      `json:",omitempty"`
+	Path                             []int       `json:",omitempty"`
+	Other                            []Entry     `json:",omitempty"`
+	LastApply                        string      `json:",omitempty"`
+	BackupDigest                     string      `json:",omitempty"`
+	Memory                           *Checkpoint `json:",omitempty"`
+	Usage                            *UsageMark  `json:",omitempty"`
+	Task                             *TaskState  `json:",omitempty"`
+	NeedsReplay                      bool        `json:",omitempty"`
+	NeedsNewTest                     bool        `json:",omitempty"`
+	SourceChanged                    bool        `json:",omitempty"`
 	Checks                           []CheckRecord
 	ID, Project                      string
 	Base, View                       files
@@ -37,13 +59,60 @@ type Session struct {
 	Requests, Input, Output, Unknown int
 	Pending                          bool
 	Test, Tested                     string
+	Omissions                        GoOmissions `json:",omitzero"`
 	When                             int64
 }
 type Workspace struct {
-	runner       commandRunner
-	challenge    bool
-	stream       bool
-	requestLimit int
+	independent                                       bool
+	indexed                                           bool
+	index                                             *manifest
+	remote                                            *sshProfile
+	runTheme, initialID                               string
+	userCommands                                      []Command
+	panel                                             Panel
+	beforeTool                                        func(context.Context, Call) error
+	launch                                            launchOptions
+	imageNames                                        []string
+	images                                            bool
+	pendingImage, activeImage                         *imageTurn
+	rpcShell, steerAll, followAll, noCompact, noRetry bool
+	retryWait                                         atomic.Pointer[chan struct{}]
+	plain, online, managedLogin                       bool
+	allowed                                           map[string]bool
+
+	selectedModel string
+	modelLocked   bool
+	scoped        []string
+
+	extra  []Tool
+	events func(record)
+
+	verbose   atomic.Bool
+	resources catalog
+	options   preferences
+	pinEffort bool
+
+	draft        string
+	initialInput string
+
+	previewUndo   string
+	follow        <-chan string
+	effort        string
+	trialProfile  bool
+	window        int
+	runner        commandRunner
+	runnerBlocked error
+	recovering    bool
+	requireNew    bool
+	requireReplay bool
+	currentPass   string
+	passScope     string
+	turnChecks    int
+	ledReview     bool
+	outputLimit   int
+	challenge     bool
+	stream        bool
+	requestLimit  int
 	*Session
 	dir, folder string
 	lockFile    *os.File
@@ -102,6 +171,9 @@ func openWorkspace(dir, home string) (*Workspace, error) {
 }
 func (w *Workspace) close() { w.endCommands(); w.lockFile.Close() }
 func (w *Workspace) start(id string, once bool) error {
+	if id != "" && w.launch.noSession {
+		return errScope
+	}
 	if id == "latest" {
 		list := w.list()
 		if len(list) == 0 {
@@ -109,20 +181,31 @@ func (w *Workspace) start(id string, once bool) error {
 		}
 		id = list[0]
 	}
-	base, skip, e := snapshot(w.dir)
+	var gaps GoOmissions
+	var base files
+	var idx *manifest
+	var skip int
+	var e error
+	if w.indexed {
+		idx, base, skip, e = w.index.scan(context.Background(), w.dir, &gaps)
+	} else {
+		base, skip, e = scanSnapshot(w.dir, &gaps)
+	}
 	if e != nil {
 		return e
 	}
-	w.skip = skip
 	s := &Session{Project: w.dir, ID: nonce(), Base: base, View: base.clone()}
+	if idx != nil {
+		s.IndexID = idx.id
+	}
+	if w.initialID != "" {
+		s.ID = w.initialID
+	}
 	if once {
 		s.ID = "print-" + s.ID
 	}
 	if id != "" {
-		if len(id) != 24 || strings.ToLower(id) != id {
-			return errors.New("invalid session ID")
-		}
-		if _, e = hex.DecodeString(id); e != nil {
+		if !validID(id) {
 			return errors.New("invalid session ID")
 		}
 		s = &Session{} // Never unmarshal into the live snapshot maps.
@@ -132,6 +215,11 @@ func (w *Workspace) start(id string, once bool) error {
 		if s.ID != id || s.Project != w.dir || s.Base == nil || s.View == nil || s.Base.validate() != nil || s.View.validate() != nil {
 			return errors.New("inconsistent session")
 		}
+		if s.StartDigest != "" || len(s.StartDelta) > 0 {
+			if _, err := s.regressionBase(); err != nil && !s.SourceChanged {
+				return err
+			}
+		}
 		for n := range s.Base {
 			if _, ok := s.View[n]; !ok {
 				return errScope
@@ -139,7 +227,21 @@ func (w *Workspace) start(id string, once bool) error {
 		}
 		// Keep external edits, but never merge conflicting edits silently.
 		closeCalls(s)
-		if fingerprint(base) != fingerprint(s.Base) {
+		if !s.validContext() || !s.validTree() {
+			return errors.New("invalid saved context boundary")
+		}
+		if s.Task != nil {
+			if s.Task.Start < 0 || s.Task.Start >= len(s.History) || s.History[s.Task.Start].Role != "user" {
+				return errors.New("invalid task boundary")
+			}
+			if s.Task.Status == "running" {
+				s.Task.Status = "interrupted"
+			}
+		}
+		if e := idx.checkSparse(s); e != nil {
+			return e
+		}
+		if idx == nil && fingerprint(base) != fingerprint(s.Base) {
 			merged := base.clone()
 			for _, n := range changes(s.Base, s.View) {
 				if !equalAt(base, s.Base, n) && !equalAt(base, s.View, n) {
@@ -153,17 +255,53 @@ func (w *Workspace) start(id string, once bool) error {
 			s.Base = base
 			s.View = merged
 			s.Tested = ""
-			s.History = append(s.History, Message{Role: "user", Content: "[Host] Source changed while away. Re-read before editing."})
+			s.SourceChanged = true
 		}
 		if s.Pending {
 			s.Pending = false
 			s.Unknown++
 		}
 	}
+	// A saved pass cannot be upgraded by removing a filtered file or
+	// reused when the newly opened project has an incomplete inventory.
+	if s.Omissions != gaps || gaps != (GoOmissions{}) {
+		s.Tested = ""
+	}
+	if w.remote != nil && w.remote.Prepared != "" && idx != nil && w.remote.Base == idx.id {
+		if e = checkWorkerInputs(context.Background(), w.dir, idx, w.remote.Prepared); e != nil {
+			return e
+		}
+		gaps = GoOmissions{}
+		s.Tested = ""
+	}
+	s.Omissions = gaps
+	w.panel = Panel{}
+	w.draft = ""
+	old, oldOptions, oldResources, oldSkip := w.Session, w.options, w.resources, w.skip
+	oldIndex := w.index
+	w.index = idx
+	w.skip = skip
+	w.previewUndo = ""
 	w.Session = s
+	w.currentPass = ""
 	w.seen = map[string]string{}
 	w.clearSelection()
-	return w.save()
+	restore := func() {
+		w.Session = old
+		w.options = oldOptions
+		w.resources = oldResources
+		w.skip = oldSkip
+		w.index = oldIndex
+	}
+	if e := w.configure(); e != nil {
+		restore()
+		return e
+	}
+	if e := w.save(); e != nil {
+		restore()
+		return e
+	}
+	return nil
 }
 func closeCalls(s *Session) {
 	// Pair any calls left unfinished by interruption, without replaying them.
@@ -191,14 +329,12 @@ func (w *Workspace) list() []string {
 	list, _ := os.ReadDir(w.folder)
 	for _, a := range list {
 		n := a.Name()
-		if !strings.HasSuffix(n, ".json") || len(n) != 29 {
-			continue
-		}
-		if _, e := hex.DecodeString(n[:24]); e != nil {
+		id := strings.TrimSuffix(n, ".json")
+		if n == id || !validID(id) {
 			continue
 		}
 		if fi, e := a.Info(); e == nil {
-			entries = append(entries, item{n[:24], fi.ModTime()})
+			entries = append(entries, item{id, fi.ModTime()})
 		}
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].when.After(entries[j].when) })
@@ -253,10 +389,26 @@ func persist(name string, v any) error {
 	if ce != nil {
 		return ce
 	}
-	return os.Rename(tmp, name)
+	return publishState(tmp, name)
 }
 func (w *Workspace) save() error {
+	if !w.number() {
+		return errors.New("invalid history path")
+	}
 	w.When = time.Now().UnixNano()
+	if w.launch.noSession {
+		if w.Requests > 0 {
+			return persist(filepath.Join(w.folder, "usage-"+w.ID+".json"), record{"requests": w.Requests, "input": w.Input, "output": w.Output, "pending": w.Pending, "unknown": w.Unknown, "estimatedUSD": w.EstimatedUSD})
+		}
+		return nil
+	}
+	// The prepared worker and its hidden input pin belong to this process.
+	// Keep the check history, but never carry the authority to apply across a restart.
+	if w.remote != nil && w.remote.Prepared != "" {
+		saved := *w.Session
+		saved.Tested = ""
+		return persist(filepath.Join(w.folder, w.ID+".json"), &saved)
+	}
 	return persist(filepath.Join(w.folder, w.ID+".json"), w.Session)
 }
 func equalAt(a, b files, n string) bool {
@@ -286,25 +438,13 @@ func (w *Workspace) diff(choices []int) (string, error) {
 			return "", errors.New("duplicate file")
 		}
 		subset[n] = w.View[n]
-		fmt.Fprintf(&b, "\n[%d] %s\n", v, n)
-		a, z := strings.Split(w.Base[n], "\n"), strings.Split(w.View[n], "\n")
-		first := 0
-		for first < min(len(a), len(z)) && a[first] == z[first] {
-			first++
-		}
-		for min(len(a), len(z)) > first && a[len(a)-1] == z[len(z)-1] {
-			a = a[:len(a)-1]
-			z = z[:len(z)-1]
-		}
-		fmt.Fprintf(&b, "@@ line %d @@\n", first+1)
-		for _, s := range a[first:] {
-			fmt.Fprintf(&b, "- %q\n", s)
-		}
-		for _, s := range z[first:] {
-			fmt.Fprintf(&b, "+ %q\n", s)
-		}
+		fileDiff(&b, v, n, w.Base[n], w.View[n])
 	}
-	if w.Test != "" && w.Tested == fingerprint(subset) {
+	if cmd := w.pendingBuild(w.version(subset)); cmd != "" {
+		fmt.Fprintln(&b, "Selection needs a successful retry:", cmd)
+	} else if msg := w.Omissions.notice(); msg != "" && w.requiresInventory(subset) {
+		fmt.Fprintln(&b, msg)
+	} else if w.Test != "" && w.Tested == w.version(subset) {
 		fmt.Fprintln(&b, "Tests passed on selection:", w.Test)
 	} else if w.Test != "" {
 		fmt.Fprintln(&b, "Selection needs /test before apply.")
@@ -314,4 +454,17 @@ func (w *Workspace) diff(choices []int) (string, error) {
 	w.selected = subset
 	w.reviewed = fingerprint([]files{w.Base, w.View, subset})
 	return b.String(), nil
+}
+
+func validID(id string) bool {
+	if len(id) == 36 && id[8] == '-' && id[13] == '-' && id[18] == '-' && id[23] == '-' {
+		id = strings.ReplaceAll(id, "-", "")
+		if len(id) != 32 {
+			return false
+		}
+	} else if len(id) != 24 {
+		return false
+	}
+	_, err := hex.DecodeString(id)
+	return err == nil && strings.ToLower(id) == id
 }

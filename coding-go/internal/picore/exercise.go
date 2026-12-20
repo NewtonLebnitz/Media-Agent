@@ -11,9 +11,6 @@ import (
 	"strings"
 )
 
-func startAllowed(ram, commit uint64) bool   { return ram >= 1954 && commit >= 3565 }
-func unsafePressure(ram, commit uint64) bool { return ram < 410 || commit < 1200 }
-
 func exercise(name string) files {
 	f := files{"go.mod": "module example.invalid/subtitles\n\ngo 1.25\n"}
 	switch name {
@@ -102,7 +99,7 @@ func pureExercise(f files, n string) bool {
 }
 
 func proofOfRepair(w *Workspace) bool {
-	if w.Unknown != 0 || w.Pending || w.Tested == "" || w.Tested != fingerprint(w.View) || len(w.Checks) < 2 || w.Tested == fingerprint(w.Base) {
+	if w.Omissions != (GoOmissions{}) || w.Unknown != 0 || w.Pending || w.Tested == "" || w.Tested != fingerprint(w.View) || len(w.Checks) < 2 || w.Tested == fingerprint(w.Base) {
 		return false
 	}
 	first, last := w.Checks[0], w.Checks[len(w.Checks)-1]
@@ -147,5 +144,3 @@ func rehearsal(name string) (Provider, error) {
 		return a, nil
 	}, nil
 }
-
-func canCompile(ram, commit uint64) bool { return ram >= 820 && commit >= 1670 }

@@ -146,3 +146,32 @@ func TestCommandOutputBound(t *testing.T) {
 		t.Fatal("valid output rejected")
 	}
 }
+
+func TestDownloadLinksRefused(t *testing.T) {
+	d := t.TempDir()
+	trusted := filepath.Join(d, "downloads")
+	leaf := filepath.Join(trusted, "example.org", "lib", "@v")
+	if err := os.MkdirAll(leaf, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(moduleSource, trusted)
+	external := filepath.Join(d, "outside")
+	if err := os.WriteFile(external, []byte("unrelated"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for i, link := range []func(string, string) error{os.Link, os.Symlink} {
+		version := fmt.Sprintf("v1.2.%d", i)
+		if err := link(external, filepath.Join(leaf, version+".zip")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(leaf, version+".mod"), []byte("module example.org/lib"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		line := "example.org/lib " + version
+		digest := " h1:" + strings.Repeat("A", 43) + "=\n"
+		view := files{"go.mod": "module example.org/project", "go.sum": line + digest + line + "/go.mod" + digest}
+		if _, err := stageModules(context.Background(), view, filepath.Join(d, "out")); err != errModules {
+			t.Fatal("staged a link", err)
+		}
+	}
+}

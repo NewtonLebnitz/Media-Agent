@@ -55,7 +55,7 @@ func pathOK(s string) bool {
 		}
 	}
 	switch strings.ToLower(filepath.Ext(s)) {
-	case ".go", ".mod", ".sum", ".md", ".txt", ".rst", ".html", ".css", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".vue", ".py", ".java", ".c", ".h", ".cc", ".cpp", ".hpp", ".rs", ".sh", ".ps1", ".sql", ".toml", ".yaml", ".yml", ".json", ".xml", ".rb", ".kt", ".swift", ".cs", ".php", ".lua", ".dart", ".svelte", ".scss", ".csv", ".proto", ".ini", ".lock":
+	case ".go", ".mod", ".sum", ".md", ".txt", ".rst", ".html", ".tpl", ".css", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".vue", ".py", ".java", ".c", ".h", ".cc", ".cpp", ".hpp", ".rs", ".sh", ".ps1", ".sql", ".toml", ".yaml", ".yml", ".json", ".xml", ".rb", ".kt", ".swift", ".cs", ".php", ".lua", ".dart", ".svelte", ".scss", ".csv", ".proto", ".ini", ".lock":
 		return true
 	}
 	switch strings.ToLower(filepath.Base(s)) {
@@ -104,43 +104,60 @@ func original(root *os.Root, n string) (string, bool, error) {
 	if !pathOK(n) {
 		return "", false, errScope
 	}
+	return readProjectFile(root, n, maxFile, true)
+}
+func readProjectFile(root *os.Root, n string, limit int64, requireText bool) (string, bool, error) {
+	f, _, err := openProjectFile(root, n, limit)
+	if err != nil || f == nil {
+		return "", false, err
+	}
+	defer f.Close()
+	b, e := io.ReadAll(io.LimitReader(f, limit+1))
+	if e != nil || int64(len(b)) > limit || requireText && !textOK(string(b)) {
+		return "", false, errScope
+	}
+	return string(b), true, nil
+}
+
+// A missing path returns a nil file and no error. The caller owns the handle.
+func openProjectFile(root *os.Root, n string, limit int64) (*os.File, int64, error) {
 	parts := strings.Split(n, "/")
 	for i := range parts {
 		p := filepath.FromSlash(strings.Join(parts[:i+1], "/"))
 		fi, e := root.Lstat(p)
 		if errors.Is(e, os.ErrNotExist) {
-			return "", false, nil
+			return nil, 0, nil
 		}
 		if e != nil || fi.Mode()&os.ModeSymlink != 0 {
-			return "", false, errScope
+			return nil, 0, errScope
 		}
 		if i < len(parts)-1 {
 			if !fi.IsDir() {
-				return "", false, errScope
+				return nil, 0, errScope
 			}
 			continue
 		}
-		if !fi.Mode().IsRegular() || fi.Size() > maxFile {
-			return "", false, errScope
+		if !fi.Mode().IsRegular() || fi.Size() > limit {
+			return nil, 0, errScope
 		}
 		f, e := root.Open(p)
 		if e != nil {
-			return "", false, errScope
+			return nil, 0, errScope
 		}
-		defer f.Close()
 		info, e := f.Stat()
-		if e != nil || !os.SameFile(fi, info) || !singleFile(f) {
-			return "", false, errScope
+		if e != nil || !os.SameFile(fi, info) || !singleFile(f) || info.Size() > limit {
+			f.Close()
+			return nil, 0, errScope
 		}
-		b, e := io.ReadAll(io.LimitReader(f, maxFile+1))
-		if e != nil || len(b) > maxFile || !textOK(string(b)) {
-			return "", false, errScope
-		}
-		return string(b), true, nil
+		return f, info.Size(), nil
 	}
-	return "", false, errScope
+	return nil, 0, errScope
 }
 func snapshot(dir string) (files, int, error) {
+	return scanSnapshot(dir, new(GoOmissions))
+}
+
+func scanSnapshot(dir string, g *GoOmissions) (files, int, error) {
 	r, e := os.OpenRoot(dir)
 	if e != nil {
 		return nil, 0, e
@@ -162,6 +179,7 @@ func snapshot(dir string) (files, int, error) {
 		if d.IsDir() {
 			if !component(d.Name()) || strings.Count(n, "/") >= 16 {
 				skip++
+				g.skip(d)
 				return fs.SkipDir
 			}
 			return nil
@@ -169,6 +187,7 @@ func snapshot(dir string) (files, int, error) {
 		b, ok, e := original(r, n)
 		if e != nil || !ok {
 			skip++
+			g.skip(d)
 			return nil
 		}
 		total += len(b)
@@ -212,7 +231,7 @@ func read(f files, n string, offset, limit int) (string, error) {
 	end := offset - 1
 	for end < len(lines) && end-offset+1 < limit {
 		line := fmt.Sprintf("%d %s\n", end+1, lines[end])
-		if out.Len()+len(line) > 4096 {
+		if out.Len()+len(line) > 4096 || end+1 < len(lines) && out.Len()+len(line) > 4056 {
 			break
 		}
 		out.WriteString(line)
@@ -226,7 +245,29 @@ func read(f files, n string, offset, limit int) (string, error) {
 	}
 	return out.String(), nil
 }
+
+func (w *Workspace) invalidateCopy() {
+	w.Tested, w.currentPass, w.passScope = "", "", ""
+	if w.Task != nil {
+		w.Task.Review = nil
+	}
+	w.clearSelection()
+}
+
+// A successful create supplied the entire file. An edit may have used
+// partial reads or normalized text, so keep its read barrier.
+func (w *Workspace) markChange(name string, created bool) {
+	w.invalidateCopy()
+	delete(w.seen, name)
+	if created {
+		w.seen[name] = hash([]byte(w.View[name]))
+	}
+}
+
 func change(view files, seen map[string]string, op, name, old, next string) (files, error) {
+	return changeFile(view, seen, op, name, old, next, nil)
+}
+func changeFile(view files, seen map[string]string, op, name, old, next string, edits []replacement) (files, error) {
 	if !pathOK(name) {
 		return nil, errScope
 	}
@@ -236,10 +277,17 @@ func change(view files, seen map[string]string, op, name, old, next string) (fil
 	}
 	switch op {
 	case "edit":
-		if !exists || old == "" || strings.Index(src, old) < 0 || strings.Index(src, old) != strings.LastIndex(src, old) {
-			return nil, errors.New("oldText must occur exactly once in the current file")
+		if !exists {
+			return nil, errors.New("use edit for an existing file")
 		}
-		next = strings.Replace(src, old, next, 1)
+		if edits == nil {
+			edits = []replacement{{old, next}}
+		}
+		var err error
+		next, err = replaceAllExact(src, edits)
+		if err != nil {
+			return nil, err
+		}
 	case "write":
 		if exists {
 			return nil, errors.New("file exists; use edit for existing text")

@@ -13,6 +13,7 @@ import (
 )
 
 type backup struct {
+	Reversing            bool `json:",omitempty"`
 	Project, Session, ID string
 	Before, After        files
 	Created              []string
@@ -22,10 +23,16 @@ func (w *Workspace) matching() bool {
 	return w.selected != nil && w.reviewed == fingerprint([]files{w.Base, w.View, w.selected})
 }
 func (w *Workspace) apply() (string, error) {
+	if w.launch.noSession {
+		return "", errors.New("apply requires a saved session")
+	}
 	if !w.matching() {
 		return "", errors.New("review the current /diff or /select first")
 	}
-	if w.Test != "" && w.Tested != fingerprint(w.selected) {
+	if cmd := w.pendingBuild(w.version(w.selected)); cmd != "" {
+		return "", fmt.Errorf("retry the unresolved build before applying: %s", cmd)
+	}
+	if w.Test != "" && w.Tested != w.version(w.selected) {
 		return "", errors.New("run /test on this selection and pass before applying")
 	}
 	if e := protect(w.Base, w.selected); e != nil {
@@ -47,9 +54,18 @@ func (w *Workspace) apply() (string, error) {
 			}
 		}
 	}
-	current, _, e := snapshot(w.dir)
-	if e != nil || fingerprint(current) != fingerprint(w.Base) {
-		return "", conflict
+	var gaps GoOmissions
+	e := w.verifySource(&gaps)
+	if e != nil {
+		return "", e
+	}
+	if w.requiresInventory(w.selected) {
+		if msg := w.Omissions.notice(); msg != "" {
+			return "", errors.New(msg)
+		}
+		if msg := gaps.notice(); msg != "" {
+			return "", errors.New(msg)
+		}
 	}
 	b := backup{Project: w.dir, Session: w.ID, ID: nonce(), Before: files{}, After: files{}}
 	for _, name := range changes(w.Base, w.selected) {
@@ -74,7 +90,16 @@ func (w *Workspace) apply() (string, error) {
 	if e = w.install(b); e != nil {
 		return "", fmt.Errorf("%w; inspect backup %s before proceeding", e, path)
 	}
+	w.LastApply, w.BackupDigest = b.ID, fingerprint(b)
+	w.previewUndo = ""
+	if e = w.refreshIndex(b.Before, b.After); e != nil {
+		return "", e
+	}
 	w.Base = w.selected
+	w.NeedsNewTest = false
+	w.NeedsReplay = false
+	w.StartDelta, w.StartDigest, w.ObservedRed = nil, "", nil
+	w.currentPass = ""
 	w.clearSelection()
 	if e = w.save(); e != nil {
 		return "", fmt.Errorf("applied but session save failed; inspect %s", path)
@@ -183,6 +208,9 @@ func (w *Workspace) recovery() (string, error) {
 	}
 	defer r.Close()
 	out := "Pending application " + b.ID + " (no automatic retry)\n"
+	if b.Reversing {
+		out += "Rollback in progress. Written means still applied. Original means restored.\n"
+	}
 	for _, n := range b.After.sorted() {
 		value, ok, e := original(r, n)
 		flag := "outside expected versions"

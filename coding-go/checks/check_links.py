@@ -5,7 +5,12 @@ from urllib.parse import unquote
 
 source = Path(__file__).resolve().parents[1]
 root = source.parent
-pages = [root / "README.md", *source.glob("*.md"), *source.glob("docs/*.md")]
+pages = [
+    *sorted(root.glob("*.md")),
+    *sorted((root / "docs").rglob("*.md")),
+    *sorted(source.glob("*.md")),
+    *sorted((source / "docs").rglob("*.md")),
+]
 checked = 0
 missing = []
 for page in pages:

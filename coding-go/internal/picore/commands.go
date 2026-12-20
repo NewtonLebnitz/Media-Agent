@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"go/ast"
 	"go/format"
+	"go/parser"
+	"go/token"
 	"path"
 	"regexp"
 	"strings"
@@ -67,17 +70,60 @@ func (p goPlan) in(view files) bool {
 	if p.Target == "." || p.Target == "./..." {
 		return true
 	}
-	sub := strings.TrimPrefix(p.Target, "./")
-	dir := strings.TrimSuffix(sub, "/...")
 	for name := range view {
 		if !strings.HasSuffix(name, ".go") {
 			continue
 		}
-		if path.Dir(name) == dir || (dir != sub && strings.HasPrefix(name, dir+"/")) {
+		if p.matchesFile(name) {
 			return true
 		}
 	}
 	return false
+}
+
+// Suggestions are declarations, never observations that a test executed.
+func (p goPlan) focusHelp(view files) string {
+	msg := "No passing tests. -run matches one exact name. To run the group use go test " + p.Target + "."
+	var matches []string
+	for _, name := range view.sorted() {
+		if !strings.HasSuffix(name, "_test.go") || !p.matchesFile(name) {
+			continue
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), name, view[name], parser.SkipObjectResolution)
+		if err != nil {
+			continue
+		}
+		for _, d := range file.Decls {
+			f, ok := d.(*ast.FuncDecl)
+			if !ok || f.Recv != nil {
+				continue
+			}
+			n := f.Name.Name
+			if len(n) <= 128 && strings.HasPrefix(n, p.Focus) && testName.MatchString(n) {
+				matches = append(matches, n)
+				if len(matches) == 6 {
+					break
+				}
+			}
+		}
+		if len(matches) == 6 {
+			break
+		}
+	}
+	if len(matches) > 0 {
+		msg += " Possible names in source: " + strings.Join(matches, ", ")
+	}
+	return msg
+}
+
+func (p goPlan) matchesFile(name string) bool {
+	dir := path.Dir(name)
+	if p.Target == "./..." {
+		return true
+	}
+	target := strings.TrimPrefix(p.Target, "./")
+	root := strings.TrimSuffix(target, "/...")
+	return dir == root || root != target && strings.HasPrefix(dir, root+"/")
 }
 
 func statusOf(view, base files) string {
@@ -142,30 +188,75 @@ func (w *Workspace) formatGo(ctx context.Context, cmd string, p Permit) (string,
 	if !p.Edit || !p.Commands || w.challenge {
 		return "", errScope
 	}
-	n := strings.TrimPrefix(cmd, "gofmt -w ")
-	old, ok := w.View[n]
-	if !ok || !pathOK(n) || !strings.HasSuffix(n, ".go") || protected(w.Base, n) || w.Base[n] == old {
-		return "", errors.New("format one changed .go file in the copy")
+	raw := strings.TrimPrefix(cmd, "gofmt -w ")
+	names := strings.Fields(raw)
+	if _, ok := w.View[raw]; ok {
+		names = []string{raw}
 	}
-	formatted, e := format.Source([]byte(old))
-	if e != nil {
-		return "", e
-	}
-	if ctx.Err() != nil {
-		return "", ctx.Err()
-	}
-	if string(formatted) == old {
-		return "Already formatted.", nil
+	if len(names) == 0 || len(names) > 32 {
+		return "", errScope
 	}
 	next := w.View.clone()
-	next[n] = string(formatted)
+	for _, n := range names {
+		old, ok := w.View[n]
+		if !ok || !pathOK(n) || !strings.HasSuffix(n, ".go") || protected(w.Base, n) || w.Base[n] == old {
+			return "", errors.New("format only changed .go files in the copy")
+		}
+		formatted, e := format.Source([]byte(old))
+		if e != nil {
+			return "", e
+		}
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		next[n] = string(formatted)
+	}
 	if e := next.validate(); e != nil {
 		return "", e
 	}
+	if len(changes(w.View, next)) == 0 {
+		return "Already formatted.", nil
+	}
 	w.View = next
 	w.Test = fullTest
-	w.Tested = ""
-	delete(w.seen, n)
-	w.clearSelection()
-	return "Formatted copy: " + n + ". Run the full suite again.", nil
+	w.invalidateCopy()
+	for _, n := range names {
+		delete(w.seen, n)
+	}
+	return "Formatted copy: " + raw, nil
+}
+
+// Accept one dependency the model commonly needs. Validate the entire plan
+// before changing anything. Neither operand is ever passed to a shell.
+func (w *Workspace) formatAndCheck(ctx context.Context, cmd string, p Permit) (string, error) {
+	format, next, chain := strings.Cut(cmd, " && ")
+	if !strings.HasPrefix(format, "gofmt -w ") || strings.ContainsAny(format, ";&|\r\n") || (chain && next != fullTest) {
+		return "", errors.New("use gofmt -w PATH or gofmt -w PATH && go test ./...")
+	}
+	first, e := w.formatGo(ctx, format, p)
+	if e != nil || !chain {
+		return first, e
+	}
+	if e = w.save(); e != nil {
+		return "", e
+	}
+	result, e := w.check(ctx, w.View, fullTest)
+	if e != nil {
+		return "", fmt.Errorf("copy formatted, check unavailable: %w", e)
+	}
+	return first + "\n" + result, nil
+}
+
+// Recursive literal grep over the approved snapshot only.
+func searchArgs(view files, arg string) (string, []string, error) {
+	flag, rest, _ := strings.Cut(arg, " ")
+	switch flag {
+	case "-rn", "-nr", "-r", "-n":
+		arg = strings.TrimSpace(rest)
+		if strings.HasSuffix(arg, " .") {
+			arg = strings.TrimSuffix(arg, " .")
+		}
+	default:
+	}
+	return grepTargets(view, arg)
 }

@@ -86,6 +86,7 @@ type trialRequest struct {
 	Milliseconds         int64
 }
 type trialReport struct {
+	Network                        []Exchange `json:",omitempty"`
 	Task, Model, Snapshot, Session string
 	Mode                           string
 	Iterated                       bool
@@ -99,13 +100,13 @@ type trialReport struct {
 }
 
 func runTrial(ctx context.Context, home, name string, provider Provider, out io.Writer) error {
-	return boundedTrial(ctx, home, name, provider, out, taskCap)
+	return boundedTrial(ctx, home, name, provider, out, trialRequests)
 }
 func boundedTrial(ctx context.Context, home, name string, provider Provider, out io.Writer, limit int) error {
 	return performTrial(ctx, home, name, provider, out, limit, "offline")
 }
 func performTrial(ctx context.Context, home, name string, provider Provider, out io.Writer, limit int, mode string) error {
-	if limit < 1 || limit > taskCap {
+	if limit < 1 || limit > trialRequests {
 		return errors.New("invalid request limit")
 	}
 	q, p, e := trialQuestion(name)
@@ -137,14 +138,14 @@ func performTrial(ctx context.Context, home, name string, provider Provider, out
 	if e = os.Mkdir(dir, 0700); e != nil {
 		return errors.New("trial directory exists or cannot be created. No request sent")
 	}
-	w := &Workspace{requestLimit: limit, Session: &Session{Project: "embedded:caption", ID: nonce(), Base: base, View: base.clone()}, folder: dir, seen: map[string]string{}}
+	w := &Workspace{trialProfile: true, outputLimit: trialOutput, effort: "off", requestLimit: limit, Session: &Session{Project: "embedded:caption", ID: nonce(), Base: base, View: base.clone()}, folder: dir, seen: map[string]string{}}
 	report := trialReport{Task: name, Mode: mode, Snapshot: fingerprint(base), Session: w.ID}
 	if mode == "live" {
 		report.Model = model
 	}
 	start := time.Now()
 	metered := func(ctx context.Context, body []byte, emit func(string)) (answer, error) {
-		if len(report.Requests) >= limit || len(body) > requestMax {
+		if len(report.Requests) >= limit || len(body) > trialBytes {
 			return answer{}, errors.New("trial limit reached")
 		}
 		before := time.Now()
@@ -168,6 +169,9 @@ func performTrial(ctx context.Context, home, name string, provider Provider, out
 	e = t.run(ctx, q)
 	report.ElapsedMS = time.Since(start).Milliseconds()
 	report.Unknown = w.Unknown
+	if w.Task != nil {
+		report.Network = w.Task.Network
+	}
 	report.Changes = changes(w.Base, w.View)
 	report.Completed = e == nil
 	if p.Commands {
