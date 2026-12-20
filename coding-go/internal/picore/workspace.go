@@ -154,6 +154,10 @@ func openProjectFile(root *os.Root, n string, limit int64) (*os.File, int64, err
 	return nil, 0, errScope
 }
 func snapshot(dir string) (files, int, error) {
+	return scanSnapshot(dir, new(GoOmissions))
+}
+
+func scanSnapshot(dir string, g *GoOmissions) (files, int, error) {
 	r, e := os.OpenRoot(dir)
 	if e != nil {
 		return nil, 0, e
@@ -175,6 +179,7 @@ func snapshot(dir string) (files, int, error) {
 		if d.IsDir() {
 			if !component(d.Name()) || strings.Count(n, "/") >= 16 {
 				skip++
+				g.skip(d)
 				return fs.SkipDir
 			}
 			return nil
@@ -182,6 +187,7 @@ func snapshot(dir string) (files, int, error) {
 		b, ok, e := original(r, n)
 		if e != nil || !ok {
 			skip++
+			g.skip(d)
 			return nil
 		}
 		total += len(b)

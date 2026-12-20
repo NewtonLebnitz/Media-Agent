@@ -147,13 +147,22 @@ Status compares the copy with its session base. It shows added and modified path
 
 Focused tests match one exact top-level test name. When a filter matches nothing, the host can suggest up to six declarations from the requested packages. These are leads only. Run the package once to check several related tests. Use a simple relative Go package path, optionally ending in /... . Only the full test command can authorize a tested selection. The model cannot apply changes.
 
+### What the test result covers
+
+The runner checks the filtered copy. A green command can miss tests. For example, a Go test fixture with literal terminal escape bytes fails the text filter. The host counts the omitted file without sending its name or contents to the model or runner. It cannot know how many test cases that file would run.
+
+- `full suite passed` means the current copy passed `go test ./...` with no known Go omissions. It covers the active platform, build configuration and selected module. It cannot establish coverage of external data, nested modules, other platforms or the entire repository.
+- `snapshot only` means the visible suite passed but the inventory was incomplete. The diff and any observed regression remain available for review. The terminal blocks applying a tested selection or a Go edit. A failed test or unresolved build still takes priority.
+- For JSON clients, check `agent_end.verification.Status` and `Omissions` (when present). The counts are `TestFiles`, `Sources` and `UnknownDirs`. A zero command exit or `check_passed` alone describes only the runner. The host counts skipped Go source, module metadata, assembly, object inputs, and potentially relevant directories or links that it could not inspect. It ignores names beginning with a dot or underscore for this inventory. A directory count is a warning, not a count of packages.
+- Review the candidate separately against a complete trusted checkout. Keep the original tests. Do not delete files to get a green result. If the project can be represented safely in the terminal, reopen it and rerun the checks. The host checks the inventory again before applying. It does not import external results as approval.
+
 ### Verify the behavior at the public boundary
 
 The coding prompt asks the model to follow the user's input through the code that consumes it, including unchanged steps. A useful test can distinguish two inputs that should stay distinct. Check the final result against an independent expectation. A test that repeats the implementation can repeat the same mistake.
 
 For a reported bug, first try to reproduce it. Leave a correct project alone. For a fix, use `--require-regression` when the existing API allows the same test to run on the original and the proposed copy. For a new feature use `--require-new-tests`. These flags require a change with a new test, so omit them for an open investigation that can end without edits.
 
-- The model chooses relevant cases and reports what it checked, what it changed and what it could not verify. This adds guidance to the existing loop without a mandatory extra model call.
+- For the highest-risk path, consider error recovery, precision, limits, runtime and storage relative to input size. Use bounded examples. The model chooses relevant cases and reports what it checked, what it changed and what it could not verify. This adds guidance to the existing loop without a mandatory extra model call.
 - The first successful change with relevant leads and the first diff page may each include up to eight locations of potentially lossy Go operations in edited or previously read files. They are a starting point for choosing a test input. They do not prove a defect or trace runtime data flow.
 - If a turn ran checks, its structured `agent_end.verification` reports the final working snapshot and counts only observations for that snapshot in this turn. `Failed` and `Unverified` include earlier attempts on that same snapshot. The final `Status` reflects unresolved checks. A build or focused pass provides partial evidence. An unresolved build needs its own successful retry, even if the test suite passes.
 - Starting a check clears saved proof before execution. A successful extra focused test or build restores an existing full pass and diff progress only within the same task and runner, on the same base and tested bytes with the same test requirements. It cannot supply a missing full pass. A failed, incomplete or cancelled check leaves the copy unverified. A new full run starts review again. A failed build still blocks applying those bytes until that exact build succeeds. Separate manual commands start fresh runners, so finish manual verification with /test.

@@ -99,7 +99,7 @@ func pureExercise(f files, n string) bool {
 }
 
 func proofOfRepair(w *Workspace) bool {
-	if w.Unknown != 0 || w.Pending || w.Tested == "" || w.Tested != fingerprint(w.View) || len(w.Checks) < 2 || w.Tested == fingerprint(w.Base) {
+	if w.Omissions != (GoOmissions{}) || w.Unknown != 0 || w.Pending || w.Tested == "" || w.Tested != fingerprint(w.View) || len(w.Checks) < 2 || w.Tested == fingerprint(w.Base) {
 		return false
 	}
 	first, last := w.Checks[0], w.Checks[len(w.Checks)-1]

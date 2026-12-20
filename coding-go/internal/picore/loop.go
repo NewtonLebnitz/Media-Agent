@@ -308,13 +308,19 @@ func (w *Workspace) outcome(e error, initialChecks int) string {
 		return "unverified"
 	case e != nil:
 		return "interrupted"
-	case len(w.Checks) > initialChecks && w.verification(initialChecks).Status == "full suite passed":
-		return "full check passed"
-	case len(changes(w.Base, w.View)) > 0:
-		return "review required"
-	default:
-		return "answered"
 	}
+	if len(w.Checks) > initialChecks {
+		switch w.verification(initialChecks).Status {
+		case "snapshot only":
+			return "snapshot only"
+		case "full suite passed":
+			return "full check passed"
+		}
+	}
+	if len(changes(w.Base, w.View)) > 0 {
+		return "review required"
+	}
+	return "answered"
 }
 
 // Every paid operation, including compaction, gets the same durable pre-send
@@ -504,6 +510,9 @@ func (t turn) batch(ctx context.Context, calls []Call) (bool, error) {
 		if len(w.Checks) > count {
 			last := w.Checks[len(w.Checks)-1]
 			status = "check_" + last.Status
+			if last.Omissions != (GoOmissions{}) {
+				event["omissions"] = last.Omissions
+			}
 			event["snapshot"] = last.Snapshot
 			event["exit"] = last.Exit
 			event["command"] = last.Command
@@ -529,6 +538,9 @@ func (t turn) batch(ctx context.Context, calls []Call) (bool, error) {
 
 // Never insert host evidence into the assistant's history as a model reply.
 func (w *Workspace) checkHandoff(last CheckRecord) string {
+	if msg := last.Omissions.notice(); msg != "" {
+		return "[Host report] " + msg
+	}
 	s := "[Host report: request limit reached without a model summary]\nFull suite passed on this copy: " + last.Snapshot[:12] + " (" + last.Command + ")."
 	if last.Replay != nil && last.Replay.Matched {
 		s += "\nFailed on original and passed here: " + last.NewTest

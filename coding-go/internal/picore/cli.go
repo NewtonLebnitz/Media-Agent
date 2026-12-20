@@ -408,6 +408,9 @@ func (w *Workspace) info() string {
 	} else if w.NeedsNewTest || w.requireNew {
 		task += "\nNew passing regression test required for checked work."
 	}
+	if msg := w.Omissions.notice(); msg != "" {
+		tested += " · " + msg
+	}
 	return fmt.Sprintf("Project %s\nSession %s · %d files · %d excluded entries · %d changed · %s\nRequests %d · input %d · output %d · unknown charges %d · pending %t", w.dir, w.ID, len(w.View), w.skip, len(changes(w.Base, w.View)), tested, w.Requests, w.Input, w.Output, w.Unknown, w.Pending) + task
 }
 func (w *Workspace) scope() string {

@@ -54,9 +54,18 @@ func (w *Workspace) apply() (string, error) {
 			}
 		}
 	}
-	current, _, e := snapshot(w.dir)
+	var gaps GoOmissions
+	current, _, e := scanSnapshot(w.dir, &gaps)
 	if e != nil || fingerprint(current) != fingerprint(w.Base) {
 		return "", conflict
+	}
+	if w.requiresInventory(w.selected) {
+		if msg := w.Omissions.notice(); msg != "" {
+			return "", errors.New(msg)
+		}
+		if msg := gaps.notice(); msg != "" {
+			return "", errors.New(msg)
+		}
 	}
 	b := backup{Project: w.dir, Session: w.ID, ID: nonce(), Before: files{}, After: files{}}
 	for _, name := range changes(w.Base, w.selected) {

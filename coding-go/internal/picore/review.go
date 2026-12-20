@@ -129,7 +129,7 @@ func (w *Workspace) inspectDiff(cmd string) (string, error) {
 	}
 	state := "unverified"
 	if w.Tested == fingerprint(w.View) {
-		state = "full suite passed"
+		state = w.passLabel()
 	}
 	return "Whole copy: " + state + "\n" + d, nil
 }
@@ -221,8 +221,9 @@ func (w *Workspace) finalOnly(p Permit, left int) bool {
 		return false
 	}
 	r := w.currentReview()
+	status := w.verification(w.turnChecks).Status
 	return r != nil && r.Pages > 0 && r.Delivered == r.Pages &&
-		w.verification(w.turnChecks).Status == "full suite passed"
+		(status == "full suite passed" || status == "snapshot only")
 }
 
 // Recompute the next step from host observations, including after a
@@ -264,7 +265,7 @@ func (w *Workspace) reviewRules(p Permit) string {
 	if r.Delivered < r.Pages {
 		return fmt.Sprintf(" Inspect any relevant transformation leads from the first page now. Trace their definitions to derive one concrete test case. Review incomplete. Read remaining pages in order using separate bash calls, git diff --page %d through git diff --page %d. You may batch them. Do not finish yet.", r.Delivered+1, r.Pages)
 	}
-	return fmt.Sprintf(" All %d diff pages delivered. Review scope, compatibility and new exports. Try to disprove your solution: inspect the actual output after all transformations. For a relevant transformation, inspect its definition and derive an input from the actual delimiter, pattern or boundary in the code. Test that value against a distinct control through the public API, unless already covered or infeasible. Do not change code based on speculation. Fix issues and retest if needed. Otherwise include the exact line [review %s] in your final answer and state review findings and unverified behavior in the user's language. This is a self-report, never approval.", r.Pages, r.Snapshot[:12])
+	return fmt.Sprintf(" All %d diff pages delivered. Review scope, compatibility, error paths, numeric limits, resource costs and new exports where relevant. Check your highest-risk assumption against a bounded counterexample. Try to disprove your solution: inspect the actual output after all transformations. For a relevant transformation, inspect its definition and derive an input from the actual delimiter, pattern or boundary in the code. Test that value against a distinct control through the public API, unless already covered or infeasible. Do not change code based on speculation. Fix issues and retest if needed. Otherwise include the exact line [review %s] in your final answer and state review findings and unverified behavior in the user's language. This is a self-report, never approval.", r.Pages, r.Snapshot[:12])
 }
 
 func (w *Workspace) acknowledge(text string) bool {

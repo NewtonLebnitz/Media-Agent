@@ -29,7 +29,7 @@ func trialWindow(w *Workspace, p Permit, pre string) ([]byte, error) {
 		if trimmed && shortened == "" {
 			s += fmt.Sprintf("\nEarlier history shortened. %d changed paths. Inspect git diff before relying on old content.", len(changes(w.Base, w.View)))
 			if w.Tested != "" && w.Tested == fingerprint(w.View) {
-				s += " Full suite passed on this exact copy."
+				s += " Host check: " + w.passLabel()
 			} else {
 				s += " No matching full pass."
 			}

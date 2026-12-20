@@ -653,7 +653,7 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 			}
 			if w.Test != "" {
 				if w.Tested == fingerprint(w.View) {
-					show("Host check: full suite passed on the current copy.")
+					show("Host check: " + w.passLabel())
 				} else {
 					show("Host check: no full pass for the current copy. Application requires /test.")
 				}

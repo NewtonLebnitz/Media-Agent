@@ -169,6 +169,7 @@ type commandRunner interface {
 	close()
 }
 type CheckRecord struct {
+	Omissions                          GoOmissions   `json:",omitzero"`
 	Replay                             *ReplayRecord `json:",omitempty"`
 	NewTest                            string        `json:",omitempty"`
 	Exit                               int
@@ -230,6 +231,10 @@ func (w *Workspace) check(ctx context.Context, f files, cmd string) (text string
 	started := time.Now()
 	rec := CheckRecord{Exit: -1, Command: cmd, Snapshot: fingerprint(f), Status: "unverified"}
 	defer func() {
+		rec.Omissions = w.Omissions
+		if msg := rec.Omissions.notice(); msg != "" && err == nil {
+			text = msg + "\n" + text
+		}
 		rec.DurationMS = time.Since(started).Milliseconds()
 		if err != nil {
 			rec.Summary = safeNotice(err.Error())
@@ -302,6 +307,16 @@ func (w *Workspace) check(ctx context.Context, f files, cmd string) (text string
 				}
 				rec.Status = "passed"
 				result.Output = "Regression replay matched: " + rec.NewTest + " failed on original and passed here.\n" + result.Output
+			}
+			// Catch newly filtered files even when the visible fingerprint did
+			// not change. Keep the original gap until a fresh workspace is opened.
+			if w.dir != "" && w.Omissions == (GoOmissions{}) {
+				var gaps GoOmissions
+				if _, _, err := scanSnapshot(w.dir, &gaps); err != nil {
+					rec.Status = "unverified"
+					return "", errors.New("cannot verify project inventory")
+				}
+				w.Omissions = gaps
 			}
 			w.Tested = rec.Snapshot
 			w.currentPass = rec.Snapshot

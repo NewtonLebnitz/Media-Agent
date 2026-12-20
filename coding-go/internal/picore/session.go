@@ -55,6 +55,7 @@ type Session struct {
 	Requests, Input, Output, Unknown int
 	Pending                          bool
 	Test, Tested                     string
+	Omissions                        GoOmissions `json:",omitzero"`
 	When                             int64
 }
 type Workspace struct {
@@ -172,7 +173,8 @@ func (w *Workspace) start(id string, once bool) error {
 		}
 		id = list[0]
 	}
-	base, skip, e := snapshot(w.dir)
+	var gaps GoOmissions
+	base, skip, e := scanSnapshot(w.dir, &gaps)
 	if e != nil {
 		return e
 	}
@@ -233,6 +235,12 @@ func (w *Workspace) start(id string, once bool) error {
 			s.Unknown++
 		}
 	}
+	// A saved pass cannot be upgraded by removing a filtered file or
+	// reused when the newly opened project has an incomplete inventory.
+	if s.Omissions != gaps || gaps != (GoOmissions{}) {
+		s.Tested = ""
+	}
+	s.Omissions = gaps
 	w.panel = Panel{}
 	w.draft = ""
 	old, oldOptions, oldResources, oldSkip := w.Session, w.options, w.resources, w.skip
@@ -385,6 +393,8 @@ func (w *Workspace) diff(choices []int) (string, error) {
 	}
 	if cmd := w.pendingBuild(fingerprint(subset)); cmd != "" {
 		fmt.Fprintln(&b, "Selection needs a successful retry:", cmd)
+	} else if msg := w.Omissions.notice(); msg != "" && w.requiresInventory(subset) {
+		fmt.Fprintln(&b, msg)
 	} else if w.Test != "" && w.Tested == fingerprint(subset) {
 		fmt.Fprintln(&b, "Tests passed on selection:", w.Test)
 	} else if w.Test != "" {
