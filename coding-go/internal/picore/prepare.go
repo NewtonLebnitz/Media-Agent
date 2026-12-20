@@ -263,7 +263,7 @@ func inventory(ctx context.Context, dir string, m *manifest, rep *prepReport, to
 		h := hash([]byte(body))
 		all[n] = h
 		if m != nil && m.hashes[n] == "" {
-			if suspect.MatchString(body) {
+			if workerSignal(body) {
 				rep.Flagged++
 			}
 			hidden[n] = h
@@ -366,3 +366,29 @@ func (r *sshRunner) pristine(v files) bool {
 	}
 	return true
 }
+
+// Keep the stricter model filter in textOK. Only the reviewed worker copy
+// distinguishes key prefixes from words such as "task-list" and "mask".
+// Scan again inside each ignored match so it cannot hide a second token.
+func workerSignal(body string) bool {
+	for offset := 0; offset < len(body); {
+		loc := suspect.FindStringIndex(body[offset:])
+		if loc == nil {
+			return false
+		}
+		i := offset + loc[0]
+		token := body[i : offset+loc[1]]
+		if i < 2 || !asciiLetter(body[i-1]) || !asciiLetter(body[i-2]) {
+			return true
+		}
+		switch {
+		case strings.HasPrefix(token, "sk-") && len(token) < 35:
+		case len(token) == 20 && strings.HasPrefix(token, "akia"):
+		default:
+			return true
+		}
+		offset = i + 1
+	}
+	return false
+}
+func asciiLetter(b byte) bool { return b >= 'A' && b <= 'Z' || b >= 'a' && b <= 'z' }

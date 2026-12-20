@@ -23,7 +23,7 @@ The command reads the directory without staging, executing Go or contacting a se
 | `VendorFiles`, `Bundle` | Generated dependency file count and digest of the final manifest after staging |
 | `Baseline`, `Receipt` | Number of passing test events and summary from the original checks after remote setup |
 
-A clean export of a public module is a good starting point. Review the directory and dependencies yourself. The worker receives all staged files, including dotfiles, ignored files and assets. Pattern checks cannot find every credential. Test failures can contain excerpts of worker inputs. When live mode is enabled these diagnostics can reach the provider.
+A clean export of a public module is a good starting point. Review the directory and dependencies yourself. The worker receives all staged files, including dotfiles, ignored files and assets. Pattern checks cannot find every credential. A short key-like substring inside a word such as "task-list" may stay in the reviewed worker copy. The model index still uses its original, stricter filter. Standalone key patterns and suspicious assignments still block staging. Test failures can contain excerpts of worker inputs. When live mode is enabled these diagnostics can reach the provider.
 
 ## 2. Stage locally, if needed
 

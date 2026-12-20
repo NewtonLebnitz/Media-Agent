@@ -314,3 +314,28 @@ func TestPreparedLinks(t *testing.T) {
 		t.Fatal("linked input accepted")
 	}
 }
+
+func TestWorkerWordsStayOutOfIndex(t *testing.T) {
+	key := "sk-" + strings.Repeat("a", 24)
+	for _, word := range []string{"a task-list-item-with-details", "Mask-with-a-very-long-name", "Petropavlovsk-Kamchatski-time", "Kihithpaniakia" + strings.Repeat("x", 16)} {
+		if textOK(word) || workerSignal(word) {
+			t.Fatalf("classification of %q", word)
+		}
+		for _, suffix := range []string{"\n" + key, "-" + key, " password = \"do-not-upload\""} {
+			if !workerSignal(word + suffix) {
+				t.Fatal("second signal lost")
+			}
+		}
+	}
+	for _, s := range []string{key, " " + key, "var=" + key, "xx_" + key, "xx1" + key, "prefix" + "sk-" + strings.Repeat("m", 32), "xxAKIA" + strings.Repeat("N", 16), "token=\"example\"", "x" + key, "abc" + "SK-" + strings.Repeat("q", 17)} {
+		if !workerSignal(s) {
+			t.Fatal("worker missed signal")
+		}
+	}
+	dir, _ := prepFixture(t)
+	putInput(t, dir, "notes.md", "a task-list-item-with-details")
+	rep, e := stage(context.Background(), dir, "", "", "")
+	if e != nil || rep.Visible != 2 || rep.WorkerOnly != 3 || rep.Flagged != 0 {
+		t.Fatal(rep, e)
+	}
+}
