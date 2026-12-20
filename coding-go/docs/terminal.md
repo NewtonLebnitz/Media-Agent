@@ -1,4 +1,6 @@
-# Coding terminal · 0.8.0-rc.3
+# Coding terminal · 0.8.0-rc.4
+
+[Reviewing changes in large files](large-review.md)
 
 [Indexed workspaces and independent review](indexed.md)
 
