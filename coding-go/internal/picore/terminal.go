@@ -185,10 +185,10 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 			show(fmt.Sprintf("DeepSeek · read-only · up to %d requests, up to %d output tokens each including reasoning. The text copy may be shared. /scope to inspect. 1 read/search, Esc cancels", limit, w.outputCap()))
 			return
 		}
-		show(fmt.Sprintf("DeepSeek · up to %d requests, up to %d output tokens each including reasoning. The entire text copy, history and tool results are eligible. /scope to inspect.\n1 read/search   2 + edit copy   3 + "+goConsent+"   Esc cancels", limit, w.outputCap()))
+		show(fmt.Sprintf("DeepSeek · up to %d requests, up to %d output tokens each including reasoning. The entire text copy, history and tool results are eligible. /scope to inspect.\n1 read/search   2 + edit copy   3 + "+w.consentLabel()+"   Esc cancels", limit, w.outputCap()))
 	}
 	if once == "" {
-		show("media-code · 0.8.0-rc.1   /help   /diff   /session   /quit")
+		show("media-code · " + releaseVersion + "   /help   /diff   /session   /quit")
 		show(w.info())
 		if w.launch.verbose {
 			show(fmt.Sprintf("Theme %s · images %t · session persistence %t · provider access %t", w.themeName(), w.images, !w.launch.noSession, w.online))

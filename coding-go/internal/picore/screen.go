@@ -15,6 +15,7 @@ type transcriptBlock struct {
 	kind, body string
 }
 type screen struct {
+	consent                         string
 	widget                          []string
 	colors                          palette
 	blocks                          []transcriptBlock
@@ -47,6 +48,7 @@ func (v *screen) snapshot(w *Workspace) {
 	if v.theme != w.themeName() {
 		v.dirty = true
 	}
+	v.consent = w.consentLabel()
 	v.theme = w.themeName()
 	v.colors = w.resources.Themes[v.theme]
 	v.title = "media-code " + releaseVersion + "  ·  " + w.ID + "  ·  /help  /hotkeys  /quit"
@@ -264,7 +266,7 @@ func (v *screen) draw(ed *editor, mode string) string {
 		divider = "working · Esc stop · Enter steer · Alt+Enter follow-up"
 		style = "accent"
 	case "allow":
-		divider = "1 read/search   2 + edit copy   3 + " + goConsent + "   Esc cancels"
+		divider = "1 read/search   2 + edit copy   3 + " + v.consent + "   Esc cancels"
 		style = "allow"
 	case "compact":
 		divider = "1 read/search · summarize history   Esc cancels"

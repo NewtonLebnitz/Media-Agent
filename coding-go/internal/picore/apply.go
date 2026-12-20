@@ -95,6 +95,7 @@ func (w *Workspace) apply() (string, error) {
 	w.Base = w.selected
 	w.NeedsNewTest = false
 	w.NeedsReplay = false
+	w.StartDelta, w.StartDigest, w.ObservedRed = nil, "", nil
 	w.currentPass = ""
 	w.clearSelection()
 	if e = w.save(); e != nil {

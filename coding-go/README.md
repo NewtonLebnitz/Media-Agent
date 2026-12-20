@@ -1,8 +1,8 @@
-# Coding Agent 0.8.0-rc.1
+# Coding Agent 0.8.0-rc.2
 
 **Run `media-code` in a terminal on Windows or Linux.** Ask about code, edit a separate working copy, review the diff and apply selected changes. You can use this project without Codex, Python or the media tools.
 
-[Terminal guide](docs/terminal.md) · [Commands](docs/pi-commands.md) · [Model connections](docs/transport.md) · [Go SDK](sdk) · [Repository home](../README.md)
+[Terminal guide](docs/terminal.md) · [Review, replay and optional SSH checks](docs/task-review.md) · [Commands](docs/pi-commands.md) · [Model connections](docs/transport.md) · [Go SDK](sdk) · [Repository home](../README.md)
 
 ## First run
 
@@ -28,7 +28,7 @@ For your first project, keep the executable and private session directory outsid
 
 Use `/diff` to review proposed edits. A passing syntax check alone does not show that project tests ran. [Windows native Go checks](docs/terminal.md#windows-native-go-checks) require a trusted project and an explicit SDK path. Tests run with your Windows permissions. Linux uses an [isolated worker](docs/terminal.md#test-fix-and-test-again). See [supported behavior and limits](docs/pi-compatibility.md).
 
-For bug fixes, [verify the regression](docs/terminal.md#verify-a-bug-fix) with `--require-regression`. The host checks that a new test passes in the full suite and fails on the original implementation. Review the failure reason and the selected diff before applying.
+For bug fixes, [verify the regression](docs/terminal.md#verify-a-bug-fix) with `--require-regression`. The host checks that a new test passes in the full suite and fails on the code at the start of this task. Review the failure reason and the selected diff before applying.
 
 [Review a tested copy](docs/terminal.md#review-a-tested-copy) explains automatic diff delivery and model acknowledgements. Human approval remains separate.
 

@@ -214,6 +214,29 @@ func (w *Workspace) reviewOutput(p Permit, cmd, output string, fullPass bool) st
 	return output + leads
 }
 
+// Batch adjacent pages for the same verified snapshot. Advance only on
+// a valid first page or the requested next page. Bound each tool result.
+func (w *Workspace) reviewBatch(p Permit, cmd, output string, fullPass bool) string {
+	before := 0
+	if r := w.currentReview(); r != nil && !fullPass {
+		before = r.Delivered
+	}
+	result := w.reviewOutput(p, cmd, output, fullPass)
+	r := w.currentReview()
+	if r == nil || r.Delivered != before+1 || r.LastRequest != w.Task.Requests || !w.needsReview(p) || w.currentPass != r.Snapshot || w.Tested != r.Snapshot {
+		return result
+	}
+	for r.Delivered < r.Pages && r.Delivered-before < 8 {
+		next, total, err := copyDiff(w.View, w.Base, fmt.Sprintf("git diff --page %d", r.Delivered+1))
+		if err != nil || total != r.Pages || !textOK(next) {
+			break
+		}
+		result += "\n" + next
+		r.Delivered++
+	}
+	return result
+}
+
 // Only reserve the final response after the host has delivered every page.
 // A receipt still needs a substantive model answer on a later request.
 func (w *Workspace) finalOnly(p Permit, left int) bool {
@@ -263,7 +286,7 @@ func (w *Workspace) reviewRules(p Permit) string {
 		return " Inspect the supplied diff. If missing, call git diff."
 	}
 	if r.Delivered < r.Pages {
-		return fmt.Sprintf(" Inspect any relevant transformation leads from the first page now. Trace their definitions to derive one concrete test case. Review incomplete. Read remaining pages in order using separate bash calls, git diff --page %d through git diff --page %d. You may batch them. Do not finish yet.", r.Delivered+1, r.Pages)
+		return fmt.Sprintf(" Inspect any relevant transformation leads from the first page now. Trace their definitions to derive one concrete test case. Review incomplete. Request git diff --page %d next. Each response includes up to eight consecutive pages, ending at page %d at the latest. Do not finish yet.", r.Delivered+1, r.Pages)
 	}
 	return fmt.Sprintf(" All %d diff pages delivered. Review scope, compatibility, error paths, numeric limits, resource costs and new exports where relevant. Check your highest-risk assumption against a bounded counterexample. Try to disprove your solution: inspect the actual output after all transformations. For a relevant transformation, inspect its definition and derive an input from the actual delimiter, pattern or boundary in the code. Test that value against a distinct control through the public API, unless already covered or infeasible. Do not change code based on speculation. Fix issues and retest if needed. Otherwise include the exact line [review %s] in your final answer and state review findings and unverified behavior in the user's language. This is a self-report, never approval.", r.Pages, r.Snapshot[:12])
 }

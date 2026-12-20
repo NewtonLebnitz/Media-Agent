@@ -7,24 +7,39 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
 
 type capped struct {
+	limit    int
 	data     bytes.Buffer
 	overflow bool
 }
 
 func (b *capped) Write(p []byte) (int, error) {
 	n := len(p)
-	if b.data.Len()+n > 256<<10 {
+	limit := b.limit
+	if limit == 0 {
+		limit = 256 << 10
+	}
+	if b.data.Len()+n > limit {
 		b.overflow = true
 		return 0, errors.New("command output limit")
 	}
 	return b.data.Write(p)
 }
 func testReport(data []byte, command string, success bool) Check {
+	return compareReport(data, command, success, nil, false)
+}
+
+var fuzzSeed = regexp.MustCompile(`^Fuzz[A-Za-z0-9_]+/seed#[0-9]+$`)
+
+// Only a separately observed, successful pristine suite may establish
+// expected fuzz seed skips. Ordinary test skips always block verification.
+func compareReport(data []byte, command string, success bool, baseline *Check, pristine bool) Check {
+	seeds := map[string]bool{}
 	status := "FAILED"
 	if success {
 		status = "BUILD OK"
@@ -68,7 +83,16 @@ func testReport(data []byte, command string, success bool) Check {
 			}
 		case "skip":
 			if ev.Test != "" {
-				skipped = true
+				key := ev.Package + "\x00" + ev.Test
+				if !ran[key] || !started[ev.Package] {
+					bad = true
+				}
+				delete(ran, key)
+				if fuzzSeed.MatchString(ev.Test) && (pristine || baseline != nil && baseline.SeedSkips[key]) {
+					seeds[key] = true
+				} else {
+					skipped = true
+				}
 			} else {
 				delete(started, ev.Package)
 			}
@@ -116,6 +140,21 @@ func testReport(data []byte, command string, success bool) Check {
 				key := ev.Package + "\x00" + ev.Test
 				lines[key] = tail(lines[key]+ev.Output, 1200)
 			}
+		case "pause", "cont", "bench", "attr":
+			// Auxiliary events cannot establish a pass or a failed assertion.
+		default:
+			bad = true
+		}
+	}
+	if baseline != nil {
+		if !baseline.Pass || len(seeds) != len(baseline.SeedSkips) {
+			bad = true
+		}
+		for k := range baseline.PassedTests {
+			if !passed[k] {
+				bad = true
+				break
+			}
 		}
 	}
 	bad = bad || len(started) != 0 || len(ran) != 0
@@ -129,7 +168,7 @@ func testReport(data []byte, command string, success bool) Check {
 			break
 		}
 	}
-	bad = bad || !success || len(failedPackages) > 0 || failedTest != ""
+	bad = bad || abnormal || !success || len(failedPackages) > 0 || failedTest != ""
 	pass := !bad && !skipped && tests > 0 && packages > 0
 	if pass {
 		status = "TESTS PASSED"
@@ -150,7 +189,10 @@ func testReport(data []byte, command string, success bool) Check {
 			detail = "First failure:\n" + failure.String() + "\n" + detail
 		}
 	}
-	return Check{Output: fmt.Sprintf("%s (%d passed)\n%s", status, tests, detail), Pass: pass, NoTests: !bad && !skipped && tests == 0, FailedTest: failedTest, PassedTests: passed, FailedKeys: failedKeys}
+	if len(seeds) > 0 {
+		status += fmt.Sprintf(" · %d baseline fuzz seeds skipped (not passes)", len(seeds))
+	}
+	return Check{SeedSkips: seeds, Output: fmt.Sprintf("%s (%d passed)\n%s", status, tests, detail), Pass: pass, NoTests: !bad && !skipped && tests == 0, FailedTest: failedTest, PassedTests: passed, FailedKeys: failedKeys}
 }
 
 func tail(s string, n int) string {
@@ -169,6 +211,7 @@ type commandRunner interface {
 	close()
 }
 type CheckRecord struct {
+	SeedSkips                          int           `json:",omitempty"`
 	Omissions                          GoOmissions   `json:",omitzero"`
 	Replay                             *ReplayRecord `json:",omitempty"`
 	NewTest                            string        `json:",omitempty"`
@@ -212,7 +255,7 @@ func (w *Workspace) ensureRunner(ctx context.Context) error {
 		return w.runnerBlocked
 	}
 	if w.runner == nil {
-		r, e := newRunner(ctx, w.folder)
+		r, e := w.openRunner(ctx)
 		if e != nil {
 			if errors.Is(e, errPressure) {
 				w.runnerBlocked = e
@@ -287,12 +330,21 @@ func (w *Workspace) check(ctx context.Context, f files, cmd string) (text string
 		return "", errors.New("copy changed while checking")
 	}
 	rec.Status = "failed"
+	if !result.Pass {
+		w.observeFailure(f, result)
+	}
 	rec.Exit = result.Exit
+	rec.SeedSkips = len(result.SeedSkips)
 	rec.FailedTest = short(safeNotice(result.FailedTest), 160)
 	if result.Pass {
 		rec.Status = "passed"
 		if cmd == fullTest {
-			rec.NewTest = newPassingTest(w.Base, f, result.PassedTests)
+			baseline, err := w.regressionBase()
+			if err != nil {
+				rec.Status = "unverified"
+				return "", err
+			}
+			rec.NewTest = newPassingTest(baseline, f, result.PassedTests)
 			if (w.NeedsNewTest || w.NeedsReplay) && rec.NewTest == "" {
 				rec.Status = "unverified"
 				return "", errors.New("suite passed but no new regression test was observed. Write a new _test.go file and run go test ./...")
@@ -306,7 +358,7 @@ func (w *Workspace) check(ctx context.Context, f files, cmd string) (text string
 					return "", errors.New("copy changed during replay")
 				}
 				rec.Status = "passed"
-				result.Output = "Regression replay matched: " + rec.NewTest + " failed on original and passed here.\n" + result.Output
+				result.Output = "Regression replay matched: " + rec.NewTest + " failed at task start and passed here.\n" + result.Output
 			}
 			// Catch newly filtered files even when the visible fingerprint did
 			// not change. Keep the original gap until a fresh workspace is opened.

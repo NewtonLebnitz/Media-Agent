@@ -65,11 +65,14 @@ func packet(w *Workspace, p Permit, left int) ([]byte, error) {
 					rules += investigate + verifyHandoff
 				}
 				if w.NeedsReplay {
-					rules += " Bug fix: reproduce with a new test on unchanged code. The host will replay final new tests against the original package and require a matching failure. Use existing APIs."
+					rules += " Reproduce with a new test on the code at the start of this task. The host will replay final tests against that snapshot and require a matching failure. Use existing APIs."
 				}
 				if w.currentPass != "" && w.Tested == w.currentPass && w.Tested == fingerprint(w.View) {
 					if w.Omissions == (GoOmissions{}) {
 						rules += " Full suite passed on this copy this turn."
+						if n := w.verification(w.turnChecks).SeedSkips; n > 0 {
+							rules += fmt.Sprintf(" Report %d upstream fuzz seed skips separately. Never count skips as passes.", n)
+						}
 					} else {
 						rules += " Visible tests passed on this copy this turn. Never claim full coverage."
 					}

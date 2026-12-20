@@ -33,6 +33,9 @@ type Call struct {
 	Function Function `json:"function"`
 }
 type Session struct {
+	ObservedRed []string `json:",omitempty"`
+	StartDelta  files    `json:",omitempty"`
+	StartDigest string   `json:",omitempty"`
 	// Keys are stable node IDs. Never put original editor input into provider messages.
 	Inputs       map[int]string `json:",omitempty"`
 	EstimatedUSD float64        `json:",omitempty"`
@@ -59,6 +62,7 @@ type Session struct {
 	When                             int64
 }
 type Workspace struct {
+	remote                                            *sshProfile
 	runTheme, initialID                               string
 	userCommands                                      []Command
 	panel                                             Panel
@@ -195,6 +199,11 @@ func (w *Workspace) start(id string, once bool) error {
 		}
 		if s.ID != id || s.Project != w.dir || s.Base == nil || s.View == nil || s.Base.validate() != nil || s.View.validate() != nil {
 			return errors.New("inconsistent session")
+		}
+		if s.StartDigest != "" || len(s.StartDelta) > 0 {
+			if _, err := s.regressionBase(); err != nil && !s.SourceChanged {
+				return err
+			}
 		}
 		for n := range s.Base {
 			if _, ok := s.View[n]; !ok {

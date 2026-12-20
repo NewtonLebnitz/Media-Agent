@@ -93,6 +93,7 @@ func (w *Workspace) rollback(id string) (string, error) {
 		return "", conflict
 	}
 	w.Base, w.View = base, view
+	w.StartDelta, w.StartDigest, w.ObservedRed = nil, "", nil
 	w.LastApply, w.BackupDigest, w.Tested = "", "", ""
 	w.SourceChanged = true
 	w.seen = map[string]string{}

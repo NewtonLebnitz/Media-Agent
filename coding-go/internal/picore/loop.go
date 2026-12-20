@@ -77,7 +77,12 @@ func (t turn) runInput(parent context.Context, prompt, typed string) (result err
 	if w.requireReplay && t.permissions.Commands {
 		w.NeedsReplay = true
 	}
-	if (w.requireNew || w.NeedsReplay) && t.permissions.Commands {
+	if (w.requireNew || w.NeedsNewTest || w.NeedsReplay) && t.permissions.Commands {
+		if prompt != "/continue" || w.Task == nil {
+			w.captureStart()
+		} else if _, err := w.regressionBase(); err != nil {
+			return err
+		}
 		w.NeedsNewTest = true
 		w.Test = fullTest
 		w.Tested = ""
@@ -489,7 +494,7 @@ func (t turn) batch(ctx context.Context, calls []Call) (bool, error) {
 		result = safeNotice(result)
 		if issue == nil && call.Function.Name == "bash" && !custom {
 			passed := len(w.Checks) > count && w.Checks[len(w.Checks)-1].Status == "passed" && w.Checks[len(w.Checks)-1].Command == fullTest
-			result = w.reviewOutput(t.permissions, args.Command, result, passed)
+			result = w.reviewBatch(t.permissions, args.Command, result, passed)
 			if (passed || isDiff(args.Command) || len(w.Checks) > count) && w.currentPass != "" {
 				if step := w.handoffStep(t.permissions); step != "" {
 					result += "\n[Host verification] " + step
@@ -543,7 +548,7 @@ func (w *Workspace) checkHandoff(last CheckRecord) string {
 	}
 	s := "[Host report: request limit reached without a model summary]\nFull suite passed on this copy: " + last.Snapshot[:12] + " (" + last.Command + ")."
 	if last.Replay != nil && last.Replay.Matched {
-		s += "\nFailed on original and passed here: " + last.NewTest
+		s += "\nFailed on task baseline and passed here: " + last.NewTest
 	}
 	return display(s + "\n" + statusOf(w.View, w.Base) + "\nNothing applied. Review /checks and /diff. Requirements still need independent review.")
 }

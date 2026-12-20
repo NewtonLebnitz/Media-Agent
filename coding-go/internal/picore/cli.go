@@ -34,7 +34,7 @@ func IsCommand(args []string) bool {
 		return term.IsTerminal(int(os.Stdin.Fd()))
 	}
 	switch args[0] {
-	case "--agent-dir", "--cwd", "--session-id", "--tui-mode", "--offline", "--no-themes", "--prompt-template", "--skill", "--theme", "--use-theme", "--no-builtin-tools", "--verbose", "--version", "-v", "--no-session", "--stdin", "--provider", "--export", "--fork", "--models", "--system-prompt", "--append-system-prompt", "--no-extensions", "--no-skills", "--no-context-files", "--no-prompt-templates", "--images", "--plain", "--tools", "-t", "--no-tools", "-nt", "--mode", "--rpc-commands", "--list-models", "--allow", "--model", "--session-dir", "--name", "--session", "--thinking", "chat", "--requests", "--stream", "--max-output", "--require-new-tests", "--rehearse", "--trial", "--key-file", "--live", "--demo", "-c", "--continue", "-r", "--resume", "-p", "--print", "--home":
+	case "--ssh-runner", "--agent-dir", "--cwd", "--session-id", "--tui-mode", "--offline", "--no-themes", "--prompt-template", "--skill", "--theme", "--use-theme", "--no-builtin-tools", "--verbose", "--version", "-v", "--no-session", "--stdin", "--provider", "--export", "--fork", "--models", "--system-prompt", "--append-system-prompt", "--no-extensions", "--no-skills", "--no-context-files", "--no-prompt-templates", "--images", "--plain", "--tools", "-t", "--no-tools", "-nt", "--mode", "--rpc-commands", "--list-models", "--allow", "--model", "--session-dir", "--name", "--session", "--thinking", "chat", "--requests", "--stream", "--max-output", "--require-new-tests", "--rehearse", "--trial", "--key-file", "--live", "--demo", "-c", "--continue", "-r", "--resume", "-p", "--print", "--home":
 		return true
 	}
 	return false
@@ -56,6 +56,7 @@ func Run(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("media-code", flag.ContinueOnError)
 	images := flags.Bool("images", false, "allow explicit @PNG and @JPEG project attachments for Flash")
 	plain := flags.Bool("plain", false, "use the scrolling terminal instead of the full-screen view")
+	sshConfig := flags.String("ssh-runner", "", "absolute path of a trusted external SSH Go runner profile")
 	var opts launchOptions
 	opts.flags(flags)
 	var live, demo, cont, stream, rehearse bool
@@ -80,9 +81,9 @@ func Run(ctx context.Context, args []string) error {
 	var effort string
 	flags.StringVar(&effort, "thinking", "high", "DeepSeek reasoning effort: off, low, high or max")
 	var requireNew, requireReplay bool
-	flags.BoolVar(&requireReplay, "require-regression", false, "require a new test that fails on the original and passes in the full suite")
+	flags.BoolVar(&requireReplay, "require-regression", false, "require a new test that fails on the task baseline and passes in the full suite")
 	flags.IntVar(&outputLimit, "max-output", answerMax, "lower interactive completion limit (64-384000)")
-	flags.BoolVar(&requireNew, "require-new-tests", false, "require a passing Go test from a new file for permission 3")
+	flags.BoolVar(&requireNew, "require-new-tests", false, "require a newly declared passing Go test for permission 3")
 	flags.IntVar(&limit, "requests", defaultRequests, "request allowance per task including summaries (default 32, trial 8)")
 	flags.BoolVar(&stream, "stream", true, "stream interactive responses. Use --stream=false for JSON")
 	var home, once, id, keyFile, trial string
@@ -109,6 +110,11 @@ func Run(ctx context.Context, args []string) error {
 			return nil
 		}
 		return e
+	}
+	explicit := map[string]bool{}
+	flags.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
+	if explicit["ssh-runner"] && (*sshConfig == "" || trial != "" || demo || rehearse) {
+		return errScope
 	}
 	if opts.offline && live || opts.tui != "fullscreen" && opts.tui != "regular" {
 		return errScope
@@ -202,8 +208,6 @@ func Run(ctx context.Context, args []string) error {
 	if cont && id != "" || once != "" && (id != "" || cont) || demo && (cont || live || id != "" || once != "") {
 		return errors.New(help)
 	}
-	explicit := map[string]bool{}
-	flags.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
 	if trial != "" && !explicit["requests"] {
 		limit = trialRequests
 	}
@@ -315,6 +319,11 @@ func Run(ctx context.Context, args []string) error {
 	if e = w.launchSession(id, once != "" && !(machine && live && permission.Edit)); e != nil {
 		return e
 	}
+	if *sshConfig != "" {
+		if e = w.loadSSH(*sshConfig); e != nil {
+			return e
+		}
+	}
 	if opts.fork != "" {
 		if _, err := w.navigate("/clone", "", true); err != nil {
 			return err
@@ -404,7 +413,7 @@ func (w *Workspace) info() string {
 		task += "\nLast model review: " + w.reviewStatus()
 	}
 	if w.NeedsReplay || w.requireReplay {
-		task += "\nRegression replay required on the original code."
+		task += "\nRegression replay required on the task baseline."
 	} else if w.NeedsNewTest || w.requireNew {
 		task += "\nNew passing regression test required for checked work."
 	}
@@ -414,7 +423,7 @@ func (w *Workspace) info() string {
 	return fmt.Sprintf("Project %s\nSession %s · %d files · %d excluded entries · %d changed · %s\nRequests %d · input %d · output %d · unknown charges %d · pending %t", w.dir, w.ID, len(w.View), w.skip, len(changes(w.Base, w.View)), tested, w.Requests, w.Input, w.Output, w.Unknown, w.Pending) + task
 }
 func (w *Workspace) scope() string {
-	return w.info() + "\n" + w.resources.list() + "\nPermitted names and text in this copy, prior chat, private reasoning history and tool results may be shared in live mode:\n" + strings.Join(w.View.sorted(), "\n")
+	return w.info() + "\nBase fingerprint: " + fingerprint(w.Base) + "\nRunner: " + w.consentLabel() + "\n" + w.resources.list() + "\nPermitted names and text in this copy, prior chat, private reasoning history and tool results may be shared in live mode:\n" + strings.Join(w.View.sorted(), "\n")
 }
 func (w *Workspace) local(ctx context.Context, line string, interactive bool) (string, error) {
 	if interactive && strings.HasPrefix(line, "!") {

@@ -7,13 +7,45 @@ import (
 	"go/parser"
 	"go/token"
 	"path"
+	"slices"
 	"strings"
 )
 
-// A test name in stdout is not evidence. Match real Go test events to a
-// top-level declaration in a new file, including the module-relative package.
-// This establishes execution, not the quality of the assertions.
+func (s *Session) captureStart() {
+	s.ObservedRed = nil
+	s.StartDelta = nil
+	for _, n := range changes(s.Base, s.View) {
+		if s.StartDelta == nil {
+			s.StartDelta = files{}
+		}
+		s.StartDelta[n] = s.View[n]
+	}
+	s.StartDigest = fingerprint(s.View)
+}
+
+func (s *Session) regressionBase() (files, error) {
+	if len(s.StartDelta) == 0 && s.StartDigest == "" {
+		return s.Base, nil
+	}
+	f := s.Base.clone()
+	for n, b := range s.StartDelta {
+		f[n] = b
+	}
+	if fingerprint(f) != s.StartDigest || f.validate() != nil || protect(s.Base, f) != nil {
+		return nil, errors.New("task baseline changed. Start a new task before replay")
+	}
+	return f, nil
+}
+
 func newPassingTest(base, view files, passed map[string]bool) string {
+	if list := newTests(base, view, passed); len(list) > 0 {
+		return list[0]
+	}
+	return ""
+}
+
+// Match declarations by package and name, including additions to a staged file.
+func newTests(base, view files, passed map[string]bool) []string {
 	module := ""
 	for _, line := range strings.Split(view["go.mod"], "\n") {
 		words := strings.Fields(line)
@@ -23,18 +55,19 @@ func newPassingTest(base, view files, passed map[string]bool) string {
 		}
 	}
 	if module == "" {
-		return ""
+		return nil
 	}
 	known := map[string]bool{}
-	for _, set := range []files{base, view} {
+	var found []string
+	for index, set := range []files{base, view} {
 		for _, file := range set.sorted() {
 			if !strings.HasSuffix(file, "_test.go") {
 				continue
 			}
-			_, existing := base[file]
+			existing := index == 0
 			parsed, e := parser.ParseFile(token.NewFileSet(), file, set[file], parser.SkipObjectResolution)
 			if e != nil {
-				return ""
+				return nil
 			}
 			for _, decl := range parsed.Decls {
 				fn, ok := decl.(*ast.FuncDecl)
@@ -47,28 +80,57 @@ func newPassingTest(base, view files, passed map[string]bool) string {
 					continue
 				}
 				if passed[k] && !known[k] {
-					return file + " " + fn.Name.Name
+					found = append(found, file+" "+fn.Name.Name)
 				}
 			}
 		}
 	}
-	return ""
+	return found
 }
 
-// The baseline gets byte-identical new tests, never candidate implementation
-// files. A single focused check keeps replay bounded even in a large module.
+// Keep every new, top-level failure observed before implementation changes.
+// A passing control or a different new test must not stand in for it.
+func (s *Session) observeFailure(f files, result Check) {
+	if !s.NeedsReplay || result.Exit != 1 || len(result.FailedKeys) == 0 {
+		return
+	}
+	start, err := s.regressionBase()
+	if err != nil {
+		return
+	}
+	for _, n := range changes(start, f) {
+		if !strings.HasSuffix(n, "_test.go") {
+			return
+		}
+	}
+	for _, test := range newTests(start, f, result.FailedKeys) {
+		if !slices.Contains(s.ObservedRed, test) {
+			s.ObservedRed = append(s.ObservedRed, test)
+		}
+	}
+}
+
 type ReplayRecord struct {
 	Snapshot, Command, Summary string
 	Exit                       int
 	Matched                    bool
+	Matches                    []string `json:",omitempty"`
 }
 
 func (w *Workspace) replay(ctx context.Context, view files, rec *CheckRecord, passed map[string]bool) error {
-	base := w.Base.clone()
+	start, err := w.regressionBase()
+	if err != nil {
+		return err
+	}
+	base := start.clone()
 	for n, b := range view {
-		if _, existed := base[n]; !existed && strings.HasSuffix(n, "_test.go") {
+		if strings.HasSuffix(n, "_test.go") {
 			base[n] = b
 		}
+	}
+	tests := newTests(start, view, passed)
+	if len(tests) == 0 {
+		return errScope
 	}
 	i := strings.LastIndexByte(rec.NewTest, ' ')
 	if i < 0 {
@@ -78,7 +140,17 @@ func (w *Workspace) replay(ctx context.Context, view files, rec *CheckRecord, pa
 	if dir != "." {
 		dir = "./" + dir
 	}
-	cmd := "go test " + dir + " -run " + rec.NewTest[i+1:]
+	cmd := "go test " + dir
+	if len(tests) == 1 {
+		cmd += " -run " + rec.NewTest[i+1:]
+	} else {
+		for _, test := range tests {
+			if path.Dir(test[:strings.LastIndexByte(test, ' ')]) != path.Dir(rec.NewTest[:i]) {
+				cmd = fullTest
+				break
+			}
+		}
+	}
 	if !isRun(cmd) {
 		return errScope
 	}
@@ -106,9 +178,17 @@ func (w *Workspace) replay(ctx context.Context, view files, rec *CheckRecord, pa
 			common[k] = true
 		}
 	}
-	if fingerprint(base) != r.Snapshot || result.Pass || result.Exit != 1 || newPassingTest(w.Base, base, common) != rec.NewTest {
-		return errors.New("candidate passed but regression unverified: " + rec.NewTest + " must fail on original code with final tests. Check the assertion, imports and existing APIs. Replay: " + r.Summary)
+	matches := newTests(start, base, common)
+	if fingerprint(base) != r.Snapshot || result.Pass || result.Exit != 1 || len(matches) == 0 {
+		return errors.New("candidate passed but regression unverified: a new test must fail on the task baseline with final tests. Check the assertion, imports and existing APIs. Replay: " + r.Summary)
 	}
+	for _, key := range w.ObservedRed {
+		if !slices.Contains(matches, key) {
+			return errors.New("regression unverified: previously failing test must still reproduce on the task baseline and pass here: " + safeNotice(key))
+		}
+	}
+	r.Matches = matches
+	rec.NewTest = matches[0]
 	r.Matched = true
 	return nil
 }

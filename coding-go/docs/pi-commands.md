@@ -1,4 +1,4 @@
-# Coding terminal 0.8.0-rc.1
+# Coding terminal 0.8.0-rc.2
 
 [Attachments, local packages, launch options, SDK extensions and remaining Pi gaps](pi-compatibility.md)
 

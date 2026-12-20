@@ -155,6 +155,7 @@ func shellRead(view files, base files, cmd string) (string, error) {
 }
 
 type Check struct {
+	SeedSkips   map[string]bool
 	Output      string
 	Pass        bool
 	NoTests     bool

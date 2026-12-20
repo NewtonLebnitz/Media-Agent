@@ -1,4 +1,4 @@
-# Coding terminal · 0.8.0-rc.1
+# Coding terminal · 0.8.0-rc.2
 
 [Attachments, local packages, launch options, SDK extensions and remaining Pi gaps](pi-compatibility.md)
 
@@ -174,7 +174,7 @@ The loop follows the tool-result and continuation pattern in [Pi](https://github
 
 ### Review a tested copy
 
-In a normal live task with editing, Go checks and the bash tool enabled, the host sends the first page of the final diff with a successful full test. It also points out exported Go declaration names new to each source file. This is a prompt to inspect compatibility. Moved names, methods on different receivers and signature changes still need human review.
+In a normal live task with editing, Go checks and the bash tool enabled, the host sends up to eight consecutive pages of the final diff with a successful full test. See [task review and optional SSH checks](task-review.md). It also points out exported Go declaration names new to each source file. This is a prompt to inspect compatibility. Moved names, methods on different receivers and signature changes still need human review.
 
 - Use `git diff --stat` for added or modified names and changes in byte size. Use `git diff -- PATH ...` for selected files. The host also accepts `git diff --stat && git diff -- PATH ...` as one read-only operation. Other shell chains stay restricted.
 - Use `git diff --page 1` and subsequent pages for the whole copy. The host counts only consecutive, unfiltered pages for the current base and candidate. Pages are at most 3,200 bytes of diff text. A single file may span pages. Changing the copy requires fresh tests and review. A context checkpoint clears delivery evidence.
@@ -188,7 +188,7 @@ Text workspaces also accept `.tpl` templates under the usual path, sensitivity a
 For a trusted Go module, use `--live --require-regression` with permission 3. For a single live JSON task, combine it with `--allow test`. The optional tool list `--tools ls,find,grep,read,write,edit,bash` adds scoped searches. The normal permission checks still apply.
 
 1. Ask for a reproduction in a new `_test.go` file before changing the implementation. Use a top-level test name such as `TestEmptyInput`. Keep the test compatible with the original API.
-2. Once the full suite passes, the host takes the first newly declared passing test in sorted file and declaration order. It copies the final new test files onto the original sources and runs one focused check there. Existing tests and module metadata stay protected.
+2. After a full pass, the host copies final tests onto the code at the start of this task and checks the new declarations. The replay covers one exact test, one package or the whole module. The original project's tests and module metadata stay protected.
 3. Open `/checks`. A valid replay requires a failing Go test event in the same package for the same test and a failed package exit. A compile failure, missing test, skipped test or incomplete event stream cannot prove reproduction. The copy stays unverified if replay fails. Run `/test` again after edits or changing the selected files.
 4. Read the failure and review the diff before applying. A matching failure can still be unrelated to the bug. Review edge cases independently. For features using a new API, use `--require-new-tests` instead.
 
@@ -217,7 +217,7 @@ These exercises allow only the full test command and edits to existing small int
 
 Use `/network` for the last task’s connection history. The terminal can reconnect once on a proven temporary failure before sending the request. When delivery is uncertain the session stops. See [connection diagnostics](transport.md).
 
-Use `/continue` in a live terminal to resume a task with new approval. For RPC, reopen the recorded session with its ID and a fresh task allowance. Send `{"type":"prompt","message":"/continue"}` without images. This resumes the recorded task before expanding project prompts. It consumes the same single authorization as an ordinary live prompt. In a Go module, `--live --require-new-tests` adds a requirement at permission 3. A full suite must run a test declared in a new file. Inspect `/checks` to see which test ran. This requirement stays with the copy until application.
+Use `/continue` in a live terminal to resume a task with new approval. For RPC, reopen the recorded session with its ID and a fresh task allowance. Send `{"type":"prompt","message":"/continue"}` without images. This resumes the recorded task before expanding project prompts. It consumes the same single authorization as an ordinary live prompt. In a Go module, `--live --require-new-tests` adds a requirement at permission 3. A full suite must run a newly declared test. Inspect `/checks` to see which test ran. This requirement stays with the copy until application.
 
 The built-in command tool also accepts `git diff --name-only`, recursive literal search such as `grep -rn "foo" .` and the exact sequence `gofmt -w PATH && go test ./...`. It validates the sequence before changing the copy. A format error stops the test.
 
