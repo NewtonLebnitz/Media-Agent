@@ -20,7 +20,7 @@ func (s *Session) captureStart() {
 		}
 		s.StartDelta[n] = s.View[n]
 	}
-	s.StartDigest = fingerprint(s.View)
+	s.StartDigest = s.version(s.View)
 }
 
 func (s *Session) regressionBase() (files, error) {
@@ -31,7 +31,7 @@ func (s *Session) regressionBase() (files, error) {
 	for n, b := range s.StartDelta {
 		f[n] = b
 	}
-	if fingerprint(f) != s.StartDigest || f.validate() != nil || protect(s.Base, f) != nil {
+	if s.version(f) != s.StartDigest || f.validate() != nil || protect(s.Base, f) != nil {
 		return nil, errors.New("task baseline changed. Start a new task before replay")
 	}
 	return f, nil
@@ -162,7 +162,7 @@ func (w *Workspace) replay(ctx context.Context, view files, rec *CheckRecord, pa
 	result, err := w.runner.run(ctx, base, cmd)
 	if err != nil {
 		w.endCommands()
-		if errors.Is(err, errPressure) {
+		if errors.Is(err, errPressure) || errors.Is(err, errSSHUnavailable) {
 			w.runnerBlocked = err
 		}
 		return err

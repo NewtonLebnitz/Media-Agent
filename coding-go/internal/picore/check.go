@@ -257,10 +257,13 @@ func (w *Workspace) ensureRunner(ctx context.Context) error {
 	if w.runner == nil {
 		r, e := w.openRunner(ctx)
 		if e != nil {
-			if errors.Is(e, errPressure) {
+			if errors.Is(e, errPressure) || errors.Is(e, errSSHUnavailable) {
 				w.runnerBlocked = e
 			}
 			return e
+		}
+		if w.index != nil && !w.deltaEnabled() {
+			r = &materializingRunner{r, w.dir, w.index}
 		}
 		w.runner = r
 	}
@@ -268,11 +271,11 @@ func (w *Workspace) ensureRunner(ctx context.Context) error {
 }
 func (w *Workspace) check(ctx context.Context, f files, cmd string) (text string, err error) {
 	plan, ok := parseGo(cmd)
-	if !ok || !plan.in(f) {
+	if !ok || !plan.in(w.catalog(f)) {
 		return "", errScope
 	}
 	started := time.Now()
-	rec := CheckRecord{Exit: -1, Command: cmd, Snapshot: fingerprint(f), Status: "unverified"}
+	rec := CheckRecord{Exit: -1, Command: cmd, Snapshot: w.version(f), Status: "unverified"}
 	defer func() {
 		rec.Omissions = w.Omissions
 		if msg := rec.Omissions.notice(); msg != "" && err == nil {
@@ -311,6 +314,9 @@ func (w *Workspace) check(ctx context.Context, f files, cmd string) (text string
 	if e := ctx.Err(); e != nil {
 		return "", e
 	}
+	if e := w.verifyIndex(ctx); e != nil {
+		return "", e
+	}
 	if e := w.ensureRunner(ctx); e != nil {
 		return "", e
 	}
@@ -318,7 +324,7 @@ func (w *Workspace) check(ctx context.Context, f files, cmd string) (text string
 	if e != nil {
 		w.endCommands()
 		// Do not cold-start again on a later tool call in this task.
-		if errors.Is(e, errPressure) {
+		if errors.Is(e, errPressure) || errors.Is(e, errSSHUnavailable) {
 			w.runnerBlocked = e
 		}
 		return "", e
@@ -326,7 +332,7 @@ func (w *Workspace) check(ctx context.Context, f files, cmd string) (text string
 	if ctx.Err() != nil {
 		return "", ctx.Err()
 	}
-	if fingerprint(f) != rec.Snapshot || w.checkScope() != scope {
+	if w.version(f) != rec.Snapshot || w.checkScope() != scope {
 		return "", errors.New("copy changed while checking")
 	}
 	rec.Status = "failed"
@@ -354,7 +360,7 @@ func (w *Workspace) check(ctx context.Context, f files, cmd string) (text string
 				if e := w.replay(ctx, f, &rec, result.PassedTests); e != nil {
 					return "", e
 				}
-				if fingerprint(f) != rec.Snapshot || w.checkScope() != scope {
+				if w.version(f) != rec.Snapshot || w.checkScope() != scope {
 					return "", errors.New("copy changed during replay")
 				}
 				rec.Status = "passed"
@@ -362,7 +368,11 @@ func (w *Workspace) check(ctx context.Context, f files, cmd string) (text string
 			}
 			// Catch newly filtered files even when the visible fingerprint did
 			// not change. Keep the original gap until a fresh workspace is opened.
-			if w.dir != "" && w.Omissions == (GoOmissions{}) {
+			if e := w.verifyIndex(ctx); e != nil {
+				rec.Status = "unverified"
+				return "", e
+			}
+			if w.index == nil && w.dir != "" && w.Omissions == (GoOmissions{}) {
 				var gaps GoOmissions
 				if _, _, err := scanSnapshot(w.dir, &gaps); err != nil {
 					rec.Status = "unverified"

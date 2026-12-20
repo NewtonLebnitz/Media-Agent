@@ -1,8 +1,8 @@
-# Coding Agent 0.8.0-rc.2
+# Coding Agent 0.8.0-rc.3
 
 **Run `media-code` in a terminal on Windows or Linux.** Ask about code, edit a separate working copy, review the diff and apply selected changes. You can use this project without Codex, Python or the media tools.
 
-[Terminal guide](docs/terminal.md) · [Review, replay and optional SSH checks](docs/task-review.md) · [Commands](docs/pi-commands.md) · [Model connections](docs/transport.md) · [Go SDK](sdk) · [Repository home](../README.md)
+[Terminal guide](docs/terminal.md) · [Larger projects and independent review](docs/indexed.md) · [Review, replay and optional SSH checks](docs/task-review.md) · [Commands](docs/pi-commands.md) · [Model connections](docs/transport.md) · [Go SDK](sdk) · [Repository home](../README.md)
 
 ## First run
 

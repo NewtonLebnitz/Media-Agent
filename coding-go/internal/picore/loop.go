@@ -89,9 +89,13 @@ func (t turn) runInput(parent context.Context, prompt, typed string) (result err
 	}
 	w.recovering = false
 	start := len(w.History)
-	if prompt == "/continue" && w.Task != nil {
+	promptIsContinuation := prompt == "/continue" && w.Task != nil
+	if promptIsContinuation {
 		start = w.Task.Start
 		prompt = "Continue the previous task from the current copy. Inspect existing changes and check results first. Do not replay completed work."
+		if w.needsReview(t.permissions) {
+			prompt += " Prior test and review receipts do not count on this turn. Run go test ./... again before answering and inspect the new review packet."
+		}
 	}
 	w.Task = &TaskState{Start: start, Status: "running"}
 	w.addPrompt(prompt, typed)
@@ -126,6 +130,9 @@ func (t turn) runInput(parent context.Context, prompt, typed string) (result err
 			data["hostReport"] = hostReport
 		}
 		if w.needsReview(t.permissions) {
+			if w.Task.Assessment != nil {
+				data["assessment"] = *w.Task.Assessment
+			}
 			data["review"] = "incomplete"
 			if r := w.currentReview(); r != nil {
 				data["review"] = *r
@@ -138,6 +145,11 @@ func (t turn) runInput(parent context.Context, prompt, typed string) (result err
 	for left := w.limit(); left > 0; left-- {
 		if e := ctx.Err(); e != nil {
 			return e
+		}
+		if done, err := t.assess(ctx, left); err != nil {
+			return err
+		} else if done {
+			continue
 		}
 		did, err := t.compact(ctx, left)
 		if err != nil {
@@ -228,8 +240,8 @@ func (t turn) runInput(parent context.Context, prompt, typed string) (result err
 			}
 		}
 		if len(a.Message.Calls) == 0 {
-			if t.permissions.Commands && (w.challenge || w.NeedsNewTest || len(changes(w.Base, w.View)) > 0) && w.Tested != fingerprint(w.View) {
-				if left > 1 && !reminded && w.needsReview(t.permissions) && w.verification(initialChecks).Status == "partial" {
+			if t.permissions.Commands && (w.challenge || w.NeedsNewTest || len(changes(w.Base, w.View)) > 0) && w.Tested != w.version(w.View) {
+				if left > 1 && !reminded && w.needsReview(t.permissions) && (w.verification(initialChecks).Status == "partial" || promptIsContinuation && w.verification(initialChecks).Status == "unchecked") {
 					reminded = true
 					t.emit("\n[Only partial checks current. One reminder within the current allowance.]\n")
 					continue
@@ -264,7 +276,7 @@ func (t turn) runInput(parent context.Context, prompt, typed string) (result err
 			}
 			// A successful last test establishes that property only. The host
 			// cannot invent a model answer or decide whether the user likes the diff.
-			if !failed && len(w.Checks) > before && w.Tested == fingerprint(w.View) {
+			if !failed && len(w.Checks) > before && w.Tested == w.version(w.View) {
 				last := w.Checks[len(w.Checks)-1]
 				if last.Command == fullTest && last.Status == "passed" && last.Snapshot == w.Tested {
 					hostReport = w.checkHandoff(last)
@@ -287,7 +299,7 @@ func (w *Workspace) lastFailed(since int) bool {
 		return false
 	}
 	c := w.Checks[len(w.Checks)-1]
-	return c.Snapshot == fingerprint(w.View) && c.Status == "failed"
+	return c.Snapshot == w.version(w.View) && c.Status == "failed"
 }
 func (w *Workspace) outcome(e error, initialChecks int) string {
 	switch {
@@ -309,7 +321,7 @@ func (w *Workspace) outcome(e error, initialChecks int) string {
 		return "checks failed"
 	case errors.Is(e, errReview):
 		return "review incomplete"
-	case errors.Is(e, errUnverified), errors.Is(e, errPressure):
+	case errors.Is(e, errUnverified), errors.Is(e, errPressure), errors.Is(e, errSSHUnavailable):
 		return "unverified"
 	case e != nil:
 		return "interrupted"
@@ -534,6 +546,9 @@ func (t turn) batch(ctx context.Context, calls []Call) (bool, error) {
 		}
 		// The runner cannot restart during this task. Do not spend more
 		// requests asking the model to retry an unavailable command.
+		if errors.Is(w.runnerBlocked, errSSHUnavailable) {
+			return true, fmt.Errorf("%w. Checks paused. Resume with /continue when the worker is available", w.runnerBlocked)
+		}
 		if errors.Is(w.runnerBlocked, errPressure) {
 			return true, fmt.Errorf("%w. Checks paused. Resume with /continue when memory is available", w.runnerBlocked)
 		}

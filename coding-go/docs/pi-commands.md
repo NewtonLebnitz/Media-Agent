@@ -1,4 +1,6 @@
-# Coding terminal 0.8.0-rc.2
+# Coding terminal 0.8.0-rc.3
+
+[Indexed workspaces and independent review](indexed.md)
 
 [Attachments, local packages, launch options, SDK extensions and remaining Pi gaps](pi-compatibility.md)
 

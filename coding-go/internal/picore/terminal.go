@@ -652,7 +652,7 @@ func console(parent context.Context, w *Workspace, provider Provider, tty bool, 
 				queued = append(extra, queued...)
 			}
 			if w.Test != "" {
-				if w.Tested == fingerprint(w.View) {
+				if w.Tested == w.version(w.View) {
 					show("Host check: " + w.passLabel())
 				} else {
 					show("Host check: no full pass for the current copy. Application requires /test.")

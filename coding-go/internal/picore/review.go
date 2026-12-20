@@ -128,14 +128,14 @@ func (w *Workspace) inspectDiff(cmd string) (string, error) {
 		return d, e
 	}
 	state := "unverified"
-	if w.Tested == fingerprint(w.View) {
+	if w.Tested == w.version(w.View) {
 		state = w.passLabel()
 	}
 	return "Whole copy: " + state + "\n" + d, nil
 }
 func (w *Workspace) reviewStatus() string {
 	r := w.Task.Review
-	if r.Snapshot != fingerprint(w.View) || r.Base != fingerprint(w.Base) {
+	if r.Snapshot != w.version(w.View) || r.Base != w.version(w.Base) {
 		return "stale"
 	}
 	if r.Acknowledged {
@@ -155,7 +155,7 @@ func (w *Workspace) currentReview() *ReviewState {
 		return nil
 	}
 	r := w.Task.Review
-	if r == nil || r.Base != fingerprint(w.Base) || r.Snapshot != fingerprint(w.View) {
+	if r == nil || r.Base != w.version(w.Base) || r.Snapshot != w.version(w.View) {
 		return nil
 	}
 	return r
@@ -164,7 +164,7 @@ func (w *Workspace) currentReview() *ReviewState {
 // Include the first page after a full pass, and track sequential pages only.
 // Count a page as submitted for review only on a subsequent model response.
 func (w *Workspace) reviewOutput(p Permit, cmd, output string, fullPass bool) string {
-	if w.Task == nil || !w.needsReview(p) || w.currentPass == "" || w.currentPass != fingerprint(w.View) || w.Tested != w.currentPass {
+	if w.Task == nil || !w.needsReview(p) || w.currentPass == "" || w.currentPass != w.version(w.View) || w.Tested != w.currentPass {
 		return output
 	}
 	if !fullPass && !isDiff(cmd) {
@@ -180,7 +180,7 @@ func (w *Workspace) reviewOutput(p Permit, cmd, output string, fullPass bool) st
 	}
 	r := w.currentReview()
 	if r == nil {
-		r = &ReviewState{Base: fingerprint(w.Base), Snapshot: w.Tested, Pages: total}
+		r = &ReviewState{Base: w.version(w.Base), Snapshot: w.Tested, Pages: total}
 		w.Task.Review = r
 	}
 	index := 1
@@ -255,7 +255,7 @@ func (w *Workspace) handoffStep(p Permit) string {
 	if !w.needsReview(p) {
 		return ""
 	}
-	if cmd := w.pendingBuild(fingerprint(w.View)); cmd != "" {
+	if cmd := w.pendingBuild(w.version(w.View)); cmd != "" {
 		return "Build unresolved. Retry " + cmd + " if authorized."
 	}
 	r := w.currentReview()
@@ -277,7 +277,7 @@ func (w *Workspace) reviewRules(p Permit) string {
 		if w.currentPass == "" {
 			if n := len(w.Checks); n > 0 {
 				latest := w.Checks[n-1]
-				if latest.Command != fullTest && latest.Status == "passed" && latest.Snapshot == fingerprint(w.View) {
+				if latest.Command != fullTest && latest.Status == "passed" && latest.Snapshot == w.version(w.View) {
 					return " Only partial checks are current. Run go test ./... and inspect the diff. A focused test or build alone cannot establish a full pass."
 				}
 			}
@@ -366,7 +366,7 @@ func (w *Workspace) transformLeads() string {
 		return ""
 	}
 	var lines []string
-	for _, file := range w.View.sorted() {
+	for _, file := range w.names() {
 		if !strings.HasSuffix(file, ".go") || strings.HasSuffix(file, "_test.go") {
 			continue
 		}
@@ -374,7 +374,11 @@ func (w *Workspace) transformLeads() string {
 			continue
 		}
 		fs := token.NewFileSet()
-		root, err := parser.ParseFile(fs, file, w.View[file], parser.SkipObjectResolution)
+		body, e := w.body(file)
+		if e != nil {
+			continue
+		}
+		root, err := parser.ParseFile(fs, file, body, parser.SkipObjectResolution)
 		if err != nil {
 			continue
 		}

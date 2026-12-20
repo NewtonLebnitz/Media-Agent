@@ -22,10 +22,10 @@ func (w *Workspace) rollback(id string) (string, error) {
 	if loadState(path, &b) != nil || b.Project != w.dir || b.Session != w.ID || b.ID != w.LastApply || fingerprint(b) != w.BackupDigest || b.Reversing || b.Before.validate() != nil || b.After.validate() != nil || len(b.After) == 0 {
 		return "", errors.New("backup could not be verified")
 	}
-	current, _, err := snapshot(w.dir)
-	if err != nil || fingerprint(current) != fingerprint(w.Base) {
-		return "", conflict
+	if err := w.verifySource(new(GoOmissions)); err != nil {
+		return "", err
 	}
+	current := w.Base
 	base, view := w.Base.clone(), w.View.clone()
 	var review strings.Builder
 	for _, n := range b.After.sorted() {
@@ -49,7 +49,7 @@ func (w *Workspace) rollback(id string) (string, error) {
 	if base.validate() != nil || view.validate() != nil {
 		return "", conflict
 	}
-	want := fingerprint([]string{w.ID, w.BackupDigest, fingerprint(w.Base), fingerprint(w.View)})
+	want := fingerprint([]string{w.ID, w.BackupDigest, w.version(w.Base), w.version(w.View)})
 	if id == "" {
 		w.previewUndo = want
 		return review.String() + "Both versions remain in the backup. Confirm with /rollback " + b.ID, nil
@@ -88,9 +88,15 @@ func (w *Workspace) rollback(id string) (string, error) {
 			return "", errors.New("rollback readback failed. Inspect /recovery")
 		}
 	}
-	actual, _, e := snapshot(w.dir)
-	if e != nil || fingerprint(actual) != fingerprint(base) {
-		return "", conflict
+	if w.index != nil {
+		if err := w.refreshIndex(b.After, b.Before); err != nil {
+			return "", err
+		}
+	} else {
+		actual, _, e := snapshot(w.dir)
+		if e != nil || fingerprint(actual) != fingerprint(base) {
+			return "", conflict
+		}
 	}
 	w.Base, w.View = base, view
 	w.StartDelta, w.StartDigest, w.ObservedRed = nil, "", nil

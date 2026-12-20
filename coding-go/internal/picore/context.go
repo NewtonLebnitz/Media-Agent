@@ -10,6 +10,7 @@ import (
 // The start index belongs to the task, never to an inferred role or a
 // particular English phrase. Old sessions open with no active task.
 type TaskState struct {
+	Assessment  *Assessment  `json:",omitempty"`
 	Review      *ReviewState `json:",omitempty"`
 	Network     []Exchange   `json:",omitempty"`
 	Start       int

@@ -111,6 +111,15 @@ func short(s string, n int) string {
 	return s[:n] + "\n[truncated]"
 }
 func shellRead(view files, base files, cmd string) (string, error) {
+	return shellFiles(context.Background(), view, base, cmd, func(n string) (string, error) {
+		b, ok := view[n]
+		if !ok {
+			return "", errScope
+		}
+		return b, nil
+	})
+}
+func shellFiles(ctx context.Context, view, base files, cmd string, load func(string) (string, error)) (string, error) {
 	if isDiff(cmd) {
 		v, _, e := copyDiff(view, base, cmd)
 		return v, e
@@ -129,7 +138,12 @@ func shellRead(view files, base files, cmd string) (string, error) {
 	case cmd == "git status" || cmd == "git status --short":
 		return statusOf(view, base), nil
 	case strings.HasPrefix(cmd, "cat "):
-		return read(view, strings.TrimSpace(cmd[4:]), 1, 100)
+		n := strings.TrimSpace(cmd[4:])
+		b, e := load(n)
+		if e != nil {
+			return "", e
+		}
+		return read(files{n: b}, n, 1, 100)
 	case strings.HasPrefix(cmd, "grep "):
 		term, names, e := searchArgs(view, strings.TrimSpace(cmd[5:]))
 		if e != nil {
@@ -137,7 +151,14 @@ func shellRead(view files, base files, cmd string) (string, error) {
 		}
 		var result strings.Builder
 		for _, n := range names {
-			for i, l := range strings.Split(view[n], "\n") {
+			if ctx.Err() != nil {
+				return "", ctx.Err()
+			}
+			b, e := load(n)
+			if e != nil {
+				return "", e
+			}
+			for i, l := range strings.Split(b, "\n") {
 				if strings.Contains(l, term) {
 					fmt.Fprintf(&result, "%s:%d %s\n", n, i+1, short(l, 200))
 					if result.Len() > 3800 {
@@ -178,14 +199,18 @@ func (w *Workspace) execute(ctx context.Context, c Call, p Permit) (string, erro
 	}
 	switch c.Function.Name {
 	case "ls", "find", "grep":
-		return searchSnapshot(ctx, w.View, c.Function.Name, a)
+		return w.search(ctx, c.Function.Name, a)
 	case "read":
 		if body, ok := w.resources.Readable[a.Path]; ok {
 			return read(files{a.Path: body}, a.Path, a.Offset, a.Limit)
 		}
-		result, e := read(w.View, a.Path, a.Offset, a.Limit)
+		b, e := w.body(a.Path)
+		if e != nil {
+			return "", e
+		}
+		result, e := read(files{a.Path: b}, a.Path, a.Offset, a.Limit)
 		if e == nil {
-			w.seen[a.Path] = hash([]byte(w.View[a.Path]))
+			w.seen[a.Path] = hash([]byte(b))
 		}
 		return result, e
 	case "edit", "write":
@@ -201,7 +226,7 @@ func (w *Workspace) execute(ctx context.Context, c Call, p Permit) (string, erro
 		if c.Function.Name == "write" {
 			a.New = a.Content
 		}
-		v, e := changeFile(w.View, w.seen, c.Function.Name, a.Path, a.Old, a.New, a.Edits)
+		v, e := w.changeCopy(c.Function.Name, a.Path, a.Old, a.New, a.Edits)
 		if e != nil {
 			return "", e
 		}
@@ -216,7 +241,7 @@ func (w *Workspace) execute(ctx context.Context, c Call, p Permit) (string, erro
 			w.Test = fullTest
 		}
 		w.markChange(a.Path, c.Function.Name == "write")
-		return "Changed copy: " + a.Path + " · " + fingerprint(v)[:12] + ". Original untouched.", nil
+		return "Changed copy: " + a.Path + " · " + w.version(v)[:12] + ". Original untouched.", nil
 	case "bash":
 		if isDiff(a.Command) {
 			return w.inspectDiff(a.Command)
@@ -231,7 +256,7 @@ func (w *Workspace) execute(ctx context.Context, c Call, p Permit) (string, erro
 			if strings.HasPrefix(a.Command, "git log") {
 				return "", errors.New("the snapshot has no Git history. Use git status or git diff")
 			}
-			return shellRead(w.View, w.Base, a.Command)
+			return w.shell(ctx, w.View, a.Command)
 		}
 		if !p.Commands {
 			return "", errors.New("build and test permission required")

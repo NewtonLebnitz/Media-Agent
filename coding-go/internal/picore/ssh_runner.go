@@ -13,16 +13,52 @@ import (
 	"regexp"
 	"runtime"
 	"strconv"
+	"strings"
 	"time"
 )
 
 // An operator-supplied profile is loaded once, never from session or project settings.
 type sshProfile struct {
+	Delta                                                bool
 	CompareFuzzSeeds                                     bool
 	Project, Base, User, Host, Directory, Python, Digest string
 	Port                                                 int
 }
+
+var errSSHUnavailable = errors.New("SSH worker unavailable")
+
+func leaseWorker(ctx context.Context, path string) (*os.File, error) {
+	f, e := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
+	if e != nil {
+		return nil, e
+	}
+	tick := time.NewTicker(200 * time.Millisecond)
+	defer tick.Stop()
+	timeout := time.NewTimer(75 * time.Second)
+	defer timeout.Stop()
+	for {
+		if ctx.Err() != nil {
+			f.Close()
+			return nil, ctx.Err()
+		}
+		if lock(f) == nil {
+			return f, nil
+		}
+		select {
+		case <-ctx.Done():
+			f.Close()
+			return nil, ctx.Err()
+		case <-timeout.C:
+			f.Close()
+			return nil, errors.New("timed out waiting for SSH worker")
+		case <-tick.C:
+		}
+	}
+}
+
 type sshRunner struct {
+	leasePath string
+	index     *manifest
 	reference *Check
 	config    sshProfile
 	base      files
@@ -33,7 +69,10 @@ var remoteName = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,252}$`)
 var digestRE = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
 func (p sshProfile) valid(dir string, base files) bool {
-	return filepath.IsAbs(p.Project) && p.Project == dir && p.Base == fingerprint(base) &&
+	return !p.Delta && p.validPin(dir, fingerprint(base))
+}
+func (p sshProfile) validPin(dir, pin string) bool {
+	return filepath.IsAbs(p.Project) && p.Project == dir && digestRE.MatchString(p.Base) && p.Base == pin &&
 		remoteName.MatchString(p.Host) && remoteName.MatchString(p.User) && p.Port > 0 && p.Port <= 65535 &&
 		remotePath.MatchString(p.Directory) && remotePath.MatchString(p.Python) && digestRE.MatchString(p.Digest)
 }
@@ -64,7 +103,7 @@ func (w *Workspace) loadSSH(name string) error {
 	dec := json.NewDecoder(io.LimitReader(f, 8193))
 	dec.DisallowUnknownFields()
 	var p sshProfile
-	if dec.Decode(&p) != nil || dec.Decode(new(any)) != io.EOF || !p.valid(w.dir, w.Base) {
+	if dec.Decode(&p) != nil || dec.Decode(new(any)) != io.EOF || !w.acceptsProfile(p) {
 		return errors.New("invalid SSH runner profile or project baseline mismatch")
 	}
 	w.remote = &p
@@ -72,18 +111,35 @@ func (w *Workspace) loadSSH(name string) error {
 }
 func (w *Workspace) consentLabel() string {
 	if w.remote != nil {
+		if w.remote.Delta {
+			return "send edits to SSH " + w.remote.Host + " for Go checks"
+		}
 		return "send copy to SSH " + w.remote.Host + " for Go checks"
 	}
 	return goConsent
 }
+func (w *Workspace) deltaEnabled() bool { return w.remote != nil && w.remote.Delta }
+func (w *Workspace) acceptsProfile(p sshProfile) bool {
+	if w.index != nil {
+		return p.Delta && !p.CompareFuzzSeeds && p.validPin(w.dir, w.index.id)
+	}
+	return p.valid(w.dir, w.Base)
+}
 func (w *Workspace) openRunner(ctx context.Context) (commandRunner, error) {
+
 	if w.remote == nil {
 		return newRunner(ctx, w.folder)
 	}
-	if !w.remote.valid(w.dir, w.Base) {
+	if !w.acceptsProfile(*w.remote) {
 		return nil, errScope
 	}
-	return &sshRunner{config: *w.remote, base: w.Base.clone()}, nil
+	base := w.Base.clone()
+	if w.index != nil {
+		base = w.index.hashes
+	}
+	endpoint := strings.ToLower(w.remote.Host) + ":" + strconv.Itoa(w.remote.Port)
+	path := filepath.Join(filepath.Dir(w.folder), "ssh-"+hash([]byte(endpoint))+".lock")
+	return &sshRunner{leasePath: path, config: *w.remote, base: base, index: w.index}, nil
 }
 func (*sshRunner) close() {}
 func (r *sshRunner) run(ctx context.Context, v files, cmd string) (Check, error) {
@@ -115,24 +171,62 @@ func rootPackageOnly(v files) bool {
 	return true
 }
 
-func (r *sshRunner) execute(ctx context.Context, v files, cmd string, baseline *Check, pristine bool) (Check, error) {
+func (r *sshRunner) request(v files, cmd string) ([]byte, error) {
 	p, ok := parseGo(cmd)
 	c := r.config
-	if !ok || !p.in(v) || v.validate() != nil || protect(r.base, v) != nil || !c.valid(c.Project, r.base) {
-		return Check{}, errScope
+	if !ok || v.validate() != nil {
+		return nil, errScope
 	}
-	b, err := json.Marshal(map[string]any{"files": v, "op": p.Op, "target": p.Target, "focus": p.Focus})
+	req := map[string]any{"op": p.Op, "target": p.Target, "focus": p.Focus}
+	if c.Delta {
+		if r.index == nil || !c.validPin(c.Project, r.index.id) || !p.in(v) && !p.in(r.index.hashes) {
+			return nil, errScope
+		}
+		delta := files{}
+		for n, b := range v {
+			if hash([]byte(b)) == r.index.hashes[n] {
+				continue
+			}
+			if protected(r.index.hashes, n) {
+				return nil, errScope
+			}
+			delta[n] = b
+		}
+		req["base"] = c.Base
+		req["changes"] = delta
+	} else {
+		if !p.in(v) || protect(r.base, v) != nil || !c.valid(c.Project, r.base) {
+			return nil, errScope
+		}
+		req["files"] = v
+	}
+	return json.Marshal(req)
+}
+
+func (r *sshRunner) execute(ctx context.Context, v files, cmd string, baseline *Check, pristine bool) (result Check, err error) {
+	c := r.config
+	b, err := r.request(v, cmd)
 	if err != nil {
 		return Check{}, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 140*time.Second)
+	defer func() {
+		if err != nil && ctx.Err() == nil {
+			err = fmt.Errorf("%w: %w", errSSHUnavailable, err)
+		}
+	}()
+	lease, err := leaseWorker(ctx, r.leasePath)
+	if err != nil {
+		return Check{}, err
+	}
+	defer lease.Close()
+	child, cancel := context.WithTimeout(ctx, 140*time.Second)
 	defer cancel()
 	ssh := "/usr/bin/ssh"
 	if runtime.GOOS == "windows" {
 		ssh = `C:\Windows\System32\OpenSSH\ssh.exe`
 	}
 	command := "cd " + c.Directory + " && echo '" + c.Digest + "  review.py' | sha256sum --quiet -c - && exec timeout -k 4 120 " + c.Python + " -IBS review.py || exit 125"
-	job := exec.CommandContext(ctx, ssh, "-F", "none", "-T", "-p", strconv.Itoa(c.Port), "-o", "BatchMode=yes", "-o", "PreferredAuthentications=publickey", "-o", "StrictHostKeyChecking=yes", "-o", "UpdateHostKeys=no", "-o", "ForwardAgent=no", "-o", "ClearAllForwardings=yes", "-o", "ConnectTimeout=10", "-o", "ConnectionAttempts=1", "-o", "ServerAliveInterval=12", "-o", "ServerAliveCountMax=3", c.User+"@"+c.Host, command)
+	job := exec.CommandContext(child, ssh, "-F", "none", "-T", "-p", strconv.Itoa(c.Port), "-o", "BatchMode=yes", "-o", "PreferredAuthentications=publickey", "-o", "StrictHostKeyChecking=yes", "-o", "UpdateHostKeys=no", "-o", "ForwardAgent=no", "-o", "ClearAllForwardings=yes", "-o", "ConnectTimeout=10", "-o", "ConnectionAttempts=1", "-o", "ServerAliveInterval=12", "-o", "ServerAliveCountMax=3", c.User+"@"+c.Host, command)
 	out := capped{limit: 4 << 20}
 	var diag capped
 	job.Stdin = bytes.NewReader(b)
@@ -140,8 +234,8 @@ func (r *sshRunner) execute(ctx context.Context, v files, cmd string, baseline *
 	job.Stderr = &diag
 	job.WaitDelay = 2 * time.Second
 	err = job.Run()
-	if ctx.Err() != nil {
-		return Check{}, ctx.Err()
+	if child.Err() != nil {
+		return Check{}, child.Err()
 	}
 	if job.ProcessState == nil || out.overflow || diag.overflow {
 		return Check{}, errors.New("SSH check incomplete")
@@ -150,7 +244,21 @@ func (r *sshRunner) execute(ctx context.Context, v files, cmd string, baseline *
 	if code == 0 && err != nil {
 		return Check{}, errors.New("SSH transport failed")
 	}
-	return checkedRemoteReport(code, out.data.Bytes(), diag.data.Bytes(), cmd, baseline, pristine)
+	return r.report(b, code, out.data.Bytes(), diag.data.Bytes(), cmd, baseline, pristine)
+}
+func (r *sshRunner) report(b []byte, code int, data, diag []byte, cmd string, baseline *Check, pristine bool) (Check, error) {
+	if code != 0 && code != 1 {
+		return Check{}, fmt.Errorf("SSH check unverified (exit %d)", code)
+	}
+	c := r.config
+	if c.Delta {
+		var valid bool
+		data, valid = bytes.CutPrefix(data, []byte("verified "+hash(b)+"\n"))
+		if !valid {
+			return Check{}, errors.New("SSH delta receipt missing or mismatched")
+		}
+	}
+	return checkedRemoteReport(code, data, diag, cmd, baseline, pristine)
 }
 
 func remoteReport(code int, out, diag []byte, cmd string) (Check, error) {

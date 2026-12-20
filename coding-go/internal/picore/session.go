@@ -33,6 +33,7 @@ type Call struct {
 	Function Function `json:"function"`
 }
 type Session struct {
+	IndexID     string   `json:",omitempty"`
 	ObservedRed []string `json:",omitempty"`
 	StartDelta  files    `json:",omitempty"`
 	StartDigest string   `json:",omitempty"`
@@ -62,6 +63,9 @@ type Session struct {
 	When                             int64
 }
 type Workspace struct {
+	independent                                       bool
+	indexed                                           bool
+	index                                             *manifest
 	remote                                            *sshProfile
 	runTheme, initialID                               string
 	userCommands                                      []Command
@@ -178,11 +182,22 @@ func (w *Workspace) start(id string, once bool) error {
 		id = list[0]
 	}
 	var gaps GoOmissions
-	base, skip, e := scanSnapshot(w.dir, &gaps)
+	var base files
+	var idx *manifest
+	var skip int
+	var e error
+	if w.indexed {
+		idx, base, skip, e = indexProject(context.Background(), w.dir, &gaps)
+	} else {
+		base, skip, e = scanSnapshot(w.dir, &gaps)
+	}
 	if e != nil {
 		return e
 	}
 	s := &Session{Project: w.dir, ID: nonce(), Base: base, View: base.clone()}
+	if idx != nil {
+		s.IndexID = idx.id
+	}
 	if w.initialID != "" {
 		s.ID = w.initialID
 	}
@@ -223,7 +238,10 @@ func (w *Workspace) start(id string, once bool) error {
 				s.Task.Status = "interrupted"
 			}
 		}
-		if fingerprint(base) != fingerprint(s.Base) {
+		if e := idx.checkSparse(s); e != nil {
+			return e
+		}
+		if idx == nil && fingerprint(base) != fingerprint(s.Base) {
 			merged := base.clone()
 			for _, n := range changes(s.Base, s.View) {
 				if !equalAt(base, s.Base, n) && !equalAt(base, s.View, n) {
@@ -253,13 +271,21 @@ func (w *Workspace) start(id string, once bool) error {
 	w.panel = Panel{}
 	w.draft = ""
 	old, oldOptions, oldResources, oldSkip := w.Session, w.options, w.resources, w.skip
+	oldIndex := w.index
+	w.index = idx
 	w.skip = skip
 	w.previewUndo = ""
 	w.Session = s
 	w.currentPass = ""
 	w.seen = map[string]string{}
 	w.clearSelection()
-	restore := func() { w.Session = old; w.options = oldOptions; w.resources = oldResources; w.skip = oldSkip }
+	restore := func() {
+		w.Session = old
+		w.options = oldOptions
+		w.resources = oldResources
+		w.skip = oldSkip
+		w.index = oldIndex
+	}
 	if e := w.configure(); e != nil {
 		restore()
 		return e
@@ -400,11 +426,11 @@ func (w *Workspace) diff(choices []int) (string, error) {
 		subset[n] = w.View[n]
 		fileDiff(&b, v, n, w.Base[n], w.View[n])
 	}
-	if cmd := w.pendingBuild(fingerprint(subset)); cmd != "" {
+	if cmd := w.pendingBuild(w.version(subset)); cmd != "" {
 		fmt.Fprintln(&b, "Selection needs a successful retry:", cmd)
 	} else if msg := w.Omissions.notice(); msg != "" && w.requiresInventory(subset) {
 		fmt.Fprintln(&b, msg)
-	} else if w.Test != "" && w.Tested == fingerprint(subset) {
+	} else if w.Test != "" && w.Tested == w.version(subset) {
 		fmt.Fprintln(&b, "Tests passed on selection:", w.Test)
 	} else if w.Test != "" {
 		fmt.Fprintln(&b, "Selection needs /test before apply.")

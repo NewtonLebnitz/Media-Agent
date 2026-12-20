@@ -152,6 +152,9 @@ func runJob(ctx context.Context, args, env []string, dir string, limit uintptr) 
 	if state, e := windows.WaitForSingleObject(process, 2000); e != nil || state != windows.WAIT_OBJECT_0 {
 		return result, errors.New("Go process cleanup could not be confirmed")
 	}
+	if e := waitForEmptyJob(job); e != nil {
+		return result, e
+	}
 	select {
 	case <-done:
 	case <-time.After(2 * time.Second):

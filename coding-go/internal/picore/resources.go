@@ -171,7 +171,7 @@ func (w *Workspace) configureCommand(name, arg string, tty bool) (string, error)
 		sort.Strings(keys)
 		return strings.TrimSpace(shortcuts + "\n" + strings.Join(keys, " · ")), nil
 	case "/changelog":
-		return releaseVersion + " · batched review, task-specific replay and optional SSH checks\n0.8.0-rc.1 · input suggestions, syntax colors, themes, images, normalized edits, SDK commands and CLI options\n0.7.0-rc.1 · full-screen transcript, Markdown, expandable tools, multiline editing and --plain\n0.6.0-rc.1 · interactive selectors, login, Gist preview, clipboard, Pi v3 text import, queue and command controls\n0.5.0-rc.1 · named sessions, conversation branches, project resources, editor keys and structured I/O", nil
+		return releaseVersion + " · indexed workspaces, delta checks and independent draft review\n0.8.0-rc.2 · batched review, task-specific replay and optional SSH checks\n0.8.0-rc.1 · input suggestions, syntax colors, themes, images, normalized edits, SDK commands and CLI options\n0.7.0-rc.1 · full-screen transcript, Markdown, expandable tools, multiline editing and --plain\n0.6.0-rc.1 · interactive selectors, login, Gist preview, clipboard, Pi v3 text import, queue and command controls\n0.5.0-rc.1 · named sessions, conversation branches, project resources, editor keys and structured I/O", nil
 	case "/resources", "/skills", "/templates":
 		return w.resources.list(), nil
 	case "/settings":

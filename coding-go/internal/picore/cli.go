@@ -34,7 +34,7 @@ func IsCommand(args []string) bool {
 		return term.IsTerminal(int(os.Stdin.Fd()))
 	}
 	switch args[0] {
-	case "--ssh-runner", "--agent-dir", "--cwd", "--session-id", "--tui-mode", "--offline", "--no-themes", "--prompt-template", "--skill", "--theme", "--use-theme", "--no-builtin-tools", "--verbose", "--version", "-v", "--no-session", "--stdin", "--provider", "--export", "--fork", "--models", "--system-prompt", "--append-system-prompt", "--no-extensions", "--no-skills", "--no-context-files", "--no-prompt-templates", "--images", "--plain", "--tools", "-t", "--no-tools", "-nt", "--mode", "--rpc-commands", "--list-models", "--allow", "--model", "--session-dir", "--name", "--session", "--thinking", "chat", "--requests", "--stream", "--max-output", "--require-new-tests", "--rehearse", "--trial", "--key-file", "--live", "--demo", "-c", "--continue", "-r", "--resume", "-p", "--print", "--home":
+	case "--independent-review", "--indexed", "--ssh-runner", "--agent-dir", "--cwd", "--session-id", "--tui-mode", "--offline", "--no-themes", "--prompt-template", "--skill", "--theme", "--use-theme", "--no-builtin-tools", "--verbose", "--version", "-v", "--no-session", "--stdin", "--provider", "--export", "--fork", "--models", "--system-prompt", "--append-system-prompt", "--no-extensions", "--no-skills", "--no-context-files", "--no-prompt-templates", "--images", "--plain", "--tools", "-t", "--no-tools", "-nt", "--mode", "--rpc-commands", "--list-models", "--allow", "--model", "--session-dir", "--name", "--session", "--thinking", "chat", "--requests", "--stream", "--max-output", "--require-new-tests", "--rehearse", "--trial", "--key-file", "--live", "--demo", "-c", "--continue", "-r", "--resume", "-p", "--print", "--home":
 		return true
 	}
 	return false
@@ -56,6 +56,8 @@ func Run(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("media-code", flag.ContinueOnError)
 	images := flags.Bool("images", false, "allow explicit @PNG and @JPEG project attachments for Flash")
 	plain := flags.Bool("plain", false, "use the scrolling terminal instead of the full-screen view")
+	audit := flags.Bool("independent-review", false, "reserve one separate, tool-free review of a tested draft within the task limit")
+	indexed := flags.Bool("indexed", false, "index file digests and load text on demand")
 	sshConfig := flags.String("ssh-runner", "", "absolute path of a trusted external SSH Go runner profile")
 	var opts launchOptions
 	opts.flags(flags)
@@ -113,6 +115,9 @@ func Run(ctx context.Context, args []string) error {
 	}
 	explicit := map[string]bool{}
 	flags.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
+	if (*indexed || *audit) && (demo || rehearse || trial != "") {
+		return errors.New("indexed workspaces and independent review require a project task")
+	}
 	if explicit["ssh-runner"] && (*sshConfig == "" || trial != "" || demo || rehearse) {
 		return errScope
 	}
@@ -302,6 +307,11 @@ func Run(ctx context.Context, args []string) error {
 		}
 		return err
 	}
+	if *audit && (!live || trial != "" || machine && !permission.Commands) {
+		return errScope
+	}
+	w.independent = *audit
+	w.indexed = *indexed
 	w.launch = opts
 	w.images = *images
 	w.online = live
@@ -396,7 +406,7 @@ func Run(ctx context.Context, args []string) error {
 }
 func (w *Workspace) info() string {
 	tested := "not verified"
-	if w.Tested != "" && w.Tested == fingerprint(w.View) {
+	if w.Tested != "" && w.Tested == w.version(w.View) {
 		tested = "passed " + w.Test
 		if cmd := w.pendingBuild(w.Tested); cmd != "" {
 			tested += " (unresolved: " + cmd + ")"
@@ -420,10 +430,10 @@ func (w *Workspace) info() string {
 	if msg := w.Omissions.notice(); msg != "" {
 		tested += " · " + msg
 	}
-	return fmt.Sprintf("Project %s\nSession %s · %d files · %d excluded entries · %d changed · %s\nRequests %d · input %d · output %d · unknown charges %d · pending %t", w.dir, w.ID, len(w.View), w.skip, len(changes(w.Base, w.View)), tested, w.Requests, w.Input, w.Output, w.Unknown, w.Pending) + task
+	return fmt.Sprintf("Project %s\nSession %s · %d files · %d excluded entries · %d changed · %s\nRequests %d · input %d · output %d · unknown charges %d · pending %t", w.dir, w.ID, len(w.names()), w.skip, len(changes(w.Base, w.View)), tested, w.Requests, w.Input, w.Output, w.Unknown, w.Pending) + task
 }
 func (w *Workspace) scope() string {
-	return w.info() + "\nBase fingerprint: " + fingerprint(w.Base) + "\nRunner: " + w.consentLabel() + "\n" + w.resources.list() + "\nPermitted names and text in this copy, prior chat, private reasoning history and tool results may be shared in live mode:\n" + strings.Join(w.View.sorted(), "\n")
+	return w.info() + "\nBase fingerprint: " + w.version(w.Base) + "\nRunner: " + w.consentLabel() + "\n" + w.resources.list() + "\nPermitted names and text in this copy, prior chat, private reasoning history and tool results may be shared in live mode:\n" + strings.Join(w.names(), "\n")
 }
 func (w *Workspace) local(ctx context.Context, line string, interactive bool) (string, error) {
 	if interactive && strings.HasPrefix(line, "!") {
@@ -483,9 +493,9 @@ func (w *Workspace) local(ctx context.Context, line string, interactive bool) (s
 		if name == "/ls" {
 			a.Path = arg
 		}
-		return searchSnapshot(ctx, w.View, name[1:], a)
+		return w.search(ctx, name[1:], a)
 	case "/files":
-		return strings.Join(w.View.sorted(), "\n"), nil
+		return strings.Join(w.names(), "\n"), nil
 	case "/new", "/resume":
 		if !interactive {
 			return "", errors.New("interactive sessions only")
@@ -530,9 +540,9 @@ func (w *Workspace) local(ctx context.Context, line string, interactive bool) (s
 	case "/recovery":
 		return w.recovery()
 	case "/read":
-		content, ok := w.View[arg]
-		if !ok {
-			return "", errScope
+		content, e := w.body(arg)
+		if e != nil {
+			return "", e
 		}
 		w.seen[arg] = hash([]byte(content))
 		return content, nil
@@ -551,7 +561,7 @@ func (w *Workspace) local(ctx context.Context, line string, interactive bool) (s
 		if protected(w.Base, parts[0]) {
 			return "", errors.New("original tests and module metadata are read-only")
 		}
-		v, e := change(w.View, w.seen, name[1:], parts[0], old, parts[len(parts)-1])
+		v, e := w.changeCopy(name[1:], parts[0], old, parts[len(parts)-1], nil)
 		if e != nil {
 			return "", e
 		}
@@ -584,7 +594,7 @@ func (w *Workspace) local(ctx context.Context, line string, interactive bool) (s
 			if isDiff(arg) {
 				return w.inspectDiff(arg)
 			}
-			return shellRead(view, w.Base, arg)
+			return w.shell(ctx, view, arg)
 		}
 		if !interactive {
 			return "", errors.New("run tests in an interactive session")

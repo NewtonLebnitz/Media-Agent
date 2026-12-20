@@ -106,7 +106,7 @@ func (ed *editor) choices(w *Workspace, explicit bool) *suggestions {
 		}
 	case mention:
 		q = strings.Trim(strings.TrimPrefix(tok, "@"), "\"")
-		pool = append(w.View.sorted(), w.imageNames...)
+		pool = append(w.names(), w.imageNames...)
 	default:
 		name, _, _ := strings.Cut(prefix, " ")
 		switch name {
@@ -121,7 +121,7 @@ func (ed *editor) choices(w *Workspace, explicit bool) *suggestions {
 		case "/model":
 			pool = w.models()
 		default:
-			pool = w.View.sorted()
+			pool = w.names()
 		}
 	}
 	found := &suggestions{start: len([]rune(prefix[:first])), end: ed.pos}

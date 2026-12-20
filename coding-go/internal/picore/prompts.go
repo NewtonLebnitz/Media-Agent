@@ -159,8 +159,8 @@ func (w *Workspace) expandFiles(s string, turn *imageTurn) (string, error) {
 			fmt.Fprintf(&extra, "\n[Project image %q attached for this task only. Pixels are not saved in history.]", n)
 			continue
 		}
-		body, ok := w.View[n]
-		if !ok {
+		body, readErr := w.body(n)
+		if readErr != nil {
 			return "", fmt.Errorf("file outside the copy or absent: %s", short(n, 90))
 		}
 		attached[n] = true

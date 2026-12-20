@@ -2,6 +2,7 @@ package picore
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -300,6 +301,18 @@ func (w *Workspace) importSession(arg string) (string, error) {
 	s, e := w.decodeLines(data)
 	if e != nil {
 		return "", e
+	}
+	if w.index != nil {
+		if e := w.verifyIndex(context.Background()); e != nil {
+			return "", e
+		}
+		s.IndexID = w.index.id
+		s.Base = w.Base.clone()
+		s.View = s.Base.clone()
+		if e = w.activate(s); e != nil {
+			return "", e
+		}
+		return "Imported visible text on current project index. No tools, permissions, media or test receipts restored.\n" + w.info(), nil
 	}
 	base, _, e := snapshot(w.dir)
 	if e != nil {

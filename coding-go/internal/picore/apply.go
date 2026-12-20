@@ -29,10 +29,10 @@ func (w *Workspace) apply() (string, error) {
 	if !w.matching() {
 		return "", errors.New("review the current /diff or /select first")
 	}
-	if cmd := w.pendingBuild(fingerprint(w.selected)); cmd != "" {
+	if cmd := w.pendingBuild(w.version(w.selected)); cmd != "" {
 		return "", fmt.Errorf("retry the unresolved build before applying: %s", cmd)
 	}
-	if w.Test != "" && w.Tested != fingerprint(w.selected) {
+	if w.Test != "" && w.Tested != w.version(w.selected) {
 		return "", errors.New("run /test on this selection and pass before applying")
 	}
 	if e := protect(w.Base, w.selected); e != nil {
@@ -55,9 +55,9 @@ func (w *Workspace) apply() (string, error) {
 		}
 	}
 	var gaps GoOmissions
-	current, _, e := scanSnapshot(w.dir, &gaps)
-	if e != nil || fingerprint(current) != fingerprint(w.Base) {
-		return "", conflict
+	e := w.verifySource(&gaps)
+	if e != nil {
+		return "", e
 	}
 	if w.requiresInventory(w.selected) {
 		if msg := w.Omissions.notice(); msg != "" {
@@ -92,6 +92,9 @@ func (w *Workspace) apply() (string, error) {
 	}
 	w.LastApply, w.BackupDigest = b.ID, fingerprint(b)
 	w.previewUndo = ""
+	if e = w.refreshIndex(b.Before, b.After); e != nil {
+		return "", e
+	}
 	w.Base = w.selected
 	w.NeedsNewTest = false
 	w.NeedsReplay = false

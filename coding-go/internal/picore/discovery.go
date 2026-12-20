@@ -70,6 +70,9 @@ func (w *Workspace) declarations(p Permit) []any {
 	return out
 }
 func searchSnapshot(ctx context.Context, f files, kind string, a ToolArgs) (string, error) {
+	return searchFiles(ctx, f.sorted(), func(n string) (string, error) { return f[n], nil }, kind, a)
+}
+func searchFiles(ctx context.Context, names []string, load func(string) (string, error), kind string, a ToolArgs) (string, error) {
 	dir := strings.TrimSuffix(a.Path, "/")
 	if dir == "." {
 		dir = ""
@@ -112,7 +115,7 @@ func searchSnapshot(ctx context.Context, f files, kind string, a ToolArgs) (stri
 		return true
 	}
 	last := ""
-	for _, n := range f.sorted() {
+	for _, n := range names {
 		if e := ctx.Err(); e != nil {
 			return "", e
 		}
@@ -151,7 +154,11 @@ func searchSnapshot(ctx context.Context, f files, kind string, a ToolArgs) (stri
 			}
 		case "grep":
 			i := 0
-			for line := range strings.Lines(f[n]) {
+			body, e := load(n)
+			if e != nil {
+				return "", e
+			}
+			for line := range strings.Lines(body) {
 				i++
 				line = strings.TrimSuffix(line, "\n")
 				if re.MatchString(line) && !add(fmt.Sprintf("%s:%d:%s", n, i, short(line, 500))) {

@@ -89,9 +89,13 @@ func (r *nativeRunner) run(ctx context.Context, view files, cmd string) (Check, 
 	if err != nil {
 		return Check{}, err
 	}
+	id, err := os.Lstat(job)
+	if err != nil {
+		return Check{}, err
+	}
 	defer func() {
-		if os.RemoveAll(job) != nil {
-			fmt.Fprintln(os.Stderr, "Temporary native Go files remain in this project's session folder.")
+		if e := retireJob(r.folder, job, id, os.RemoveAll); e != nil {
+			fmt.Fprintf(os.Stderr, "Temporary native Go job %s retained in this session folder. Inspect manually.\n", filepath.Base(job))
 		}
 	}()
 	src := filepath.Join(job, "source")

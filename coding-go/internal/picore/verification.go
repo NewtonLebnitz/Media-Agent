@@ -19,7 +19,7 @@ type Verification struct {
 }
 
 func (w *Workspace) checkScope() string {
-	return fmt.Sprintf("%s/%t/%t", fingerprint(w.Base)+w.StartDigest+fingerprint(w.StartDelta), w.NeedsNewTest, w.NeedsReplay)
+	return fmt.Sprintf("%s/%t/%t", w.version(w.Base)+w.StartDigest+fingerprint(w.StartDelta), w.NeedsNewTest, w.NeedsReplay)
 }
 
 // Align manual application with the turn report. A test binary cannot
@@ -40,7 +40,7 @@ func (w *Workspace) pendingBuild(snapshot string) string {
 }
 
 func (w *Workspace) verification(start int) Verification {
-	v := Verification{Omissions: w.Omissions, Snapshot: fingerprint(w.View), Status: "unchecked"}
+	v := Verification{Omissions: w.Omissions, Snapshot: w.version(w.View), Status: "unchecked"}
 	// A passing narrower command cannot clear a failure of a different command.
 	// A full test run covers narrower tests. Builds must pass separately.
 	full := false

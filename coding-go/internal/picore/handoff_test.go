@@ -223,11 +223,13 @@ func TestHandoffLoop(t *testing.T) {
 		}
 	}
 }
-func TestPressureEndsPaidLoop(t *testing.T) {
+func TestPressureEndsPaidLoop(t *testing.T)   { checkBlocked(t, errPressure) }
+func TestSSHFailureEndsPaidLoop(t *testing.T) { checkBlocked(t, errSSHUnavailable) }
+func checkBlocked(t *testing.T, blocked error) {
 	w, _, _ := fixture(t)
 	w.online = true
 	w.View["x.md"] = "candidate"
-	w.runner = &stubRunner{fn: func(context.Context, files, string) (Check, error) { return Check{}, errPressure }}
+	w.runner = &stubRunner{fn: func(context.Context, files, string) (Check, error) { return Check{}, blocked }}
 	sent := 0
 	tr := turn{w, Permit{true, true}, func(context.Context, []byte, func(string)) (answer, error) {
 		sent++
@@ -240,7 +242,7 @@ func TestPressureEndsPaidLoop(t *testing.T) {
 		}}, 20, 10}, nil
 	}, func(string) {}, nil}
 	err := tr.run(context.Background(), "check")
-	if !errors.Is(err, errPressure) || w.Task.Status != "unverified" || sent != 1 || len(w.Checks) != 1 || w.View["later.md"] != "" || w.Tested != "" {
+	if !errors.Is(err, blocked) || w.Task.Status != "unverified" || sent != 1 || len(w.Checks) != 1 || w.View["later.md"] != "" || w.Tested != "" {
 		t.Fatal(err, w.Task.Status, sent)
 	}
 	if err := w.start(w.ID, false); err != nil || w.Pending || w.Unknown != 0 || w.View["x.md"] != "candidate" || w.runnerBlocked != nil || w.History[len(w.History)-1].ID != "w" {
