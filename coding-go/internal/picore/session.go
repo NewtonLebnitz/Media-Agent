@@ -267,6 +267,13 @@ func (w *Workspace) start(id string, once bool) error {
 	if s.Omissions != gaps || gaps != (GoOmissions{}) {
 		s.Tested = ""
 	}
+	if w.remote != nil && w.remote.Prepared != "" && idx != nil && w.remote.Base == idx.id {
+		if e = checkWorkerInputs(context.Background(), w.dir, idx, w.remote.Prepared); e != nil {
+			return e
+		}
+		gaps = GoOmissions{}
+		s.Tested = ""
+	}
 	s.Omissions = gaps
 	w.panel = Panel{}
 	w.draft = ""
@@ -394,6 +401,13 @@ func (w *Workspace) save() error {
 			return persist(filepath.Join(w.folder, "usage-"+w.ID+".json"), record{"requests": w.Requests, "input": w.Input, "output": w.Output, "pending": w.Pending, "unknown": w.Unknown, "estimatedUSD": w.EstimatedUSD})
 		}
 		return nil
+	}
+	// The prepared worker and its hidden input pin belong to this process.
+	// Keep the check history, but never carry the authority to apply across a restart.
+	if w.remote != nil && w.remote.Prepared != "" {
+		saved := *w.Session
+		saved.Tested = ""
+		return persist(filepath.Join(w.folder, w.ID+".json"), &saved)
 	}
 	return persist(filepath.Join(w.folder, w.ID+".json"), w.Session)
 }

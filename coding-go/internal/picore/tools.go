@@ -176,6 +176,8 @@ func shellFiles(ctx context.Context, view, base files, cmd string, load func(str
 }
 
 type Check struct {
+	PassCount   int
+	occurrences map[string]int
 	SeedSkips   map[string]bool
 	Output      string
 	Pass        bool

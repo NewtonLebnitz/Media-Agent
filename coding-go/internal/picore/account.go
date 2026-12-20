@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-const releaseVersion = "0.8.0-rc.4"
+const releaseVersion = "0.8.0-rc.5"
 
 type desk struct {
 	capture        string

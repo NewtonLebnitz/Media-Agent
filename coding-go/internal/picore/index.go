@@ -252,7 +252,13 @@ func (w *Workspace) verifyIndex(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if m.id != w.IndexID || g != w.Omissions {
+	if m.id != w.IndexID {
+		return conflict
+	}
+	if w.remote != nil && w.remote.Prepared != "" {
+		return checkWorkerInputs(ctx, w.dir, m, w.remote.Prepared)
+	}
+	if g != w.Omissions {
 		return conflict
 	}
 	return nil
@@ -272,6 +278,12 @@ func (w *Workspace) refreshIndex(before, after files) error {
 	}
 	var gaps GoOmissions
 	m, _, skip, err := w.index.scan(context.Background(), w.dir, &gaps)
+	if err == nil && w.remote != nil && w.remote.Prepared != "" {
+		err = checkWorkerInputs(context.Background(), w.dir, m, w.remote.Prepared)
+		if err == nil {
+			gaps = GoOmissions{}
+		}
+	}
 	if err != nil || m.id != fingerprint(want) || gaps != w.Omissions {
 		return conflict
 	}

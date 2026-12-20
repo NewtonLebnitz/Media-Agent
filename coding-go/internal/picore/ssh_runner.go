@@ -2,16 +2,15 @@ package picore
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -19,6 +18,9 @@ import (
 
 // An operator-supplied profile is loaded once, never from session or project settings.
 type sshProfile struct {
+	// Prepared pins files outside the model's visible index. Only the
+	// versioned, compressed delta worker supports this extension.
+	Prepared                                             string
 	Delta                                                bool
 	CompareFuzzSeeds                                     bool
 	Project, Base, User, Host, Directory, Python, Digest string
@@ -69,7 +71,7 @@ var remoteName = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,252}$`)
 var digestRE = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
 func (p sshProfile) valid(dir string, base files) bool {
-	return !p.Delta && p.validPin(dir, fingerprint(base))
+	return p.Prepared == "" && !p.Delta && p.validPin(dir, fingerprint(base))
 }
 func (p sshProfile) validPin(dir, pin string) bool {
 	return filepath.IsAbs(p.Project) && p.Project == dir && digestRE.MatchString(p.Base) && p.Base == pin &&
@@ -106,6 +108,14 @@ func (w *Workspace) loadSSH(name string) error {
 	if dec.Decode(&p) != nil || dec.Decode(new(any)) != io.EOF || !w.acceptsProfile(p) {
 		return errors.New("invalid SSH runner profile or project baseline mismatch")
 	}
+	if p.Prepared != "" {
+		if e := checkWorkerInputs(context.Background(), w.dir, w.index, p.Prepared); e != nil {
+			return e
+		}
+		w.Omissions = GoOmissions{}
+		w.Test = fullTest
+		w.Tested = ""
+	}
 	w.remote = &p
 	return nil
 }
@@ -121,7 +131,7 @@ func (w *Workspace) consentLabel() string {
 func (w *Workspace) deltaEnabled() bool { return w.remote != nil && w.remote.Delta }
 func (w *Workspace) acceptsProfile(p sshProfile) bool {
 	if w.index != nil {
-		return p.Delta && !p.CompareFuzzSeeds && p.validPin(w.dir, w.index.id)
+		return (p.Prepared == "" || digestRE.MatchString(p.Prepared)) && p.Delta && !p.CompareFuzzSeeds && p.validPin(w.dir, w.index.id)
 	}
 	return p.valid(w.dir, w.Base)
 }
@@ -143,6 +153,22 @@ func (w *Workspace) openRunner(ctx context.Context) (commandRunner, error) {
 }
 func (*sshRunner) close() {}
 func (r *sshRunner) run(ctx context.Context, v files, cmd string) (Check, error) {
+	if r.config.Prepared != "" && cmd == fullTest {
+		if r.reference == nil {
+			original, e := r.execute(ctx, nil, cmd, nil, false)
+			if e != nil {
+				return Check{}, e
+			}
+			if !original.Pass {
+				return Check{}, errors.New("prepared original suite failed or incomplete")
+			}
+			r.reference = &original
+			if r.pristine(v) {
+				return original, nil
+			}
+		}
+		return r.execute(ctx, v, cmd, r.reference, false)
+	}
 	if r.config.CompareFuzzSeeds && (cmd == fullTest || cmd == "go test ." && rootPackageOnly(r.base) && rootPackageOnly(v)) {
 		if r.reference == nil || fingerprint(v) == r.config.Base {
 			original, err := r.execute(ctx, r.base, fullTest, nil, true)
@@ -219,14 +245,14 @@ func (r *sshRunner) execute(ctx context.Context, v files, cmd string, baseline *
 		return Check{}, err
 	}
 	defer lease.Close()
-	child, cancel := context.WithTimeout(ctx, 140*time.Second)
-	defer cancel()
-	ssh := "/usr/bin/ssh"
-	if runtime.GOOS == "windows" {
-		ssh = `C:\Windows\System32\OpenSSH\ssh.exe`
+	seconds := 120
+	if c.Prepared != "" && cmd == fullTest && r.pristine(v) {
+		seconds = 480
 	}
-	command := "cd " + c.Directory + " && echo '" + c.Digest + "  review.py' | sha256sum --quiet -c - && exec timeout -k 4 120 " + c.Python + " -IBS review.py || exit 125"
-	job := exec.CommandContext(child, ssh, "-F", "none", "-T", "-p", strconv.Itoa(c.Port), "-o", "BatchMode=yes", "-o", "PreferredAuthentications=publickey", "-o", "StrictHostKeyChecking=yes", "-o", "UpdateHostKeys=no", "-o", "ForwardAgent=no", "-o", "ClearAllForwardings=yes", "-o", "ConnectTimeout=10", "-o", "ConnectionAttempts=1", "-o", "ServerAliveInterval=12", "-o", "ServerAliveCountMax=3", c.User+"@"+c.Host, command)
+	child, cancel := context.WithTimeout(ctx, time.Duration(seconds+20)*time.Second)
+	defer cancel()
+	command := "cd " + c.Directory + " && echo '" + c.Digest + "  review.py' | sha256sum --quiet -c - && exec timeout -k 4 " + strconv.Itoa(seconds) + " " + c.Python + " -IBS review.py || exit 125"
+	job := sshJob(child, c, command)
 	out := capped{limit: 4 << 20}
 	var diag capped
 	job.Stdin = bytes.NewReader(b)
@@ -258,6 +284,39 @@ func (r *sshRunner) report(b []byte, code int, data, diag []byte, cmd string, ba
 			return Check{}, errors.New("SSH delta receipt missing or mismatched")
 		}
 	}
+	if c.Prepared != "" {
+		if !c.Delta {
+			return Check{}, errScope
+		}
+		source := bytes.NewReader(data)
+		z, err := gzip.NewReader(source)
+		if err != nil {
+			return Check{}, errors.New("missing compressed SSH result")
+		}
+		z.Multistream(false)
+		defer z.Close()
+		if strings.HasPrefix(cmd, "go build ") {
+			data, err = io.ReadAll(io.LimitReader(z, 1))
+			if err != nil || len(data) != 0 || source.Len() != 0 {
+				return Check{}, errors.New("invalid prepared build stream")
+			}
+		} else {
+			const limit = 24 << 20
+			stream := &io.LimitedReader{R: z, N: limit + 1}
+			result, e := scanTests(stream, code == 0, baseline, pristine)
+			if e != nil || stream.N == 0 || source.Len() != 0 {
+				return Check{}, errors.New("incomplete or oversized compressed SSH result")
+			}
+			size := limit + 1 - stream.N
+			if size == 0 || code == 0 && len(diag) > 0 {
+				return Check{}, errors.New("invalid prepared test stream")
+			}
+			if result.Pass {
+				result.Output = fmt.Sprintf("TESTS PASSED (%d passed) · %d bytes verified", result.PassCount, size)
+			}
+			return finishRemote(result, code, diag), nil
+		}
+	}
 	return checkedRemoteReport(code, data, diag, cmd, baseline, pristine)
 }
 
@@ -269,11 +328,14 @@ func checkedRemoteReport(code int, out, diag []byte, cmd string, baseline *Check
 		return Check{}, fmt.Errorf("SSH check unverified (exit %d)", code)
 	}
 	result := compareReport(out, cmd, code == 0, baseline, pristine)
+	return finishRemote(result, code, diag), nil
+}
+func finishRemote(result Check, code int, diag []byte) Check {
 	result.Exit = code
 	result.Output = "SSH Go check\n" + result.Output
 	if len(diag) > 0 {
 		result.FailedKeys = nil
 		result.Output += "\n" + short(safeNotice(string(diag)), 800)
 	}
-	return result, nil
+	return result
 }

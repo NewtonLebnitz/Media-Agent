@@ -1,11 +1,13 @@
 package picore
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -39,7 +41,6 @@ var fuzzSeed = regexp.MustCompile(`^Fuzz[A-Za-z0-9_]+/seed#[0-9]+$`)
 // Only a separately observed, successful pristine suite may establish
 // expected fuzz seed skips. Ordinary test skips always block verification.
 func compareReport(data []byte, command string, success bool, baseline *Check, pristine bool) Check {
-	seeds := map[string]bool{}
 	status := "FAILED"
 	if success {
 		status = "BUILD OK"
@@ -48,7 +49,24 @@ func compareReport(data []byte, command string, success bool, baseline *Check, p
 	if strings.HasPrefix(command, "go build ") {
 		return Check{Output: status + "\n" + short(string(data), 3200), Pass: success}
 	}
+	result, _ := scanTests(bytes.NewReader(bytes.TrimSpace(data)), success, baseline, pristine)
+	return result
+}
+
+// Consume events as they arrive. Keep only the tail and the first failing
+// assertion, never a second copy of a large project's complete log.
+func scanTests(src io.Reader, success bool, baseline *Check, pristine bool) (Check, error) {
+	seeds := map[string]bool{}
+	status := "FAILED"
 	var logs, failure strings.Builder
+	appendLog := func(s string) {
+		if logs.Len()+len(s) > 8192 {
+			last := tail(logs.String(), 3201)
+			logs.Reset()
+			logs.WriteString(last)
+		}
+		logs.WriteString(tail(s, 8192))
+	}
 	lines := map[string]string{}
 	tests, packages := 0, 0
 	bad := false
@@ -60,12 +78,20 @@ func compareReport(data []byte, command string, success bool, baseline *Check, p
 	started := map[string]bool{}
 	ran := map[string]bool{}
 	passed := map[string]bool{}
-	for _, line := range bytes.Split(bytes.TrimSpace(data), []byte("\n")) {
+	occurrences := map[string]int{}
+	scanner := bufio.NewScanner(src)
+	scanner.Buffer(make([]byte, 32<<10), 2<<20)
+	events := 0
+	for scanner.Scan() {
+		events++
+		if events > 500000 {
+			return Check{Output: "too many Go events"}, errScope
+		}
+		line := scanner.Bytes()
 		var ev struct{ Action, Test, Output, Package string }
 		if json.Unmarshal(line, &ev) != nil {
 			bad = true
-			logs.Write(line)
-			logs.WriteString("\n")
+			appendLog(string(line) + "\n")
 			continue
 		}
 		switch ev.Action {
@@ -105,6 +131,7 @@ func compareReport(data []byte, command string, success bool, baseline *Check, p
 			}
 			if ev.Test != "" {
 				passed[ev.Package+"\x00"+ev.Test] = true
+				occurrences[ev.Package+"\x00"+ev.Test]++
 				delete(ran, ev.Package+"\x00"+ev.Test)
 				delete(lines, ev.Package+"\x00"+ev.Test)
 				tests++
@@ -135,7 +162,7 @@ func compareReport(data []byte, command string, success bool, baseline *Check, p
 			if ev.Action == "build-output" || strings.HasPrefix(ev.Output, "panic:") || strings.HasPrefix(ev.Output, "fatal error:") {
 				abnormal = true
 			}
-			logs.WriteString(ev.Output)
+			appendLog(ev.Output)
 			if ev.Test != "" && failedTest == "" {
 				key := ev.Package + "\x00" + ev.Test
 				lines[key] = tail(lines[key]+ev.Output, 1200)
@@ -146,12 +173,15 @@ func compareReport(data []byte, command string, success bool, baseline *Check, p
 			bad = true
 		}
 	}
+	if err := scanner.Err(); err != nil {
+		return Check{Output: "incomplete Go event stream"}, err
+	}
 	if baseline != nil {
 		if !baseline.Pass || len(seeds) != len(baseline.SeedSkips) {
 			bad = true
 		}
 		for k := range baseline.PassedTests {
-			if !passed[k] {
+			if !passed[k] || occurrences[k] < baseline.occurrences[k] {
 				bad = true
 				break
 			}
@@ -192,7 +222,7 @@ func compareReport(data []byte, command string, success bool, baseline *Check, p
 	if len(seeds) > 0 {
 		status += fmt.Sprintf(" · %d baseline fuzz seeds skipped (not passes)", len(seeds))
 	}
-	return Check{SeedSkips: seeds, Output: fmt.Sprintf("%s (%d passed)\n%s", status, tests, detail), Pass: pass, NoTests: !bad && !skipped && tests == 0, FailedTest: failedTest, PassedTests: passed, FailedKeys: failedKeys}
+	return Check{PassCount: tests, occurrences: occurrences, SeedSkips: seeds, Output: fmt.Sprintf("%s (%d passed)\n%s", status, tests, detail), Pass: pass, NoTests: !bad && !skipped && tests == 0, FailedTest: failedTest, PassedTests: passed, FailedKeys: failedKeys}, nil
 }
 
 func tail(s string, n int) string {

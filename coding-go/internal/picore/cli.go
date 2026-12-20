@@ -13,7 +13,7 @@ import (
 	"strings"
 )
 
-const help = "media-code [chat] [-c | -r ID] [--live] [--key-file DPAPI_PATH] [--trial TASK] [-p prompt] [--home PRIVATE_DIRECTORY] [--demo]\nWithout --live the console is offline. /help lists local tools."
+const help = "media-code prepare --cwd DIR (inspect a Go module, see prepare --help)\nmedia-code [chat] [-c | -r ID] [--live] [--key-file DPAPI_PATH] [--trial TASK] [-p prompt] [--home PRIVATE_DIRECTORY] [--demo]\nWithout --live the console is offline. /help lists local tools."
 const commands = `/name TITLE   /search TEXT   /tree [ID]   /fork [USER_ID]   /clone   /copy (clipboard in terminal)
 /login [deepseek|github]   /logout [deepseek|github]   /share   /bug DESCRIPTION
 /export NAME.html or [--tree] NAME.jsonl   /import NAME.jsonl   /compact [focus]
@@ -50,6 +50,9 @@ func homePath() (string, error) {
 	return filepath.Join(filepath.Dir(p), ".runtime", "sessions"), nil
 }
 func Run(ctx context.Context, args []string) error {
+	if len(args) > 0 && args[0] == "prepare" {
+		return prepare(ctx, args[1:])
+	}
 	if len(args) > 0 && args[0] == "chat" {
 		args = args[1:]
 	}

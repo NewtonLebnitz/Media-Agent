@@ -1,4 +1,6 @@
-# Coding terminal 0.8.0-rc.4
+# Coding terminal 0.8.0-rc.5
+
+[Inspect a Go project with `media-code prepare`](prepare.md)
 
 [Indexed workspaces and independent review](indexed.md)
 

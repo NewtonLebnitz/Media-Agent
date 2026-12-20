@@ -1,4 +1,6 @@
-# Coding terminal · 0.8.0-rc.4
+# Coding terminal · 0.8.0-rc.5
+
+[Prepare a Go module and verify a worker](prepare.md)
 
 [Reviewing changes in large files](large-review.md)
 

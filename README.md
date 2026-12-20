@@ -4,7 +4,7 @@ Two projects share this repository. **Coding Agent** is a standalone terminal fo
 
 | Start here | What you can do today | What you need |
 | --- | --- | --- |
-| [Coding Agent 0.8.0-rc.4](coding-go/README.md) | Index a project on demand, edit a working copy, inspect the diff and apply selected changes. | Windows or Linux. Build with Go. The demo runs offline. Live tasks use DeepSeek. |
+| [Coding Agent 0.8.0-rc.5](coding-go/README.md) | Index a project, [prepare a trusted Go module](coding-go/docs/prepare.md), test a working copy and apply reviewed changes. | Windows or Linux. Build with Go. The demo runs offline. Live tasks use DeepSeek. |
 | [Media Agent 2.1.7](#install-on-windows) | Discuss an edit in Codex, compare drafts, check the result and save another version. | Windows and the [media tools](#install-on-windows). The commands also run from PowerShell. |
 
 You can use either project on its own. The coding terminal needs no media packages. Media commands need no Go installation or model API key.
